@@ -44,6 +44,8 @@ public class MixinKeyboard {
         if(Module.fullNullCheck()) return;
         int key = input.key();
         int scanCode = input.scancode();
+        // BK AutoMarket binds (open, quick add, scan) work inside container screens too
+        thunder.hack.features.modules.misc.automarket.AutoMarketModule.rawKey(action, key);
         boolean whitelist = mc.currentScreen == null || mc.currentScreen instanceof ClickGUI || mc.currentScreen instanceof HudEditorGui;
         if (!whitelist) return;
 

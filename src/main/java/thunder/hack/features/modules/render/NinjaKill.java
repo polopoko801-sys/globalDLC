@@ -194,7 +194,10 @@ final class NinjaKill {
             }
 
             drawNinja(s, t);
-            if (!s.split && s.victimSkin != null) drawVictim(s, t);
+            if (!s.split && s.victimSkin != null) {
+                drawVictim(s, t);
+                drawWounds(s, t);
+            }
 
             if (!s.split && t >= SPLIT_AT) split(s);
             if (s.split) stepAndDrawPieces(s, t, dt);
@@ -387,13 +390,78 @@ final class NinjaKill {
 
     /** The beaten player, in their skin, standing where they fell - jolting back at every cut - until it splits. */
     private static void drawVictim(Slice s, long t) {
+        drawSkinBody(s.victimSkin, s.origin, s.bodyYaw + victimTwitch(t), victimLean(t), 0f, -8f, -8f, s.scale, 255);
+    }
+
+    /** How far the body is knocked back by the cuts so far (torso pitch). */
+    private static float victimLean(long t) {
         float lean = 0f;
         for (int i = 0; i < SLASH_AT.length; i++) {
             long d = t - cutMoment(i);
             if (d >= 0) lean -= 11f * (float) Math.exp(-d / 220.0);
         }
-        float twitch = t > cutMoment(0) ? (float) Math.sin(t / 45.0) * 3f * (float) Math.exp(-(t - cutMoment(0)) / 900.0) : 0f;
-        drawSkinBody(s.victimSkin, s.origin, s.bodyYaw + twitch, lean, 0f, -8f, -8f, s.scale, 255);
+        return lean;
+    }
+
+    private static float victimTwitch(long t) {
+        return t > cutMoment(0) ? (float) Math.sin(t / 45.0) * 3f * (float) Math.exp(-(t - cutMoment(0)) / 900.0) : 0f;
+    }
+
+    /** Per cut: the slant of the wound on the body and how far up or down the chest it runs (skin pixels). */
+    private static final float[] WOUND_TILT = {32f, -32f, 6f};
+    private static final float[] WOUND_Y = {19f, 16.5f, 14f};
+
+    /**
+     * The cuts on the skin itself: a dark gash with a bright red inside across the torso and arms, on the side of
+     * the body facing you. Each one opens with the blade's pass, rides along with the body as it jolts, and stays
+     * until the body falls apart.
+     */
+    private static void drawWounds(Slice s, long t) {
+        float px = SkinFigure.PX * s.scale;
+        float yaw = s.bodyYaw + victimTwitch(t), lean = victimLean(t);
+        Vec3d hip = new Vec3d(0, 12 * px, 0);
+        // the face of the body that looks at you: front (+z) or back (-z) in the body's own frame
+        Vec3d eye = mc.gameRenderer.getCamera().getCameraPos();
+        double front = toWorld(s.origin, yaw, lean, hip, new Vec3d(0, 18 * px, 2 * px)).squaredDistanceTo(eye);
+        double back = toWorld(s.origin, yaw, lean, hip, new Vec3d(0, 18 * px, -2 * px)).squaredDistanceTo(eye);
+        double z = (front <= back ? 1 : -1) * (2.0 + 0.35) * px;
+
+        for (int i = 0; i < SLASH_AT.length; i++) {
+            long ts = SLASH_AT[i] + DASH_MS / 2 - 40;
+            if (t < ts) continue;
+            float open = easeOut(Math.min(1f, (t - ts) / (float) SLASH_MS));
+            double slope = Math.tan(Math.toRadians(WOUND_TILT[i]));
+            // the blade sweeps across: the gash grows from one side of the body to the other
+            double x0 = -8.0, x1 = -8.0 + 16.0 * open;
+            List<Vec3d> segs = new ArrayList<>();
+            Vec3d prev = null;
+            int steps = 16;
+            for (int k = 0; k <= steps; k++) {
+                double x = x0 + (x1 - x0) * k / steps;
+                double y = WOUND_Y[i] + x * slope + Math.sin(x * 0.9 + i) * 0.25;
+                if (y < 12.4 || y > 23.6) { prev = null; continue; }
+                Vec3d p = toWorld(s.origin, yaw, lean, hip, new Vec3d(x * px, y * px, z));
+                if (prev != null) {
+                    segs.add(prev);
+                    segs.add(p);
+                }
+                prev = p;
+            }
+            if (segs.isEmpty()) continue;
+            // fresh cut: a short white-hot flash fading into the open wound
+            float hot = 1f - Math.clamp((t - ts) / 250f, 0f, 1f);
+            Color rim = new Color(70, 0, 4, 235);
+            Color flesh = new Color(Math.round(190 + 65 * hot), Math.round(18 + 200 * hot), Math.round(24 + 200 * hot), 245);
+            Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, segs, List.of(rim), 0.075 * s.scale, false);
+            Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, segs, List.of(flesh), 0.03 * s.scale, false);
+
+            // blood running from the wound while it is fresh
+            if (s.blood && t - ts < 900 && RANDOM.nextFloat() < 0.35f) {
+                Vec3d drip = segs.get(RANDOM.nextInt(segs.size()));
+                mc.world.addParticleClient(new net.minecraft.particle.DustParticleEffect(0x8A0303, 0.9f),
+                        drip.x, drip.y, drip.z, 0, -0.02, 0);
+            }
+        }
     }
 
     /** Sword-arm pitch for a point in a dash (the same formula the figure uses). */

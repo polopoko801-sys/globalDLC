@@ -980,6 +980,14 @@ public class ClickGUI extends Screen {
         return cosmeticsOpen || page != null;
     }
 
+    /** Opens the click GUI on one of its in-window tabs ("rynek", "gui"). */
+    public static void openPage(String tab) {
+        ClickGUI gui = getClickGui();
+        gui.cosmeticsOpen = false;
+        gui.page = tab;
+        net.minecraft.client.MinecraftClient.getInstance().setScreen(gui);
+    }
+
     /** Opens the Edit GUI tab (dev hook for screenshot checks). */
     public void devOpenEditGui() {
         cosmeticsOpen = false;
@@ -994,27 +1002,15 @@ public class ClickGUI extends Screen {
      * Auto Rynek tab. BK's market page arrives with the AutoMarket port; until then the tab switches the current
      * market module and opens its window.
      */
+    /** BKClient's Auto-Market tab, 1:1 (see BkMarketPage). */
+    private final BkMarketPage marketPage = new BkMarketPage();
+
     private void renderRynekPage(DrawContext context, int mouseX, int mouseY, float x, float y, float w, float h) {
-        Module rynek = ModuleManager.rynek;
-        float cx = x + 14f, cy = y + 14f;
-        FontRenderers.sf_medium.drawString(context, "Rynek", cx, cy, TEXT.getRGB());
-        FontRenderers.sf_medium_mini.drawString(context, rynek != null && rynek.isEnabled() ? "Włączony" : "Wyłączony",
-                cx, cy + 13f, TEXT_DIM.getRGB());
-        rynekBtnW = 150f;
-        rynekBtnH = 22f;
-        rynekBtnX = cx;
-        rynekBtnY = cy + 30f;
-        boolean hov = Render2DEngine.isHovered(mouseX, mouseY, rynekBtnX, rynekBtnY, rynekBtnW, rynekBtnH);
-        Render2DEngine.drawRound(context, rynekBtnX, rynekBtnY, rynekBtnW, rynekBtnH, 6f,
-                hov ? accent().brighter() : accent());
-        String label = "Otwórz ustawienia rynku";
-        FontRenderers.sf_medium.drawString(context, label,
-                rynekBtnX + (rynekBtnW - FontRenderers.sf_medium.getStringWidth(label)) / 2f, rynekBtnY + 7.5f, TEXT.getRGB());
+        marketPage.render(context, mouseX, mouseY, x, y, w, h);
     }
 
     private void rynekClick(double mx, double my, int button) {
-        if (button == 0 && Render2DEngine.isHovered(mx, my, rynekBtnX, rynekBtnY, rynekBtnW, rynekBtnH))
-            mc.setScreen(new thunder.hack.features.modules.misc.rynek.RynekScreen());
+        marketPage.click(mx, my, button);
     }
     private thunder.hack.features.cosmetics.CosmeticSlot cosmeticSlot = thunder.hack.features.cosmetics.CosmeticSlot.BACKPACK;
     private float cosScroll, cosScrollTarget;
@@ -1331,9 +1327,9 @@ public class ClickGUI extends Screen {
                 boolean gearZone = Render2DEngine.isHovered(mx, my, swX - 18f, c.y + 8f, 15f, 22f);
                 if (button == 2) {
                     bindingModule = c.module;
-                } else if (button == 1 && c.module == ModuleManager.rynek) {
-                    // AutoMarket carries its own window holding every setting the module has
-                    mc.setScreen(new thunder.hack.features.modules.misc.rynek.RynekScreen());
+                } else if (button == 1 && c.module == ModuleManager.autoRynek) {
+                    // AutoRynek (BK) is set up in its own tab
+                    page = "rynek";
                 } else if (button == 1 && c.module == ModuleManager.autoBuild) {
                     // AutoBuild's window shows the schematic, its cost and every setting in one place
                     mc.setScreen(new thunder.hack.gui.build.BuildScreen());
@@ -1373,6 +1369,7 @@ public class ClickGUI extends Screen {
         int my = (int) (click.y() / guiSize());
         int button = click.button();
         editGui.release();
+        marketPage.release();
         if (settingsModule != null)
             for (AbstractElement el : getElements(settingsModule))
                 el.mouseReleased(mx, my, button);
@@ -1384,6 +1381,8 @@ public class ClickGUI extends Screen {
         float amt = (float) (verticalAmount * 18D);
         mouseX /= guiSize();
         mouseY /= guiSize();
+        if ("rynek".equals(page) && !(searchActive && !searchText.isEmpty()) && marketPage.scroll(mouseX, mouseY, verticalAmount))
+            return true;
         if (settingsModule != null && settingsAnim > 0.5f
                 && Render2DEngine.isHovered(mouseX, mouseY, spX, spY, spW, spH))
             scrollSettingsTarget += amt;
@@ -1400,6 +1399,10 @@ public class ClickGUI extends Screen {
         // the key that just set a bind also arrives here as a character - it belongs to the bind, not the search
         if (swallowChar) {
             swallowChar = false;
+            return true;
+        }
+        if ("rynek".equals(page) && marketPage.anyFocused()) {
+            marketPage.charTyped(key);
             return true;
         }
         if (searchActive) {
@@ -1426,6 +1429,10 @@ public class ClickGUI extends Screen {
     @Override
     public boolean keyPressed(net.minecraft.client.input.KeyInput input) {
         int keyCode = input.key();
+        if ("rynek".equals(page) && marketPage.anyFocused()) {
+            marketPage.keyPressed(keyCode, input.modifiers());
+            return true;
+        }
 
         if (bindingModule != null) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE || keyCode == GLFW.GLFW_KEY_DELETE)

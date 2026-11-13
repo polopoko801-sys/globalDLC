@@ -88,7 +88,7 @@ public abstract class MixinHeldItemRenderer {
 
     @Inject(method = "applyEatOrDrinkTransformation", at = @At(value = "HEAD"), cancellable = true)
     private void applyEatOrDrinkTransformationHook(MatrixStack matrices, float tickDelta, Arm arm, ItemStack stack, PlayerEntity player, CallbackInfo ci) {
-        if (ModuleManager.animations.isEnabled()) {
+        if (ModuleManager.viewModel.isEnabled()) {
             applyEatOrDrinkTransformationCustom(matrices, tickDelta, arm, stack);
             ci.cancel();
         }
@@ -112,6 +112,8 @@ public abstract class MixinHeldItemRenderer {
     private void smallItemHook(AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand, float swingProgress, ItemStack item, float equipProgress, MatrixStack matrices, OrderedRenderCommandQueue queue, int light, CallbackInfo ci) {
         if (ModuleManager.swingAnimations != null && ModuleManager.swingAnimations.isEnabled())
             ModuleManager.swingAnimations.saveHandMatrix(matrices);
+        if (ModuleManager.animations != null && ModuleManager.animations.isEnabled())
+            ModuleManager.animations.saveHandMatrix(matrices);
 
         if (!Module.fullNullCheck())
             ThunderHack.EVENT_BUS.post(new EventHeldItemRenderer(hand, item, equipProgress, matrices));

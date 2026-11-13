@@ -1,241 +1,193 @@
 package thunder.hack.features.modules.render;
 
-import thunder.hack.gui.anim.AnimData;
-import meteordevelopment.orbit.EventHandler;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.item.ItemDisplayContext;
 import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.CrossbowItem;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
-import net.minecraft.network.packet.c2s.play.HandSwingC2SPacket;
+import net.minecraft.item.consume.UseAction;
 import net.minecraft.util.Arm;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
-import org.jetbrains.annotations.NotNull;
-import thunder.hack.ThunderHack;
+import org.joml.Matrix3f;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import thunder.hack.core.manager.client.ModuleManager;
-import thunder.hack.events.impl.EventHeldItemRenderer;
-import thunder.hack.events.impl.PacketEvent;
-import thunder.hack.injection.accesors.IHeldItemRenderer;
 import thunder.hack.features.modules.Module;
 import thunder.hack.features.modules.combat.Aura;
+import thunder.hack.features.modules.combat.Kilaura;
 import thunder.hack.setting.Setting;
 import thunder.hack.setting.impl.SettingGroup;
 
+/**
+ * BKClient's Swing Animation ({@code systems/modules/modules/visuals/SwingAnimation} with
+ * {@code constructions/swinganim/SwingManager}, MIT, bkubiakdev), ported 1:1.
+ *
+ * <p>The main hand's vanilla swing and equip transforms are replaced by one pose interpolated between a start
+ * and an end phase (anchor, move, rotate on three axes) along a cubic Bézier, optionally swinging back, and the
+ * swing itself is slowed by the speed factor. BK's four built-in presets are here; "Custom" uses the sliders.
+ */
 public class Animations extends Module {
     public Animations() {
         super("Animations", Category.RENDER);
     }
 
-    private final Setting<Boolean> onlyaura = new Setting<>("OnlyAura", false);
-    public Setting<Boolean> oldAnimationsM = new Setting<>("DisableSwapMain", true);
-    public Setting<Boolean> oldAnimationsOff = new Setting<>("DisableSwapOff", true);
-    public static Setting<Boolean> slowAnimation = new Setting<>("SlowAnimation", true);
-    public static Setting<Integer> slowAnimationVal = new Setting<>("SlowValue", 12, 1, 50);
+    public enum Preset {BlockHit, Bonk, Rotate360, FromMe, Custom}
 
+    private final Setting<Boolean> onlyAura = new Setting<>("OnlyAura", false);
+    private final Setting<Preset> preset = new Setting<>("Preset", Preset.BlockHit);
+    private final Setting<Float> speed = new Setting<>("SwingSpeed", 2.0f, 1.0f, 5.0f, v -> preset.is(Preset.Custom));
+    private final Setting<Boolean> back = new Setting<>("SwingBack", true, v -> preset.is(Preset.Custom));
 
-    /* ---- Hand Animation: the first-person hand + item system (HandAnimator). Visual only. ---- */
-    public enum AnimQuality { Low, Medium, High, Ultra }
+    // Bézier control points, as BK's BezierSetting stores them (y measured from the top of the editor)
+    private final Setting<SettingGroup> curve = new Setting<>("Curve", new SettingGroup(false, 0), v -> preset.is(Preset.Custom));
+    private final Setting<Float> bezStartX = new Setting<>("StartX", 0.5f, 0f, 1f).addToGroup(curve);
+    private final Setting<Float> bezStartY = new Setting<>("StartY", 1.0f, -1f, 2f).addToGroup(curve);
+    private final Setting<Float> bezEndX = new Setting<>("EndX", 0.5f, 0f, 1f).addToGroup(curve);
+    private final Setting<Float> bezEndY = new Setting<>("EndY", 0.0f, -1f, 2f).addToGroup(curve);
 
-    private final Setting<SettingGroup> handGroup = new Setting<>("HandAnimation", new SettingGroup(false, 0));
-    public final Setting<Boolean> handEnabled = new Setting<>("HandEnabled", true).addToGroup(handGroup);
-    public final Setting<Boolean> idleMotion = new Setting<>("IdleMotion", true).addToGroup(handGroup);
-    public final Setting<Float> idleStrength = new Setting<>("IdleStrength", 1f, 0f, 3f).addToGroup(handGroup);
-    public final Setting<Boolean> swingAnimation = new Setting<>("SwingAnimation", true).addToGroup(handGroup);
-    public final Setting<Float> swingStrength = new Setting<>("SwingStrength", 1f, 0f, 3f).addToGroup(handGroup);
-    public final Setting<Float> swingSpeed = new Setting<>("SwingSpeed", 1f, 0.3f, 3f).addToGroup(handGroup);
-    public final Setting<Float> swingAngle = new Setting<>("SwingAngle", 45f, 0f, 120f).addToGroup(handGroup);
-    public final Setting<Boolean> handSway = new Setting<>("HandSway", true).addToGroup(handGroup);
-    public final Setting<Float> swayStrength = new Setting<>("SwayStrength", 1f, 0f, 3f).addToGroup(handGroup);
-    public final Setting<Boolean> movementBob = new Setting<>("MovementBob", true).addToGroup(handGroup);
-    public final Setting<Float> bobStrength = new Setting<>("BobStrength", 1f, 0f, 3f).addToGroup(handGroup);
-    public final Setting<Float> horizontalOffset = new Setting<>("HorizontalOffset", 0f, -0.5f, 0.5f).addToGroup(handGroup);
-    public final Setting<Float> verticalOffset = new Setting<>("VerticalOffset", 0f, -0.5f, 0.5f).addToGroup(handGroup);
-    public final Setting<Float> itemRotation = new Setting<>("ItemRotation", 0f, -180f, 180f).addToGroup(handGroup);
-    public final Setting<Float> itemScale = new Setting<>("ItemScale", 1f, 0.4f, 2f).addToGroup(handGroup);
-    public final Setting<Float> itemX = new Setting<>("ItemX", 0f, -0.5f, 0.5f).addToGroup(handGroup);
-    public final Setting<Float> itemY = new Setting<>("ItemY", 0f, -0.5f, 0.5f).addToGroup(handGroup);
-    public final Setting<Float> itemZ = new Setting<>("ItemZ", 0f, -0.5f, 0.5f).addToGroup(handGroup);
-    public final Setting<AnimQuality> animQuality = new Setting<>("AnimationQuality", AnimQuality.High).addToGroup(handGroup);
+    private final Setting<SettingGroup> startGroup = new Setting<>("StartPhase", new SettingGroup(false, 0), v -> preset.is(Preset.Custom));
+    private final Setting<Float> sAnchorX = new Setting<>("S AnchorX", 0f, -5f, 5f).addToGroup(startGroup);
+    private final Setting<Float> sAnchorY = new Setting<>("S AnchorY", -0.05f, -5f, 5f).addToGroup(startGroup);
+    private final Setting<Float> sAnchorZ = new Setting<>("S AnchorZ", -0.7f, -5f, 5f).addToGroup(startGroup);
+    private final Setting<Float> sMoveX = new Setting<>("S MoveX", 1.05f, -5f, 5f).addToGroup(startGroup);
+    private final Setting<Float> sMoveY = new Setting<>("S MoveY", -0.7f, -5f, 5f).addToGroup(startGroup);
+    private final Setting<Float> sMoveZ = new Setting<>("S MoveZ", -1.1f, -3f, 3f).addToGroup(startGroup);
+    private final Setting<Float> sRotX = new Setting<>("S RotateX", -120f, -360f, 360f).addToGroup(startGroup);
+    private final Setting<Float> sRotY = new Setting<>("S RotateY", -135f, -360f, 360f).addToGroup(startGroup);
+    private final Setting<Float> sRotZ = new Setting<>("S RotateZ", -60f, -360f, 360f).addToGroup(startGroup);
 
-    private final HandAnimator handAnimator = new HandAnimator(this);
+    private final Setting<SettingGroup> endGroup = new Setting<>("EndPhase", new SettingGroup(false, 0), v -> preset.is(Preset.Custom));
+    private final Setting<Float> eAnchorX = new Setting<>("E AnchorX", 0f, -5f, 5f).addToGroup(endGroup);
+    private final Setting<Float> eAnchorY = new Setting<>("E AnchorY", -0.05f, -5f, 5f).addToGroup(endGroup);
+    private final Setting<Float> eAnchorZ = new Setting<>("E AnchorZ", -0.7f, -5f, 5f).addToGroup(endGroup);
+    private final Setting<Float> eMoveX = new Setting<>("E MoveX", 1.05f, -5f, 5f).addToGroup(endGroup);
+    private final Setting<Float> eMoveY = new Setting<>("E MoveY", -0.7f, -5f, 5f).addToGroup(endGroup);
+    private final Setting<Float> eMoveZ = new Setting<>("E MoveZ", -1.1f, -3f, 3f).addToGroup(endGroup);
+    private final Setting<Float> eRotX = new Setting<>("E RotateX", -120f, -360f, 360f).addToGroup(endGroup);
+    private final Setting<Float> eRotY = new Setting<>("E RotateY", -180f, -360f, 360f).addToGroup(endGroup);
+    private final Setting<Float> eRotZ = new Setting<>("E RotateZ", -60f, -360f, 360f).addToGroup(endGroup);
 
-    float handX() { return horizontalOffset.getValue(); }
-    float handY() { return verticalOffset.getValue(); }
-    boolean mediumQuality() { return animQuality.getValue().ordinal() >= AnimQuality.Medium.ordinal(); }
-    boolean highQuality() { return animQuality.getValue().ordinal() >= AnimQuality.High.ordinal(); }
-    boolean ultraQuality() { return animQuality.getValue() == AnimQuality.Ultra; }
+    /** One of BK's presets: Bézier start/end, swing back, speed, and the two phases (9 values each). */
+    private record PresetData(float bsx, float bsy, float bex, float bey, boolean back, float speed, float[] from, float[] to) {
+    }
+
+    private static final PresetData BLOCK_HIT = new PresetData(0.5F, 1.0F, 0.5F, 0.0F, true, 2.0F,
+            new float[]{0.0F, -0.05F, -0.7F, 1.0500001F, -0.7F, -1.1F, -120.0F, -135.0F, -60.0F},
+            new float[]{0.0F, -0.05F, -0.7F, 1.0500001F, -0.7F, -1.1F, -120.0F, -180.0F, -60.0F});
+    private static final PresetData BONK = new PresetData(0.40131578F, 0.53543305F, 0.0F, -0.24409449F, true, 2.0F,
+            new float[]{0.0F, -0.4F, -0.65000004F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
+            new float[]{0.0F, -0.4F, -0.65000004F, 0.0F, 0.0F, 0.0F, -45.0F, 0.0F, 0.0F});
+    private static final PresetData ROTATE_360 = new PresetData(0.43421054F, 0.61417323F, 0.04605263F, -0.26771653F, false, 2.0F,
+            new float[]{0.0F, -0.4F, -0.65000004F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F},
+            new float[]{0.0F, -0.4F, -0.65000004F, 0.0F, 0.0F, 0.0F, -360.0F, 0.0F, 0.0F});
+    private static final PresetData FROM_ME = new PresetData(0.42105263F, 0.87401575F, 0.3881579F, -0.4566929F, true, 2.0F,
+            new float[]{0.0F, 0.0F, -1.1F, 0.2F, 0.0F, -0.1F, -135.0F, 45.0F, 60.0F},
+            new float[]{0.0F, 0.0F, -1.1F, 0.2F, 0.0F, -0.3F, -180.0F, 45.0F, 60.0F});
+
+    private PresetData data() {
+        return switch (preset.getValue()) {
+            case Bonk -> BONK;
+            case Rotate360 -> ROTATE_360;
+            case FromMe -> FROM_ME;
+            case BlockHit -> BLOCK_HIT;
+            case Custom -> new PresetData(bezStartX.getValue(), bezStartY.getValue(), bezEndX.getValue(), bezEndY.getValue(),
+                    back.getValue(), speed.getValue(),
+                    new float[]{sAnchorX.getValue(), sAnchorY.getValue(), sAnchorZ.getValue(), sMoveX.getValue(), sMoveY.getValue(), sMoveZ.getValue(), sRotX.getValue(), sRotY.getValue(), sRotZ.getValue()},
+                    new float[]{eAnchorX.getValue(), eAnchorY.getValue(), eAnchorZ.getValue(), eMoveX.getValue(), eMoveY.getValue(), eMoveZ.getValue(), eRotX.getValue(), eRotY.getValue(), eRotZ.getValue()});
+        };
+    }
 
     /* ------------------------------------------------------------------ */
-    /* Sword                                                               */
+    /* Gating (BK's shouldApplyAnimation)                                  */
     /* ------------------------------------------------------------------ */
 
-    /**
-     * How a sword is carried and spun in the hand.
-     *
-     * <p>Applied through {@link EventHeldItemRenderer} rather than the module's own first-person
-     * renderer: that renderer is driven by a mixin the 1.21.11 port had to disable, and this hook is the
-     * one that is actually live. It also means the sword keeps every bit of vanilla's swing and equip
-     * animation and only has this laid on top, instead of replacing the lot.
-     */
-    public enum SwordStyle {
-        /** Turns end over end, towards you. */
-        Forward,
-        /** Rolls around the blade's own length. */
-        Roll,
-        /** Sweeps round in a circle in front of you. */
-        Orbit,
-        /** Two axes at unrelated speeds, so it never repeats the same pose twice in a row. */
-        Figure8
+    public boolean shouldApplyAnimation(ItemStack itemStack) {
+        if (!isEnabled() || mc.player == null) return false;
+        if (onlyAura.getValue()) {
+            boolean aura = (ModuleManager.kilaura.isEnabled() && Kilaura.target != null)
+                    || (ModuleManager.aura.isEnabled() && Aura.target != null);
+            if (!aura) return false;
+        }
+        Item item = itemStack.getItem();
+        if (item == Items.AIR || item == Items.FILLED_MAP || item == Items.CROSSBOW || item == Items.BOW || item == Items.TRIDENT)
+            return false;
+        UseAction action = item.getUseAction(itemStack);
+        return action != UseAction.DRINK && action != UseAction.EAT;
     }
 
-    private final Setting<SettingGroup> sword = new Setting<>("Sword", new SettingGroup(false, 0));
-    private final Setting<Boolean> swordEnabled = new Setting<>("SwordAnimation", false).addToGroup(sword);
-    /** Thrust: lay the sword flat, blade forward, and jab it towards the target on a hit (LayPitch/Yaw/Roll, ThrustDistance). */
-    public final Setting<Boolean> thrustEnabled = new Setting<>("ThrustStab", false).addToGroup(sword);
-    private final Setting<Float> layPitch = new Setting<>("LayPitch", -65f, -180f, 180f, v -> thrustEnabled.getValue()).addToGroup(sword);
-    private final Setting<Float> layYaw = new Setting<>("LayYaw", 12f, -180f, 180f, v -> thrustEnabled.getValue()).addToGroup(sword);
-    private final Setting<Float> layRoll = new Setting<>("LayRoll", -80f, -180f, 180f, v -> thrustEnabled.getValue()).addToGroup(sword);
-    private final Setting<Float> thrust = new Setting<>("ThrustDistance", 0.35f, 0f, 1.2f, v -> thrustEnabled.getValue()).addToGroup(sword);
-    private final Setting<SwordStyle> swordStyle = new Setting<>("SwordStyle", SwordStyle.Forward).addToGroup(sword);
-    /** Degrees per second. */
-    private final Setting<Float> swordSpeed = new Setting<>("SwordSpeed", 220f, 20f, 2000f).addToGroup(sword);
-    /** Only spin while it is actually swinging, rather than the whole time it is held. */
-    private final Setting<Boolean> onlyWhileSwinging = new Setting<>("OnlyWhenSwinging", false).addToGroup(sword);
-    private final Setting<Float> swordScale = new Setting<>("SwordScale", 1f, 0.4f, 2f).addToGroup(sword);
-    private final Setting<Float> swordX = new Setting<>("SwordX", 0f, -1f, 1f).addToGroup(sword);
-    private final Setting<Float> swordY = new Setting<>("SwordY", 0f, -1f, 1f).addToGroup(sword);
-    private final Setting<Float> swordZ = new Setting<>("SwordZ", 0f, -1f, 1f).addToGroup(sword);
-
-    @meteordevelopment.orbit.EventHandler
-    public void onHeldItem(EventHeldItemRenderer event) {
-        // Hand Animation: the hand (and with it the item) - camera space, before vanilla places the arm
-        if (handEnabled.getValue() && !fullNullCheck())
-            handAnimator.handTransform(event.getStack(), event.getItem(), event.getHand() == net.minecraft.util.Hand.MAIN_HAND);
-
-        // Thrust: the stab is a move of the whole hand towards the target, in camera space - done here, at
-        // the start of the item draw. The laid-flat pose is applied later, in the hand (beforeItemDraw).
-        if (thrustEnabled.getValue() && !fullNullCheck() && event.getHand() == net.minecraft.util.Hand.MAIN_HAND
-                && event.getItem().isIn(net.minecraft.registry.tag.ItemTags.SWORDS)) {
-            float swing = mc.player.getHandSwingProgress(mc.getRenderTickCounter().getTickProgress(true));
-            float s = MathHelper.sin(MathHelper.sqrt(swing) * 3.1415927F);
-            event.getStack().translate(0f, 0.04f * s, -thrust.getValue() * s);
-        }
-
-        if (!swordEnabled.getValue() || fullNullCheck()) return;
-        if (event.getHand() != net.minecraft.util.Hand.MAIN_HAND) return;
-        // SwordItem is gone on this version - weapons are data-driven now, so the tag is the only
-        // thing that still knows what a sword is.
-        if (!event.getItem().isIn(net.minecraft.registry.tag.ItemTags.SWORDS)) return;
-        if (onlyWhileSwinging.getValue() && mc.player.handSwingProgress <= 0f) return;
-
-        // Driven off the clock rather than off a tick counter, so the speed is in degrees per second
-        // and looks the same at any frame rate.
-        float angle = (System.currentTimeMillis() % 360000L) / 1000f * swordSpeed.getValue() % 360f;
-
-        var stack = event.getStack();
-        stack.translate(swordX.getValue(), swordY.getValue(), swordZ.getValue());
-
-        // Rotated about the middle of the item, not its corner - around the corner it orbits the hand
-        // instead of turning on the spot.
-        stack.translate(0.5f, 0.5f, 0.5f);
-
-        switch (swordStyle.getValue()) {
-            case Forward -> stack.multiply(RotationAxis.POSITIVE_X.rotationDegrees(angle));
-            case Roll -> stack.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(angle));
-            case Orbit -> stack.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(angle));
-            case Figure8 -> {
-                stack.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(angle));
-                stack.multiply(RotationAxis.POSITIVE_X.rotationDegrees(angle * 0.62f));
-            }
-        }
-
-        stack.scale(swordScale.getValue(), swordScale.getValue(), swordScale.getValue());
-        stack.translate(-0.5f, -0.5f, -0.5f);
+    /** BK: the swing lasts {@code original * speed} ticks while the animation applies (vanilla is 6). */
+    public int swingDuration(int original) {
+        if (mc.player == null || !shouldApplyAnimation(mc.player.getMainHandStack())) return original;
+        return Math.max(1, (int) (original * data().speed()));
     }
 
-    public boolean shouldChangeAnimationDuration() {
-        return isEnabled() && (!onlyaura.getValue() || ModuleManager.aura.isEnabled() && Aura.target != null);
-    }
+    /* ------------------------------------------------------------------ */
+    /* Rendering                                                           */
+    /* ------------------------------------------------------------------ */
 
-    /** Acts as a button: tick it on in the ClickGUI and the live editor window opens. */
-    public final Setting<Boolean> openEditor = new Setting<>("OpenEditor", false);
+    private final Matrix4f savedPos = new Matrix4f();
+    private final Matrix3f savedNormal = new Matrix3f();
 
-    @Override
-    public void onUpdate() {
-        if (openEditor.getValue()) {
-            openEditor.setValue(false);
-            mc.execute(() -> mc.setScreen(new thunder.hack.gui.anim.AnimationScreen()));
-        }
+    /** HEAD of renderFirstPersonItem: the matrix BK's HandRenderEvent works on. */
+    public void saveHandMatrix(MatrixStack matrices) {
+        savedPos.set(matrices.peek().getPositionMatrix());
+        savedNormal.set(matrices.peek().getNormalMatrix());
     }
 
     /**
-     * Opens the editor the INSTANT the button is clicked. onUpdate() only runs on the game tick, which is paused in
-     * singleplayer while a screen (the ClickGUI) is open - so the tick-based path never fired and "OpenEditor nie
-     * dziala". EventSetting is posted synchronously from setValue, so it works even while paused.
+     * Right before the item is drawn: throw away vanilla's swing/equip transforms (back to the HEAD matrix), then
+     * BK's pose for this swing progress and BK's fixed hand offset.
      */
-    @meteordevelopment.orbit.EventHandler
-    public void onSettingChange(thunder.hack.events.impl.EventSetting e) {
-        if (e.getSetting() == openEditor && openEditor.getValue()) {
-            openEditor.setValueSilent(false);
-            mc.execute(() -> mc.setScreen(new thunder.hack.gui.anim.AnimationScreen()));
-        }
+    public void beforeItemDraw(Hand hand, ItemStack item, float swingProgress, MatrixStack matrices) {
+        if (mc.player == null || item.isEmpty()) return;
+        Arm arm = hand == Hand.MAIN_HAND ? mc.player.getMainArm() : mc.player.getMainArm().getOpposite();
+        if (arm != mc.options.getMainArm().getValue() || !shouldApplyAnimation(item)) return;
+        if (mc.player.isUsingItem() && mc.player.getActiveHand() == hand) return;
+
+        matrices.peek().getPositionMatrix().set(savedPos);
+        matrices.peek().getNormalMatrix().set(savedNormal);
+
+        apply(matrices, transformations(swingProgress), arm == Arm.LEFT);
+        int i = arm == Arm.RIGHT ? 1 : -1;
+        matrices.translate(i * 0.56F, -0.52F, -0.72F);
     }
 
-    /** Applies the configured hand/sword animation to the held item - this is what makes the settings do something. */
-    /** Play the active editor preset (/anim) when a sword is held and swinging: Start -> End by its easing curve. */
-    public final Setting<Boolean> editorAnim = new Setting<>("EditorAnimation", true).addToGroup(sword);
-
-    private long animStart = -1;   // when the current swing animation began (self-timed, not swingProgress)
-    private float prevSwing;
-
-    public void beforeItemDraw(net.minecraft.util.Hand hand, ItemStack item, float swingProgress, MatrixStack matrices) {
-        boolean editor = editorAnim.getValue() && hand == net.minecraft.util.Hand.MAIN_HAND
-                && item.isIn(net.minecraft.registry.tag.ItemTags.SWORDS);
-
-        // handAnimator fights the editor pose (two systems moving the same item = the shake), so skip it when the
-        // editor animation owns the item.
-        if (handEnabled.getValue() && !editor) handAnimator.itemTransform(matrices, item);
-
-        if (editor) {
-            AnimData.Preset ap = AnimData.current();
-
-            // SELF-TIMED playback. swingProgress steps/jitters, which made the item shake; instead we only use its
-            // RISING EDGE to trigger, then run a perfectly smooth clock. CRITICAL: only start a NEW animation when
-            // one is NOT already playing (animStart < 0) - otherwise continuous attacking re-triggers it every
-            // frame and the restart IS the shake.
-            if (swingProgress > 0.08f && prevSwing <= 0.08f && animStart < 0) animStart = System.currentTimeMillis();
-            prevSwing = swingProgress;
-
-            float phase = 0f;
-            if (animStart > 0) {
-                float dur = Math.max(140f, 520f / Math.max(0.3f, ap.swingSpeed));
-                float t = (System.currentTimeMillis() - animStart) / dur;
-                if (t >= 1f) animStart = -1;
-                else phase = ap.returnBack ? MathHelper.sin(t * 3.1415927F) : t;
-            }
-            float e = AnimData.ease(phase);
-            AnimData.Pose s = ap.start, en = ap.end;
-            matrices.translate(AnimData.lerp(s.tx, en.tx, e), AnimData.lerp(s.ty, en.ty, e), AnimData.lerp(s.tz, en.tz, e));
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(AnimData.lerp(s.ry, en.ry, e)));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(AnimData.lerp(s.rx, en.rx, e)));
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(AnimData.lerp(s.rz, en.rz, e)));
-            float sc = AnimData.lerp(s.scale, en.scale, e);
-            matrices.scale(sc, sc, sc);
-            return; // the editor pose owns the item - no thrust on top
-        }
-
-        if (!thrustEnabled.getValue() || hand != net.minecraft.util.Hand.MAIN_HAND) return;
-        if (!item.isIn(net.minecraft.registry.tag.ItemTags.SWORDS)) return;
-        float s = MathHelper.sin(MathHelper.sqrt(swingProgress) * 3.1415927F);
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(layYaw.getValue()));
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(layPitch.getValue() - 10f * s));
-        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(layRoll.getValue()));
+    /** SwingManager.transformations: Bézier-eased progress, optional swing back, phases interpolated. */
+    private float[] transformations(float progress) {
+        PresetData d = data();
+        progress = bezier(progress, d.bsx(), 1.0F - d.bsy(), d.bex(), 1.0F - d.bey());
+        if (d.back()) progress = MathHelper.sin(MathHelper.sqrt(Math.max(0.0F, progress)) * (float) Math.PI);
+        float[] out = new float[9];
+        for (int k = 0; k < 9; k++) out[k] = d.from()[k] + (d.to()[k] - d.from()[k]) * progress;
+        return out;
     }
 
+    /** SwingTransformations.apply. */
+    private static void apply(MatrixStack matrices, float[] t, boolean leftHand) {
+        float side = leftHand ? -1 : 1;
+        matrices.translate(t[0] * side, t[1], t[2]);
+        matrices.translate(t[3] * side, t[4], t[5]);
+        matrices.multiply(new Quaternionf().rotationXYZ((float) Math.toRadians(t[6]),
+                (float) Math.toRadians(t[7] * side), (float) Math.toRadians(t[8] * side)));
+        matrices.translate(-t[0] * side, -t[1], -t[2]);
+    }
+
+    /** BK's Easing.generate(x1, y1, x2, y2).ease(t, 0, 1, 1): a CSS-style cubic Bézier solved by Newton steps. */
+    private static float bezier(float progress, float x1, float y1, float x2, float y2) {
+        if (progress <= 0.0F) return 0.0F;
+        if (progress >= 1.0F) return 1.0F;
+        float t = progress;
+        for (int i = 0; i < 8; i++) {
+            float x = bez(t, x1, x2);
+            float dx = 3.0F * ((1.0F - t) * (1.0F - 3.0F * t) * x1 + (2.0F * t - 3.0F * t * t) * x2) + 3.0F * t * t;
+            if (Math.abs(x - progress) < 1.0E-5F || Math.abs(dx) < 1.0E-6F) break;
+            t -= (x - progress) / dx;
+            t = Math.max(0.0F, Math.min(1.0F, t));
+        }
+        return bez(t, y1, y2);
+    }
+
+    private static float bez(float t, float p1, float p2) {
+        return 3.0F * (1.0F - t) * (1.0F - t) * t * p1 + 3.0F * (1.0F - t) * t * t * p2 + t * t * t;
+    }
 }

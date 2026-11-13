@@ -13,7 +13,6 @@ import thunder.hack.features.modules.Module;
 import thunder.hack.features.modules.client.*;
 import thunder.hack.features.modules.combat.*;
 import thunder.hack.features.modules.misc.*;
-import thunder.hack.features.modules.misc.rynek.Rynek;
 import thunder.hack.features.modules.movement.Timer;
 import thunder.hack.features.modules.movement.*;
 import thunder.hack.features.modules.player.*;
@@ -275,7 +274,7 @@ public class ModuleManager implements IManager {
     public static ESP esp = new ESP();
     public static RPC rpc = new RPC();
     public static ConfigManager configManager = new ConfigManager();
-    public static Rynek rynek = new Rynek();
+    public static thunder.hack.features.modules.misc.automarket.AutoMarketModule autoRynek = new thunder.hack.features.modules.misc.automarket.AutoMarketModule();
     public static Loadout loadout = new Loadout();
     public static FakeLag fakeLag = new FakeLag();
     public static AutoBuild autoBuild = new AutoBuild();

@@ -55,10 +55,10 @@ public class LyricsText extends Module {
     /** How far in front of you a new line is placed, in blocks. */
     /** Screen: words land anywhere on the whole screen. World: pinned to points in front of you, around the crosshair. */
     public enum Placement {Screen, World}
-    public final Setting<Placement> placement = new Setting<>("Placement", Placement.Screen);
+    public final Setting<Placement> placement = new Setting<>("Anchor", Placement.World);
     public final Setting<Float> distance = new Setting<>("Distance", 8f, 3f, 30f, v -> placement.getValue() == Placement.World);
     /** How far from the centre of the view a line may land: 0 = dead centre, 1 = the edges of the view. */
-    public final Setting<Float> spread = new Setting<>("Spread", 0.55f, 0f, 1f, v -> placement.getValue() == Placement.World);
+    public final Setting<Float> spread = new Setting<>("Spread", 0.9f, 0f, 1f, v -> placement.getValue() == Placement.World);
     /** How long before its moment a word shows up. */
     public final Setting<Integer> lead = new Setting<>("Lead", 350, 0, 1500);
     /** Shifts everything against Spotify's clock, for a recording that runs early or late. */
@@ -352,10 +352,10 @@ public class LyricsText extends Module {
         }
         long end = Math.round(at * syllableMs);
         boolean onScreen = placement.getValue() == Placement.Screen;
-        // word by word on the whole screen: every word gets its own spot
-        List<int[]> groups = groupsFor(onScreen && wordByWord.getValue() ? Layout.Scatter : layout.getValue(), words.size(), random);
+        // word by word: every word gets its own spot, spread over the whole view
+        List<int[]> groups = groupsFor(wordByWord.getValue() ? Layout.Scatter : layout.getValue(), words.size(), random);
         List<Vec3d> anchors = new ArrayList<>(groups.size());
-        for (int g = 0; g < groups.size(); g++) anchors.add(onScreen ? pickScreenSpot(anchors) : pickSpot());
+        for (int g = 0; g < groups.size(); g++) anchors.add(onScreen ? pickScreenSpot(anchors) : pickWorldSpot(anchors));
         int hl = highlight.getValue() ? random.nextInt(words.size()) : -1;
         line = new Line(words, groups, anchors, 0L, end, hl);
     }
@@ -427,6 +427,34 @@ public class LyricsText extends Module {
             for (Vec3d t : taken) gap = Math.min(gap, Math.hypot((p.x - t.x) * 1.6, p.y - t.y));
             if (leaving != null) for (Vec3d t : leaving.anchors()) gap = Math.min(gap, Math.hypot((p.x - t.x) * 1.6, p.y - t.y));
             if (gap > 0.22) return p;
+            if (gap > bestGap) { bestGap = gap; best = p; }
+        }
+        return best;
+    }
+
+    /**
+     * A point in the world, {@link #distance} blocks out, anywhere in the current view (scaled by
+     * {@link #spread}): a random spot on the screen is turned into a direction through the camera's field of
+     * view. The word stays at that spot in the world - turn away and it stays behind.
+     */
+    private Vec3d pickWorldSpot(List<Vec3d> taken) {
+        Vec3d eye = mc.getEntityRenderDispatcher().camera.getCameraPos();
+        float vfov = mc.options.getFov().getValue();
+        float aspect = mc.getWindow().getFramebufferWidth() / (float) Math.max(1, mc.getWindow().getFramebufferHeight());
+        double halfV = Math.toRadians(vfov) / 2.0;
+        double halfH = Math.atan(Math.tan(halfV) * aspect);
+        float sp = spread.getValue();
+        Vec3d best = null;
+        double bestGap = -1;
+        for (int tries = 0; tries < 16; tries++) {
+            double fx = (random.nextDouble() * 2 - 1) * 0.85 * sp, fy = (random.nextDouble() * 2 - 1) * 0.75 * sp;
+            float yaw = mc.player.getYaw() + (float) Math.toDegrees(Math.atan(Math.tan(halfH) * fx));
+            float pitch = Math.clamp(mc.player.getPitch() + (float) Math.toDegrees(Math.atan(Math.tan(halfV) * fy)), -89f, 89f);
+            Vec3d p = eye.add(Vec3d.fromPolar(pitch, yaw).multiply(distance.getValue()));
+            double gap = Double.MAX_VALUE;
+            for (Vec3d t : taken) gap = Math.min(gap, t.distanceTo(p));
+            if (leaving != null) for (Vec3d t : leaving.anchors()) gap = Math.min(gap, t.distanceTo(p));
+            if (gap > distance.getValue() * 0.28) return p;
             if (gap > bestGap) { bestGap = gap; best = p; }
         }
         return best;

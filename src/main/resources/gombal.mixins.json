@@ -103,6 +103,8 @@
     "MixinFogRenderer",
     "MixinWeatherRendering",
     "accesors.IOverlayTexture",
+    "accesors.BkHandledScreenAccessor",
+    "accesors.BkScreenHandlerAccessor",
     "accesors.IAreaEffectCloudEntity",
     "accesors.IBeaconBlockEntity",
     "accesors.IEntity",

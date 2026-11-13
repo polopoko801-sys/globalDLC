@@ -48,8 +48,11 @@ public class MixinEntityLiving implements IEntityLiving {
 
     @Inject(method = "getHandSwingDuration", at = {@At("HEAD")}, cancellable = true)
     private void getArmSwingAnimationEnd(final CallbackInfoReturnable<Integer> info) {
-        if (!ModuleManager.noRender.noSwing.getValue() && ModuleManager.animations.shouldChangeAnimationDuration() && Animations.slowAnimation.getValue())
-            info.setReturnValue(Animations.slowAnimationVal.getValue());
+        // BK Swing Animation: the swing lasts vanilla's 6 ticks times its speed
+        if ((LivingEntity) (Object) this == mc.player && !ModuleManager.noRender.noSwing.getValue() && ModuleManager.animations.isEnabled()) {
+            int d = ModuleManager.animations.swingDuration(6);
+            if (d != 6) info.setReturnValue(d);
+        }
     }
 
     // 1.21.11: updateTrackedPositionAndAngles removed; record position each tick instead.

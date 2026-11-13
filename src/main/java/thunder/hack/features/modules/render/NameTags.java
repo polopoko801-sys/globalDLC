@@ -77,6 +77,26 @@ public class NameTags extends Module {
      * on one head is the bug this setting exists for. It touches the world label and nothing else: chat,
      * tab, the scoreboard and inventory names are untouched.
      */
+    /** BK = BKClient's NameTags 1:1 (see BkNametags); Classic = this module's own plate. */
+    public enum TagStyle {BK, Classic}
+    private final Setting<TagStyle> tagStyle = new Setting<>("Style", TagStyle.BK);
+    private final Setting<thunder.hack.setting.impl.SettingGroup> bkGroup = new Setting<>("BKSettings", new thunder.hack.setting.impl.SettingGroup(false, 0), v -> tagStyle.getValue() == TagStyle.BK);
+    private final Setting<Float> bkSize = new Setting<>("Size", 0.35f, 0.01f, 1f).addToGroup(bkGroup);
+    private final Setting<Boolean> bkBackground = new Setting<>("Background", true).addToGroup(bkGroup);
+    private final Setting<Integer> bkOpacity = new Setting<>("BackgroundOpacity", 100, 0, 100, v -> bkBackground.getValue()).addToGroup(bkGroup);
+    private final Setting<Boolean> bkFriends = new Setting<>("Friends", true).addToGroup(bkGroup);
+    private final Setting<Boolean> bkEnemies = new Setting<>("Enemies", true).addToGroup(bkGroup);
+    private final Setting<Boolean> bkPrefix = new Setting<>("Prefix", true).addToGroup(bkGroup);
+    private final Setting<Boolean> bkArmor = new Setting<>("Armor", true).addToGroup(bkGroup);
+    private final Setting<Boolean> bkLeftHand = new Setting<>("LeftHand", true).addToGroup(bkGroup);
+    private final Setting<Boolean> bkRightHand = new Setting<>("RightHand", false).addToGroup(bkGroup);
+    private final Setting<Boolean> bkColoredHp = new Setting<>("ColoredHP", true).addToGroup(bkGroup);
+    private final Setting<Boolean> bkHearts = new Setting<>("Hearts", false).addToGroup(bkGroup);
+    private final Setting<Boolean> bkHideEmpty = new Setting<>("HideEmptySlots", false).addToGroup(bkGroup);
+    private final Setting<Boolean> bkItemCount = new Setting<>("ItemCountBK", true).addToGroup(bkGroup);
+    private final Setting<Boolean> bkDurability = new Setting<>("DurabilityBK", true).addToGroup(bkGroup);
+    private final Setting<Float> bkRange = new Setting<>("Range", 96f, 8f, 256f).addToGroup(bkGroup);
+
     public final Setting<Boolean> hideVanillaNames = new Setting<>("HideVanillaNames", true);
     private final Setting<Boolean> self = new Setting<>("Self", false);
     private final Setting<Float> scale = new Setting<>("Scale", 1f, 0.1f, 10f);
@@ -128,6 +148,13 @@ public class NameTags extends Module {
 
     public void onRender2D(DrawContext context) {
         if (mc.options.hudHidden) return;
+        if (tagStyle.getValue() == TagStyle.BK) {
+            BkNametags.render(context, new BkNametags.Options(bkSize.getValue(), bkBackground.getValue(), bkOpacity.getValue() / 100f,
+                    bkPrefix.getValue(), bkArmor.getValue(), bkLeftHand.getValue(), bkRightHand.getValue(), bkColoredHp.getValue(),
+                    bkHearts.getValue(), bkHideEmpty.getValue(), bkItemCount.getValue(), bkDurability.getValue(),
+                    bkFriends.getValue(), bkEnemies.getValue(), self.getValue(), bkRange.getValue()));
+            return;
+        }
         for (PlayerEntity ent : mc.world.getPlayers()) {
             if (ent == mc.player && (mc.options.getPerspective().isFirstPerson() || !self.getValue())) continue;
             if (getEntityPing(ent) <= 0 && ignoreBots.getValue()) continue;

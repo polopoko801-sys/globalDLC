@@ -102,7 +102,6 @@ public abstract class MixinHandledScreen<T extends ScreenHandler> extends Screen
     @Inject(method = "render", at = @At("TAIL"))
     private void onRender(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         if (Module.fullNullCheck()) return;
-        thunder.hack.features.modules.misc.rynek.RynekOfferOverlay.render(context, mouseX, mouseY);
         if (focusedSlot != null && !focusedSlot.getStack().isEmpty() && client.player.playerScreenHandler.getCursorStack().isEmpty()) {
             if (hasItems(focusedSlot.getStack()) && Tooltips.storage.getValue()) {
                 renderShulkerToolTip(context, mouseX, mouseY, 0, 0, focusedSlot.getStack());
@@ -267,22 +266,10 @@ public abstract class MixinHandledScreen<T extends ScreenHandler> extends Screen
         double mouseY = click.y();
         int button = click.button();
 
-        // AutoMarket: the editor is open over the market — it eats the click, the market must not see it.
-        if (thunder.hack.features.modules.misc.rynek.RynekOfferOverlay.isOpen()) {
-            thunder.hack.features.modules.misc.rynek.RynekOfferOverlay.mouseClicked(mouseX, mouseY, button);
-            cir.setReturnValue(true);
-            return;
-        }
-
-        // AutoMarket: middle-clicking (pressing the scroll wheel) an item opens the quick-offer editor.
-        // Works even when the module is DISABLED — gated only by the ScrollOffer setting (which persists).
-        // Normal /ah items aren't shulkers, so this never collides with the shulker "peek" below.
-        //
-        // Drawn as an OVERLAY, never as a Screen: swapping screens over a HandledScreen makes vanilla
-        // send CloseHandledScreen, which closes the market server-side — you would come back to nothing.
-        if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE && ModuleManager.rynek.scrollOffer()
-                && focusedSlot != null && !focusedSlot.getStack().isEmpty() && !hasItems(focusedSlot.getStack())) {
-            thunder.hack.features.modules.misc.rynek.RynekOfferOverlay.open(focusedSlot.getStack().copy());
+        // AutoRynek (BK): middle-clicking an item adds it to the market list without closing the container.
+        if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE && focusedSlot != null && !focusedSlot.getStack().isEmpty()
+                && !hasItems(focusedSlot.getStack())) {
+            thunder.hack.features.modules.misc.automarket.AutoMarketModule.quickAdd(focusedSlot.getStack().copy());
             cir.setReturnValue(true);
             return;
         }
@@ -316,28 +303,5 @@ public abstract class MixinHandledScreen<T extends ScreenHandler> extends Screen
         }
     }
 
-    /**
-     * While the AutoMarket offer editor is up it owns the keyboard. Escape in particular has to stop
-     * here: vanilla would treat it as "close the container", which is exactly the thing this editor
-     * exists to avoid — Escape must put the editor away and leave you on the same market page.
-     */
-    @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
-    private void rynekKeyPressed(net.minecraft.client.input.KeyInput input, CallbackInfoReturnable<Boolean> cir) {
-        if (thunder.hack.features.modules.misc.rynek.RynekOfferOverlay.isOpen()) {
-            thunder.hack.features.modules.misc.rynek.RynekOfferOverlay.keyPressed(input.key());
-            cir.setReturnValue(true);
-            return;
-        }
-        // Escape out of the market ends the buying session. Not cancelled — the container still closes
-        // the normal way; we only make sure AutoOpenAh does not immediately type /ah again and reopen it.
-        if (input.key() == GLFW.GLFW_KEY_ESCAPE)
-            ModuleManager.rynek.stopBuyingSession();
-    }
-
-    /** The market went away (closed, or the server swapped the page) — the editor goes with it. */
-    @Inject(method = "removed", at = @At("HEAD"))
-    private void rynekRemoved(CallbackInfo ci) {
-        thunder.hack.features.modules.misc.rynek.RynekOfferOverlay.close();
-    }
 
 }

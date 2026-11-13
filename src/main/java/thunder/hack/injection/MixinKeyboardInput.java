@@ -26,6 +26,12 @@ public class MixinKeyboardInput {
     @Inject(method = "tick", at = @At("TAIL"), cancellable = true)
     private void onSneak(CallbackInfo ci) {
         if(Module.fullNullCheck()) return;
+        if (thunder.hack.features.modules.misc.automarket.AutoMarketModule.wantsJump()) {
+            // BK AutoMarket anti-AFK: add the jump to this tick's input, the physical key is left alone
+            net.minecraft.client.input.Input in = (net.minecraft.client.input.Input) (Object) this;
+            net.minecraft.util.PlayerInput p = in.playerInput;
+            in.playerInput = new net.minecraft.util.PlayerInput(p.forward(), p.backward(), p.left(), p.right(), true, p.sneak(), p.sprint());
+        }
         EventKeyboardInput event = new EventKeyboardInput();
         ThunderHack.EVENT_BUS.post(event);
         if (event.isCancelled()) ci.cancel();
