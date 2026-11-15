@@ -109,6 +109,34 @@ public class AutoMarketModule extends Module {
      * selected for editing the next time the Auto Rynek tab opens. Switching screens here would make vanilla
      * close the market server-side, so nothing is opened.
      */
+    private static boolean ctrlDown() {
+        long w = mc.getWindow().getHandle();
+        return org.lwjgl.glfw.GLFW.glfwGetKey(w, org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_CONTROL) == org.lwjgl.glfw.GLFW.GLFW_PRESS
+                || org.lwjgl.glfw.GLFW.glfwGetKey(w, org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_CONTROL) == org.lwjgl.glfw.GLFW.GLFW_PRESS;
+    }
+
+    private static net.minecraft.screen.slot.Slot slotUnderMouse(net.minecraft.client.gui.screen.ingame.HandledScreen<?> hs) {
+        double mx = mc.mouse.getX() * mc.getWindow().getScaledWidth() / mc.getWindow().getWidth();
+        double my = mc.mouse.getY() * mc.getWindow().getScaledHeight() / mc.getWindow().getHeight();
+        var acc = (thunder.hack.injection.accesors.BkHandledScreenAccessor) hs;
+        for (net.minecraft.screen.slot.Slot s : hs.getScreenHandler().slots) {
+            int sx = acc.getX() + s.x, sy = acc.getY() + s.y;
+            if (mx >= sx && mx < sx + 16 && my >= sy && my < sy + 16) return s;
+        }
+        return null;
+    }
+
+    /** BK: the Quick Add popup (buy / sell price, then add) over the container. */
+    public static void openQuickAdd(net.minecraft.client.gui.screen.Screen parent, net.minecraft.item.ItemStack stack) {
+        thunder.hack.bk.systems.setting.settings.rynek.PriceEntry entry = thunder.hack.bk.utility.inventory.ItemStackExtractor.extract(stack);
+        if (entry == null) {
+            thunder.hack.core.Managers.NOTIFICATION.publicity("Auto Rynek", "Nie da sie dodac tego itemu", 2, thunder.hack.gui.notification.Notification.Type.ERROR);
+            return;
+        }
+        market();
+        mc.setScreen(new thunder.hack.gui.misc.QuickAddScreen(parent, entry, stack));
+    }
+
     public static boolean quickAdd(net.minecraft.item.ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
         thunder.hack.bk.systems.setting.settings.rynek.PriceEntry entry =
@@ -146,7 +174,10 @@ public class AutoMarketModule extends Module {
 
     @Override
     public void onUpdate() {
-        if (market().isEnabled()) market.tick();
+        // Turned on from the saved config in the menu, onEnable never ran (no player yet) - BK's module would stay
+        // off underneath: Start then opens /ah but no tick, no screen handling, nothing buys.
+        if (!market().isEnabled()) market.setEnabled(true);
+        if (market.isEnabled()) market.tick();
     }
 
     @Override
@@ -162,8 +193,58 @@ public class AutoMarketModule extends Module {
         if (e.isCancelled()) event.cancel();
     }
 
+    /** BK's HandledScreenMixin.onRender: every frame of an open container drives the market and lobby controllers. */
+    /** The BK module if it was ever created, without creating it (for HUDs). */
+    public static AutoMarket marketOrNull() {
+        return market;
+    }
+
+    private static Object lastLoggedScreen;
+
+    public static void screenRender(net.minecraft.client.gui.screen.ingame.HandledScreen<?> hs) {
+        if (hs != lastLoggedScreen) {
+            lastLoggedScreen = hs;
+            thunder.hack.ThunderHack.LOGGER.info("[AutoRynek] container {} '{}' market={} enabled={} active={}",
+                    hs.getClass().getSimpleName(), hs.getTitle().getString(), market != null,
+                    market != null && market.isEnabled(), market != null && market.getAutoMarketController().isActive());
+        }
+        if (market == null || (!market.isEnabled() && !market.getAutoMarketController().isActive())) return;
+        var handler = hs.getScreenHandler();
+        try {
+            market.getLobbyController().onScreenRender(hs.getTitle(), handler, handler.slots);
+            market.getAutoMarketController().onScreenRender(hs.getTitle(), handler, handler.slots);
+        } catch (Throwable t) {
+            thunder.hack.ThunderHack.LOGGER.error("[AutoRynek] screen render failed", t);
+        }
+    }
+
+    /** BK's HandledScreenMixin.removed: the container went away. */
+    public static void screenClosed() {
+        if (market == null) return;
+        market.getAutoMarketController().onScreenClosed();
+    }
+
     /** Every key press or release from the keyboard mixin, screens included (BK's KeyPressEvent). */
     public static void rawKey(int action, int key) {
+        if (action == 1 && key == org.lwjgl.glfw.GLFW.GLFW_KEY_A)
+            thunder.hack.ThunderHack.LOGGER.info("[AutoRynek] A pressed, ctrl={}, screen={}", ctrlDown(),
+                    mc.currentScreen == null ? "none" : mc.currentScreen.getClass().getName());
+        // BK: Ctrl+A over an item in any container adds it to the Auto Rynek list - always, module on or off
+        if (action == 1 && key == org.lwjgl.glfw.GLFW.GLFW_KEY_A && ctrlDown()
+                && mc.currentScreen instanceof net.minecraft.client.gui.screen.ingame.HandledScreen<?> hs) {
+            net.minecraft.screen.slot.Slot slot = ((thunder.hack.injection.accesors.BkHandledScreenAccessor) hs).getFocusedSlot();
+            if (slot == null) slot = slotUnderMouse(hs);
+            thunder.hack.ThunderHack.LOGGER.info("[AutoRynek] Ctrl+A in {} -> slot {}", hs.getClass().getSimpleName(),
+                    slot == null ? "none" : slot.id + (slot.hasStack() ? " " + slot.getStack().getItem() : " empty"));
+            if (slot != null && slot.hasStack()) {
+                try {
+                    openQuickAdd(hs, slot.getStack());
+                } catch (Throwable t) {
+                    thunder.hack.ThunderHack.LOGGER.error("[AutoRynek] Quick Add failed", t);
+                }
+            }
+            return;
+        }
         if (market == null || !market.isEnabled()) return;
         BKClientInit.getInstance().getEventManager().post(new KeyPressEvent(action, key));
     }

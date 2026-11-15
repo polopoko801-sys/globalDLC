@@ -166,7 +166,7 @@ public class HudElement extends Module {
             HudEditorGui.currentlyDragging = null;
             mouseButton = false;
         }
-        if (event.getAction() == 1 && isHovering() && HudEditorGui.currentlyDragging == null) {
+        if (event.getAction() == 1 && event.getButton() == 0 && isHovering() && HudEditorGui.currentlyDragging == null) {
             HudEditorGui.currentlyDragging = this;
             mouseButton = true;
         }

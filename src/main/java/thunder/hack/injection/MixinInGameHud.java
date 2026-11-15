@@ -33,7 +33,9 @@ public abstract class MixinInGameHud {
         if(Module.fullNullCheck()) return;
         if (thunderHack$debugHudVisible()) return;
         Managers.MODULE.onRender2D(context);
-        Managers.NOTIFICATION.onRender2D(context);
+        // with the click GUI open it draws the toasts itself, on top
+        if (!(mc.currentScreen instanceof thunder.hack.gui.clickui.ClickGUI))
+            Managers.NOTIFICATION.onRender2D(context);
     }
 
     @Inject(at = @At(value = "RETURN"), method = "renderDebugHud")

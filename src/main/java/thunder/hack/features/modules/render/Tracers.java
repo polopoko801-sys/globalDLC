@@ -35,6 +35,11 @@ public class Tracers extends Module {
     private final Setting<Boolean> healthColor = new Setting<>("HealthColor", false);
     private final Setting<Boolean> fadeTail = new Setting<>("FadeTail", true);
     private final Setting<Boolean> dot = new Setting<>("TargetDot", true);
+    /** Minimum opacity of the line, whatever alpha the colour has (the default colour was only 58%). */
+    private final Setting<Integer> opacity = new Setting<>("Opacity", 255, 50, 255);
+    /** A solid, fully opaque line down the middle of the glow - readable on any background. */
+    private final Setting<Boolean> core = new Setting<>("SolidCore", true);
+    private final Setting<Float> coreWidth = new Setting<>("CoreWidth", 1.5f, 0.5f, 5f, v -> core.getValue());
 
     private final Setting<ColorSetting> color = new Setting<>("Color", new ColorSetting(new Color(0x93FF0000, true)), v -> !healthColor.getValue());
     private final Setting<ColorSetting> friendColor = new Setting<>("Friends", new ColorSetting(new Color(0x9317DE5D, true)));
@@ -74,9 +79,13 @@ public class Tracers extends Module {
             if (!(screen.z > 0 && screen.z < 1)) continue;
 
             Color col = colorFor(player);
-            Color tail = fadeTail.getValue() ? Render2DEngine.injectAlpha(col, (int) (col.getAlpha() * 0.12f)) : col;
+            col = Render2DEngine.injectAlpha(col, Math.max(col.getAlpha(), opacity.getValue()));
+            Color tail = fadeTail.getValue() ? Render2DEngine.injectAlpha(col, (int) (col.getAlpha() * 0.45f)) : col;
 
             Render2DEngine.drawGlowLine(context, ax, ay, (float) screen.x, (float) screen.y, tail, col, width.getValue());
+            if (core.getValue())
+                Render2DEngine.drawSolidLine(context, ax, ay, (float) screen.x, (float) screen.y,
+                        fadeTail.getValue() ? Render2DEngine.injectAlpha(col, (int) (col.getAlpha() * 0.7f)) : col, col, coreWidth.getValue());
 
             if (dot.getValue()) {
                 float r = Math.max(1.5f, width.getValue() * 0.45f);

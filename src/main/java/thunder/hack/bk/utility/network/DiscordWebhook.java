@@ -69,8 +69,8 @@ public final class DiscordWebhook {
                 createField("Cena", "`11 000$`", true),
                 createField("Stan konta", "`248 500$`", true),
                 createField("Enchanty", "```Protection IV\nUnbreaking III\nMending```", false),
-                createField("Lore", "```Przykladowy zakup BKClient.\nTo test wygladu, bez prawdziwej transakcji.```", false),
-                createField("Serwer", "`demo.bkclient.local`", false)));
+                createField("Lore", "```Przykladowy zakup GlobalDLC.\nTo test wygladu, bez prawdziwej transakcji.```", false),
+                createField("Serwer", "`anarchia.gg`", false)));
         addComponents(body, notification);
         ClientAsyncExecutor.execute(() -> completion.accept(sendSync(webhookUrl, body)));
     }
@@ -206,7 +206,7 @@ public final class DiscordWebhook {
         ClientAsyncExecutor.execute(() -> {
             HttpURLConnection conn = null;
             try {
-                String boundary = "----BKClientInitBoundary" + Long.toHexString(System.currentTimeMillis());
+                String boundary = "----GlobalDLCBoundary" + Long.toHexString(System.currentTimeMillis());
                 String payloadJson = new Gson().toJson(body);
 
                 URL url = java.net.URI.create(executionUrl(webhookUrl)).toURL();
@@ -319,8 +319,8 @@ public final class DiscordWebhook {
 
     private static Map<String, Object> createBaseBody() {
         Map<String, Object> body = new HashMap<>();
-        body.put("username", "BK-Client Notifications");
-        body.put("avatar_url", "https://i.imgur.com/DLs7dkY.png");
+        // no avatar_url: Discord shows the webhook's own avatar instead of someone else's logo
+        body.put("username", "GlobalDLC Auto Rynek");
         return body;
     }
 
@@ -328,7 +328,7 @@ public final class DiscordWebhook {
     @SuppressWarnings("unchecked")
     static void addComponents(Map<String, Object> body, Map<String, Object> notification) {
         List<Map<String, Object>> parts = new ArrayList<>();
-        parts.add(text("-# BKCLIENT / AUTOMARKET"));
+        parts.add(text("-# GLOBALDLC / AUTO RYNEK"));
         parts.add(text("## " + notification.get("title")));
         parts.add(Map.of("type", 14, "divider", true, "spacing", 1));
         for (Map<String, Object> field : (List<Map<String, Object>>) notification.get("fields")) {
@@ -340,13 +340,7 @@ public final class DiscordWebhook {
             body.put("attachments", List.of(Map.of("id", 0, "filename", "screen.png")));
         }
         parts.add(Map.of("type", 14, "divider", true, "spacing", 1));
-        parts.add(Map.of("type", 9,
-                "components", List.of(text("-# Autor: [BK-Client \u00b7 changeme.net](https://changeme.net/mods)"
-                        + "\n-# <t:" + java.time.Instant.now().getEpochSecond() + ":f>"
-                        + "\n[Wesprzyj projekt](https://donate.bkubiak.dev)")),
-                "accessory", Map.of("type", 11,
-                        "media", Map.of("url", "https://i.imgur.com/2fffrrr.jpeg"),
-                        "description", "Logo BKClient")));
+        parts.add(text("-# GlobalDLC \u00b7 <t:" + java.time.Instant.now().getEpochSecond() + ":f>"));
         body.put("flags", 1 << 15);
         body.put("allowed_mentions", Map.of("parse", List.of()));
         body.put("components", List.of(Map.of("type", 17,
@@ -382,7 +376,7 @@ public final class DiscordWebhook {
         int status = connection.getResponseCode();
         if (status < 200 || status >= 300) {
             // Do not log the connection URL: it contains the webhook token.
-            throw new java.io.IOException("BKClient webhook rejected: HTTP " + status);
+            throw new java.io.IOException("GlobalDLC webhook rejected: HTTP " + status);
         }
         try (java.io.InputStream response = connection.getInputStream()) {
             response.transferTo(OutputStream.nullOutputStream());

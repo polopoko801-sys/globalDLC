@@ -335,7 +335,7 @@ public class DynamicIsland extends HudElement {
                 Color tint = n.type.color;
                 // the tint stays inside the capsule and fades out across its left 69%
                 Color from = alpha(tint, 71.4f * al), to = alpha(tint, 0);
-                Render2DEngine.drawGradientRound(ctx, left, 0f, size.width * 0.69f, height, 7f, to, to, from, from);
+                // (the coloured wash across the capsule was dropped: the island stays 100% liquid glass)
             }
             for (Notification n : notifications) {
                 float al = animation.get() * n.showing.get() * a;
@@ -835,7 +835,7 @@ public class DynamicIsland extends HudElement {
         boolean accentGlow = !(status instanceof NotificationStatus ns && ns.hasNotification());
         if (bubbleProgress > 0.001f) BkIslandMorph.draw(ctx, x, y, size.width, size.height, bubbleProgress, alpha);
         else BkLiquidGlass.panel(ctx, x, y, size.width, size.height, Math.min(7f, size.height / 2f), alpha);
-        if (accentGlow) BkMusicUi.accentGlow(ctx, x, y, size.width, size.height, alpha, 7f);
+        // no accent wash over the capsule: it is plain liquid glass, whatever the GUI colour
 
         drawClockAndConnection(ctx);
 

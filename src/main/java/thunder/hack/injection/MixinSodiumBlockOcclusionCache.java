@@ -15,9 +15,11 @@ import thunder.hack.features.modules.render.XRay;
 
 @SuppressWarnings("UnresolvedMixinReference")
 @Pseudo
+// old Sodium (me.jellysquid) only - Sodium 0.8 has MixinSodiumBlockRenderContext; without it @Pseudo skips this
 @Mixin(targets = "me.jellysquid.mods.sodium.client.render.chunk.compile.pipeline.BlockOcclusionCache", remap = false)
 public class MixinSodiumBlockOcclusionCache {
-    @Inject(method = "shouldDrawSide", at = @At("RETURN"), cancellable = true)
+    // require = 0: if a Sodium update renames the method, XRay's wallhack just stops - the game still starts
+    @Inject(method = "shouldDrawSide", at = @At("RETURN"), cancellable = true, require = 0)
     void shouldDrawSideHook(BlockState state, BlockView view, BlockPos pos, Direction facing, CallbackInfoReturnable<Boolean> cir) {
         if (ModuleManager.xray.isEnabled() && ModuleManager.xray.wallHack.getValue())
             cir.setReturnValue(XRay.isCheckableOre(state.getBlock()));

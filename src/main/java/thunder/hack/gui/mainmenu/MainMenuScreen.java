@@ -289,8 +289,6 @@ public class MainMenuScreen extends Screen {
         matrices.scale(grow, grow);
         matrices.translate(-cx, -(y + boxH / 2f));
 
-        Render2DEngine.drawRound(context, x - 2f, y + 1f, boxW + 4f, boxH + 4f, boxH / 2f + 2f,
-                new Color(0, 0, 0, Math.round((45 + 35 * lift) * alpha)));
         MenuGlass.draw(context, x, y, boxW, boxH, boxH / 2f, alpha, lift);
 
         Color accent = thunder.hack.features.modules.client.HudEditor.getColor(0);

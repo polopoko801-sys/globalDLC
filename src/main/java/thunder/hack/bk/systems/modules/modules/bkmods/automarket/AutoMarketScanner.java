@@ -199,6 +199,8 @@ public final class AutoMarketScanner {
 
             // Pet/Kostium: skip if item expires too soon
             if (!AnarchiaPetExpiry.meetsMinimum(daysLeft, entry.getMinDaysLeft())) continue;
+            // Swords and the like: every required lore percent at least its minimum
+            if (!LorePercents.meets(entry.getMinPercents(), loreLines)) continue;
 
             if (matchesEntry(stack, tooltip, loreLines, entry, itemNameClean, itemNameStripped)) {
                 // Price may live in the full tooltip (server-injected), not in LoreComponent \u2014 try both
@@ -682,6 +684,13 @@ public final class AutoMarketScanner {
         if(AnarchiaPetExpiry.meetsMinimum(remaining,minimum)) {
             report.notes.add(expiryInfo + " -> PASS");
         } else report.fail(expiryInfo + " -> REJECT (za malo dni lub brak odczytu)");
+        if (!entry.getMinPercents().isEmpty()) {
+            boolean ok = LorePercents.meets(entry.getMinPercents(), lore == null ? java.util.List.of()
+                    : lore.lines().stream().map(thunder.hack.bk.utility.inventory.ItemStackExtractor::toLegacy).toList());
+            String info = "Min %: " + String.join(", ", LorePercents.describe(entry.getMinPercents()));
+            if (ok) report.notes.add(info + " -> PASS");
+            else report.fail(info + " -> REJECT");
+        }
 
         if (entry.getLore() != null && !entry.getLore().isEmpty()) {
             for (String part : BK_RE_5.split(entry.getLore())) {

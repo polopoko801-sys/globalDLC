@@ -87,7 +87,7 @@ public class AimCamera extends Module {
 
         // The aura picked somebody this tick; the aim layer decides whether to honour that (Normal) or
         // keep what it locked onto (TargetLock), and produces the attack angles either way.
-        Entity candidate = ModuleManager.kilaura.isEnabled() ? ModuleManager.kilaura.getTarget() : null;
+        Entity candidate = thunder.hack.features.modules.combat.Kilaura.active().isEnabled() ? thunder.hack.features.modules.combat.Kilaura.active().getTarget() : null;
         AimController.update(candidate);
     }
 
@@ -98,7 +98,7 @@ public class AimCamera extends Module {
         push();
         CloudanCameraController.update(AimController.locked() != null
                 ? AimController.locked()
-                : (ModuleManager.kilaura.isEnabled() ? ModuleManager.kilaura.getTarget() : null));
+                : (thunder.hack.features.modules.combat.Kilaura.active().isEnabled() ? thunder.hack.features.modules.combat.Kilaura.active().getTarget() : null));
 
         // The driver is the only thing that advances the spin clock; the render hook just applies the
         // offset it produced. Based on the BODY yaw, because that is what the offset sits on top of.

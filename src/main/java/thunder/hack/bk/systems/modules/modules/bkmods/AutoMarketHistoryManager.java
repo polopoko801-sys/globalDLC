@@ -24,6 +24,8 @@ public class AutoMarketHistoryManager implements IMinecraft {
     private int soldCount = 0;
     private int listedCount = 0;
     private double totalProfit = 0;
+    /** Money paid for purchases this session (the HUD's "wydano"). */
+    private double totalSpent = 0;
     private double walletBalance = -1;
     private long startTime;
     private final List<HistoryEntry> history = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -82,10 +84,13 @@ public class AutoMarketHistoryManager implements IMinecraft {
         }
     }
 
+    /** How many purchases the session remembers (the HUD lists as many as fit on the screen). */
+    public static final int MAX_HISTORY = 64;
+
     public void addSnipeEntry(String name, double price, int count, net.minecraft.item.ItemStack stack,
             String wallet) {
         history.add(0, new HistoryEntry(name, price, count, stack.copy(), wallet));
-        if (history.size() > 5) {
+        while (history.size() > MAX_HISTORY) {
             history.remove(history.size() - 1);
         }
     }
@@ -121,6 +126,7 @@ public class AutoMarketHistoryManager implements IMinecraft {
                     case PURCHASE -> {
                         boughtCount++;
                         totalProfit -= event.amount();
+                        totalSpent += event.amount();
                     }
                     case LISTING -> listedCount++;
                     case SALE -> {
@@ -178,7 +184,18 @@ public class AutoMarketHistoryManager implements IMinecraft {
         return history;
     }
 
-    public static AutoMarketHistoryManager getInstance() {
+    /**
+     * Created on first use. Nothing in this port ever constructed it, so the stats stayed null: the HUD showed zeros
+     * with a frozen clock, and the first successful purchase threw on {@code getInstance().addSnipeEntry(...)}.
+     */
+    public static synchronized AutoMarketHistoryManager getInstance() {
+        if (instance == null) {
+            try {
+                new AutoMarketHistoryManager();
+            } catch (Throwable t) {
+                BKClientInit.LOGGER.error("[AutoRynek] could not start the purchase history", t);
+            }
+        }
         return instance;
     }
 
@@ -203,6 +220,7 @@ public class AutoMarketHistoryManager implements IMinecraft {
                     totalProfit += price;
                 } else {
                     totalProfit -= price;
+                    totalSpent += price;
                 }
             }
         } catch (Exception ignored) {
@@ -250,6 +268,11 @@ public class AutoMarketHistoryManager implements IMinecraft {
 
     public void addProfit(double amount) {
         this.totalProfit += amount;
+        if (amount < 0) this.totalSpent -= amount;
+    }
+
+    public double getTotalSpent() {
+        return totalSpent;
     }
 
     public void incrementBought() {
@@ -274,6 +297,9 @@ public class AutoMarketHistoryManager implements IMinecraft {
         this.soldCount = 0;
         this.listedCount = 0;
         this.totalProfit = 0;
+        this.totalSpent = 0;
+        this.runMs = 0;
+        this.runLastSeen = 0;
         this.history.clear();
         this.startTime = System.currentTimeMillis();
         BKClientInit.getInstance().getNotificationManager().addNotificationOther(
@@ -284,6 +310,17 @@ public class AutoMarketHistoryManager implements IMinecraft {
 
     public long getStartTime() {
         return startTime;
+    }
+
+    /** How long the scanner has actually been running this session (it only counts while it is on). */
+    private long runMs, runLastSeen;
+
+    public synchronized long runTimeMs(boolean running) {
+        long now = System.currentTimeMillis();
+        // a gap over 2 s (game paused, HUD hidden) is not counted as running time
+        if (running && runLastSeen != 0) runMs += Math.min(now - runLastSeen, 2000);
+        runLastSeen = running ? now : 0;
+        return runMs;
     }
 }
 

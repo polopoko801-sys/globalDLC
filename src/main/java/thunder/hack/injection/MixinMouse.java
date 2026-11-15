@@ -22,6 +22,11 @@ public class MixinMouse {
             if (action == 1) Managers.MODULE.onMoseKeyPressed(button);
 
             ThunderHack.EVENT_BUS.post(new EventMouse(button, action));
+            // ChatScreen has no mouseReleased of its own: sliders in the chat HUD-settings panel let go here
+            if (action == 0 && mc.currentScreen instanceof net.minecraft.client.gui.screen.ChatScreen)
+                thunder.hack.gui.hud.HudEditorGui.getInstance().overlayRelease(
+                        mc.mouse.getX() * mc.getWindow().getScaledWidth() / mc.getWindow().getWidth(),
+                        mc.mouse.getY() * mc.getWindow().getScaledHeight() / mc.getWindow().getHeight(), button);
         }
     }
 

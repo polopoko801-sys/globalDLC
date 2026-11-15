@@ -548,6 +548,23 @@ public final class AutoMarketController {
 
 
         if (lastSyncId != syncId) {
+            try {
+                StringBuilder sample = new StringBuilder();
+                int shown = 0;
+                for (int i = 0; i < Math.min(slots.size(), 54) && shown < 2; i++) {
+                    Slot s = slots.get(i);
+                    if (s == null || !s.hasStack()) continue;
+                    shown++;
+                    sample.append(" | slot ").append(i).append(' ').append(s.getStack().getName().getString()).append(" :: ");
+                    for (Text t : s.getStack().getTooltip(net.minecraft.item.Item.TooltipContext.DEFAULT, null,
+                            net.minecraft.item.tooltip.TooltipType.BASIC))
+                        sample.append(t.getString()).append(" / ");
+                }
+                BKClientInit.LOGGER.info("[AutoRynek] new screen syncId={} title='{}' sellers={} confirm={} titleIsMarket={} looksLikeMarket={} confirmKw={} sorting={}{}",
+                        syncId, currentTitle, marketItemCount, confirmSlotFound, titleIsMarket, looksLikeMarket, confirmKeywords,
+                        sortingConfirmed, sample);
+            } catch (Throwable ignored) {
+            }
             screenFirstSeenTime = now;
             lastSyncId = syncId;
             stuckInConfirmStartTime = 0;
@@ -1945,11 +1962,9 @@ public final class AutoMarketController {
         return String.valueOf((int) price);
     }
 
+    /** Status lines go to latest.log only - the client never writes into the game chat. */
     public void sendFeedback(String msg) {
-        if (mc.player != null) {
-            String prefix = "\u00A78[\u00A72B\u00A7aK \u00A7fClient\u00A78] ";
-            mc.player.sendMessage(Text.literal(prefix + msg), false);
-        }
+        BKClientInit.LOGGER.info("[AutoRynek] {}", BK_RE_1.matcher(msg).replaceAll(""));
     }
 
 

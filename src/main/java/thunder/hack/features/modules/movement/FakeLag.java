@@ -649,7 +649,7 @@ public final class FakeLag extends Module {
      * the nearest point of its hitbox, and closer than the eyes the server still has for you.
      */
     private boolean sweetSpot() {
-        if (!auraEngaged() || !(thunder.hack.core.manager.client.ModuleManager.kilaura.getTarget() instanceof net.minecraft.entity.player.PlayerEntity player))
+        if (!auraEngaged() || !(thunder.hack.features.modules.combat.Kilaura.active().getTarget() instanceof net.minecraft.entity.player.PlayerEntity player))
             return false;
         if (player.hurtTime >= 3) return false;
         Vec3d eyes = mc.player.getEyePos();
@@ -818,7 +818,7 @@ public final class FakeLag extends Module {
 
     /** True while Kilaura is on and actually locked onto something. */
     private static boolean auraEngaged() {
-        var kilaura = thunder.hack.core.manager.client.ModuleManager.kilaura;
+        var kilaura = thunder.hack.features.modules.combat.Kilaura.active();
         return kilaura.isEnabled() && kilaura.getTarget() != null;
     }
 

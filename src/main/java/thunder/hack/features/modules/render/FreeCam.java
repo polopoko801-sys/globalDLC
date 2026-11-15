@@ -28,6 +28,11 @@ public class FreeCam extends Module {
 
     @Override
     public void onEnable() {
+        // switched on from the saved config in the menu: no player, no position to start from
+        if (mc.player == null || mc.world == null) {
+            disable();
+            return;
+        }
         mc.chunkCullingEnabled = false;
         trackEntity = null;
 
@@ -54,8 +59,19 @@ public class FreeCam extends Module {
 
     @Override
     public void onDisable() {
-        if (fullNullCheck()) return;
         mc.chunkCullingEnabled = true;
+    }
+
+    /**
+     * Server or dimension change: the fake camera still sits at the old world's coordinates, chunks get built
+     * around it instead of around the player, and "Loading terrain" never finishes. Turn off and give the
+     * camera back to the player.
+     */
+    @Override
+    public void onLogout() {
+        trackEntity = null;
+        mc.chunkCullingEnabled = true;
+        if (isEnabled()) disable();
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -77,7 +93,7 @@ public class FreeCam extends Module {
             fakeX = trackEntity.getX();
             fakeY = trackEntity.getY() + trackEntity.getEyeHeight(trackEntity.getPose());
             fakeZ = trackEntity.getZ();
-        } else {
+        } else if (!detached()) {
             fakeYaw = mc.player.getYaw();
             fakePitch = mc.player.getPitch();
         }
@@ -89,7 +105,7 @@ public class FreeCam extends Module {
         if (mc.player == null) return;
 
         if (trackEntity == null) {
-            double[] motion = MovementUtility.forward(speed.getValue());
+            double[] motion = detached() ? forward(speed.getValue(), fakeYaw) : MovementUtility.forward(speed.getValue());
 
             prevFakeX = fakeX;
             prevFakeY = fakeY;
@@ -134,6 +150,32 @@ public class FreeCam extends Module {
             else speed.setValue(speed.getValue() - 0.05f);
             prevScroll = e.getButton();
         }
+    }
+
+    /**
+     * While AutoMine digs, the camera is fully detached: the mouse turns the camera (not the player, whom the bot
+     * is turning) and the keys fly it in the camera's own direction.
+     */
+    public static boolean detached() {
+        return thunder.hack.core.manager.client.ModuleManager.autoMine != null && thunder.hack.core.manager.client.ModuleManager.autoMine.isEnabled();
+    }
+
+    /** Mouse look for the detached camera (Entity.changeLookDirection's maths). */
+    public void look(double dx, double dy) {
+        fakeYaw += (float) dx * 0.15f;
+        fakePitch = net.minecraft.util.math.MathHelper.clamp(fakePitch + (float) dy * 0.15f, -90f, 90f);
+    }
+
+    private double[] forward(double d, float yaw) {
+        float f = mc.player.input.movementVector.y, f2 = mc.player.input.movementVector.x, f3 = yaw;
+        if (f != 0.0f) {
+            if (f2 > 0.0f) f3 += f > 0.0f ? -45 : 45;
+            else if (f2 < 0.0f) f3 += f > 0.0f ? 45 : -45;
+            f2 = 0.0f;
+            f = Math.signum(f);
+        }
+        double s = Math.sin(Math.toRadians(f3 + 90.0f)), c = Math.cos(Math.toRadians(f3 + 90.0f));
+        return new double[]{f * d * c + f2 * d * s, f * d * s - f2 * d * c};
     }
 
     public float getFakeYaw() {

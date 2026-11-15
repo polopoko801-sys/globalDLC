@@ -32,6 +32,12 @@ import static thunder.hack.features.modules.Module.mc;
 
 @Mixin(ClientPlayerInteractionManager.class)
 public class MixinClientPlayerInteractionManager {
+    /** AutoMine digs without the attack key held: vanilla would cancel the break every tick (handleBlockBreaking). */
+    @Inject(method = "cancelBlockBreaking", at = @At("HEAD"), cancellable = true)
+    private void gombal$keepAutoMineBreak(CallbackInfo ci) {
+        if (thunder.hack.features.modules.misc.AutoMine.breaking) ci.cancel();
+    }
+
 
     @Shadow
     private int blockBreakingCooldown;
@@ -60,7 +66,7 @@ public class MixinClientPlayerInteractionManager {
                 // good. Now it follows Kilaura, and only while it actually holds a target — i.e. the
                 // misclick protection is live in a fight and out of your way the rest of the time.
                 && (!NoInteract.onlyAura.getValue()
-                    || (ModuleManager.kilaura.isEnabled() && ModuleManager.kilaura.getTarget() != null))) {
+                    || (thunder.hack.features.modules.combat.Kilaura.active().isEnabled() && thunder.hack.features.modules.combat.Kilaura.active().getTarget() != null))) {
             cir.setReturnValue(ActionResult.PASS);
         }    }
 

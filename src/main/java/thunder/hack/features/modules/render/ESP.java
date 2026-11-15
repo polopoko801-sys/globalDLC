@@ -87,6 +87,9 @@ public class ESP extends Module {
     private final Setting<Boolean> gradientOutline = new Setting<>("GradientOutline", true, v -> box.getValue()).addToGroup(playersGroup);
     private final Setting<Float> espScale = new Setting<>("Scale", 1.0f, 0.5f, 2.0f).addToGroup(playersGroup);
     private final Setting<Boolean> name = new Setting<>("Name", true).addToGroup(playersGroup);
+    /** BK: the original pill (dot, name, red HP). Glass: liquid glass with the skin's face, a health bar and distance. */
+    public enum NameStyle {Glass, BK}
+    private final Setting<NameStyle> nameStyle = new Setting<>("NameStyle", NameStyle.Glass, v -> name.getValue()).addToGroup(playersGroup);
     private final Setting<Float> nameSize = new Setting<>("NameSize", 0.10f, 0.03f, 0.30f, v -> name.getValue()).addToGroup(playersGroup);
     private final Setting<Boolean> hp = new Setting<>("HP", true).addToGroup(playersGroup);
     private final Setting<Boolean> items = new Setting<>("Items", false).addToGroup(playersGroup);
@@ -144,6 +147,17 @@ public class ESP extends Module {
     private final Setting<Float> dropNameSize = new Setting<>("DropNameSize", 0.10f, 0.03f, 0.30f, v -> dropName.getValue()).addToGroup(dropsGroup);
     private final Setting<Float> dropScale = new Setting<>("DropScale", 1.0f, 0.5f, 2.0f).addToGroup(dropsGroup);
     private final Setting<ItemMode> itemDisplayMode = new Setting<>("ItemMode", ItemMode.Individual).addToGroup(dropsGroup);
+
+    // Box style for every category: BK's 3D gradient box, a flat 2D frame, or just its corners; plus tracers
+    public enum BoxStyle {Box3D, Box2D, Corners}
+
+    private final Setting<BoxStyle> boxStyle = new Setting<>("BoxStyle", BoxStyle.Box3D);
+    private final Setting<Boolean> tracers = new Setting<>("Tracers", false);
+    private final Setting<Float> tracerAlpha = new Setting<>("TracerOpacity", 0.6f, 0.1f, 1f, v -> tracers.getValue());
+
+    public BoxStyle boxStyleValue() {
+        return boxStyle.getValue();
+    }
 
     /* ------------------------------------------------------------------ */
     /* ThunderHack extras                                                  */
@@ -203,6 +217,45 @@ public class ESP extends Module {
         boolean theme = switch (t) { case 1 -> mobTheme.getValue(); case 2 -> animalTheme.getValue(); case 3 -> dropTheme.getValue(); default -> boxThemeSync.getValue(); };
         if (theme) return HudEditor.getColor(1);
         return (switch (t) { case 1 -> mobBoxColor; case 2 -> animalBoxColor; case 3 -> dropBoxColor; default -> boxColor; }).getValue().getColorObject();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* BK's ESP editor (EspEditorScreen) API                               */
+    /* ------------------------------------------------------------------ */
+
+    /** The tab's "Enabled" switch: whether that kind of entity is targeted at all. */
+    public Setting<Boolean> targetSetting(int t) {
+        return switch (t) { case 1 -> targetMobs; case 2 -> targetAnimals; case 3 -> targetItems; default -> targetPlayers; };
+    }
+
+    /** BK splits a tab's settings into "appearance" (box, glow, range) on the left and "labels" on the right. */
+    public List<Setting<?>> editorSettings(int t, boolean appearance) {
+        return switch (t) {
+            case 1 -> appearance ? List.of(boxStyle, tracers, mobBox, mobTheme, mobBoxColor, mobFill, mobOutline, mobGlow, mobGlowColor, mobRange)
+                    : List.of(mobName, mobNameSize, mobScale);
+            case 2 -> appearance ? List.of(boxStyle, tracers, animalBox, animalTheme, animalBoxColor, animalFill, animalOutline, animalGlow, animalGlowColor, animalRange)
+                    : List.of(animalName, animalNameSize, animalScale);
+            case 3 -> appearance ? List.of(boxStyle, tracers, dropBox, dropTheme, dropBoxColor, dropFill, dropOutline, dropGlow, dropGlowColor, dropRange)
+                    : List.of(dropName, dropNameSize, dropScale, itemDisplayMode);
+            default -> appearance ? List.of(boxStyle, tracers, box, boxThemeSync, boxColor, gradientFill, gradientOutline, glow, glowColor, maxDistance)
+                    : List.of(espScale, name, nameStyle, nameSize, hp, items, armor, itemCountLabel, durability, durabilityStyle, enchantments);
+        };
+    }
+
+    public boolean previewBoxEnabled(int t) { return boxOn(t); }
+    public Color previewBoxColor(int t) { return boxCol(t); }
+    public boolean previewFillEnabled(int t) { return fillOn(t); }
+    public boolean previewOutlineEnabled(int t) { return outlineOn(t); }
+    public boolean previewGlowEnabled(int t) { return glowOn(t); }
+    public Color previewGlowColor(int t) { return glowCol(t); }
+    public boolean previewNameEnabled(int t) {
+        return switch (t) { case 1 -> mobName.getValue(); case 2 -> animalName.getValue(); case 3 -> dropName.getValue(); default -> name.getValue(); };
+    }
+    public float previewNameSize(int t) {
+        return switch (t) { case 1 -> mobNameSize.getValue(); case 2 -> animalNameSize.getValue(); case 3 -> dropNameSize.getValue(); default -> nameSize.getValue(); };
+    }
+    public float previewLabelScale(int t) {
+        return switch (t) { case 1 -> mobScale.getValue(); case 2 -> animalScale.getValue(); case 3 -> dropScale.getValue(); default -> espScale.getValue(); };
     }
 
     private boolean targetOn(int t) { return switch (t) { case 1 -> targetMobs.getValue(); case 2 -> targetAnimals.getValue(); case 3 -> targetItems.getValue(); default -> targetPlayers.getValue(); }; }
@@ -327,12 +380,72 @@ public class ESP extends Module {
     @SuppressWarnings("unchecked")
     private final List<Entity>[] categoryTargets = new List[]{new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>()};
 
+    private boolean box3D(int t) {
+        return boxOn(t) && boxStyle.getValue() == BoxStyle.Box3D;
+    }
+
+    /** Box2D / Corners / Tracers, drawn on screen from the projected bounds of each target. */
+    private void renderFlat(DrawContext context, List<Entity> targets) {
+        boolean flat = boxStyle.getValue() != BoxStyle.Box3D;
+        if (!flat && !tracers.getValue()) return;
+        float tickDelta = Render3DEngine.getTickDelta();
+        float sw = mc.getWindow().getScaledWidth(), sh = mc.getWindow().getScaledHeight();
+        for (Entity e : targets) {
+            int t = tab(e);
+            Color col = boxCol(t);
+            float[] b = computeScreenBounds(e, tickDelta);
+            if (tracers.getValue()) {
+                Vec2f feet = worldToScreen(e.getLerpedPos(tickDelta));
+                if (feet != null)
+                    Render2DEngine.drawThickLine(context, sw / 2f, sh / 2f, feet.x, feet.y,
+                            argb(col, tracerAlpha.getValue()), 1f);
+            }
+            if (!flat || !boxOn(t) || b == null) continue;
+            drawFlatBox(context, b[0], b[1], b[4], b[5], col, fillOn(t), outlineOn(t), boxStyle.getValue());
+        }
+    }
+
+    /** Shared with the ESP editor's preview. */
+    public static void drawFlatBox(DrawContext c, float x, float y, float w, float h, Color col, boolean fill, boolean gradient, BoxStyle style) {
+        Color black = new Color(0, 0, 0, Math.min(200, col.getAlpha()));
+        if (style == BoxStyle.Box2D) {
+            if (fill) {
+                Color bottom = Render2DEngine.injectAlpha(col, 70), top = Render2DEngine.injectAlpha(col, gradient ? 0 : 70);
+                Render2DEngine.draw2DGradientRect(c, x, y, x + w, y + h, bottom, top, bottom, top);
+            }
+            frame(c, x - 0.5f, y - 0.5f, w + 1f, h + 1f, 1.5f, black);
+            frame(c, x, y, w, h, 0.5f, col);
+        } else {
+            float lw = Math.max(3f, w * 0.28f), lh = Math.max(3f, h * 0.2f);
+            corners(c, x - 0.5f, y - 0.5f, w + 1f, h + 1f, lw + 1f, lh + 1f, 1.5f, black);
+            corners(c, x, y, w, h, lw, lh, 0.6f, col);
+        }
+    }
+
+    private static void frame(DrawContext c, float x, float y, float w, float h, float t, Color col) {
+        Render2DEngine.drawRect(c, x, y, w, t, col);
+        Render2DEngine.drawRect(c, x, y + h - t, w, t, col);
+        Render2DEngine.drawRect(c, x, y, t, h, col);
+        Render2DEngine.drawRect(c, x + w - t, y, t, h, col);
+    }
+
+    private static void corners(DrawContext c, float x, float y, float w, float h, float lw, float lh, float t, Color col) {
+        Render2DEngine.drawRect(c, x, y, lw, t, col);
+        Render2DEngine.drawRect(c, x, y, t, lh, col);
+        Render2DEngine.drawRect(c, x + w - lw, y, lw, t, col);
+        Render2DEngine.drawRect(c, x + w - t, y, t, lh, col);
+        Render2DEngine.drawRect(c, x, y + h - t, lw, t, col);
+        Render2DEngine.drawRect(c, x, y + h - lh, t, lh, col);
+        Render2DEngine.drawRect(c, x + w - lw, y + h - t, lw, t, col);
+        Render2DEngine.drawRect(c, x + w - t, y + h - lh, t, lh, col);
+    }
+
     private void renderBoxes() {
         List<Entity> targets = collectTargets();
         for (List<Entity> group : categoryTargets) group.clear();
         for (Entity entity : targets) categoryTargets[tab(entity)].add(entity);
         boolean any = false;
-        for (int c = 0; c < 4; c++) if (boxOn(c) && !categoryTargets[c].isEmpty()) any = true;
+        for (int c = 0; c < 4; c++) if (box3D(c) && !categoryTargets[c].isEmpty()) any = true;
         if (!any) return;
 
         ensureLayers();
@@ -344,7 +457,7 @@ public class ESP extends Module {
         // Bloom billboards first, then the faces, then the edges (BK's draw order).
         VertexConsumer bloom = Render3DUtil.buffer(bloomLayer);
         for (int c = 0; c < 4; c++) {
-            if (!boxOn(c)) continue;
+            if (!box3D(c)) continue;
             Color color = boxCol(c);
             boolean fill = fillOn(c);
             for (Entity entity : categoryTargets[c]) {
@@ -363,7 +476,7 @@ public class ESP extends Module {
         // The choices control fading, not whether the faces/edges are drawn.
         VertexConsumer faces = Render3DUtil.buffer(faceLayer);
         for (int c = 0; c < 4; c++) {
-            if (!boxOn(c)) continue;
+            if (!box3D(c)) continue;
             Color color = boxCol(c);
             boolean fill = fillOn(c), outline = outlineOn(c);
             int bottom = argb(color, fill && !outline ? 0.35F : 0.1F);
@@ -374,7 +487,7 @@ public class ESP extends Module {
 
         VertexConsumer edges = Render3DUtil.buffer(edgeLayer);
         for (int c = 0; c < 4; c++) {
-            if (!boxOn(c)) continue;
+            if (!box3D(c)) continue;
             Color color = boxCol(c);
             int bottom = argb(color, 1f);
             int top = outlineOn(c) ? argb(color, 0f) : bottom;
@@ -446,6 +559,7 @@ public class ESP extends Module {
         renderPearls(context);
 
         List<Entity> targets = collectTargets();
+        renderFlat(context, targets);
         List<PlayerEntity> playerTargets = new ArrayList<>();
         List<ItemEntity> itemTargets = new ArrayList<>();
         List<Entity> otherTargets = new ArrayList<>();
@@ -548,7 +662,80 @@ public class ESP extends Module {
         drawDetailedOverlay(context, player, bounds, worldToScreen(pos.add(0, player.getHeight() + 0.25, 0)));
     }
 
-    private void drawDetailedOverlay(DrawContext context, PlayerEntity player, float[] bounds, Vec2f headScreen) {
+    /**
+     * The Glass nameplate: a pane of liquid glass (solid in the Matt GUI style) with the player's face, the name in
+     * team / friend colour, health as a number and a bar that runs green to red with absorption in gold on top,
+     * and the distance. Bottom edge 2px above {@code head}. @return its top edge
+     */
+    private float drawGlassNameplate(DrawContext c, PlayerEntity player, Vec2f head, float boxH) {
+        float fs = MathHelper.clamp(boxH * nameSize.getValue(), 5.5F, 12.0F);
+        FontRenderer nf = BkFonts.SEMIBOLD.get(fs), sf = BkFonts.MEDIUM.get(fs * 0.78f);
+        boolean friend = Managers.FRIEND.isFriend(player);
+        String nameStr = player.getDisplayName().getString();
+        float hpNow = player.getHealth(), max = Math.max(1f, player.getMaxHealth()), abs = player.getAbsorptionAmount();
+        String hpStr = String.valueOf(MathHelper.ceil(hpNow + abs));
+        String dist = Math.round(mc.player.distanceTo(player)) + "m";
+        float ratio = MathHelper.clamp(hpNow / max, 0f, 1f);
+        Color hpCol = ratio > 0.5f ? mix(new Color(240, 200, 60), new Color(80, 220, 120), (ratio - 0.5f) * 2f)
+                : mix(new Color(235, 70, 70), new Color(240, 200, 60), ratio * 2f);
+
+        float pad = fs * 0.45f, gap = fs * 0.4f, faceSize = Math.round(fs * 2.1f);
+        float nameW = nf.getStringWidth(nameStr), hpW = sf.getStringWidth(hpStr), distW = sf.getStringWidth(dist);
+        float textW = Math.max(nameW + gap + hpW, fs * 6f) + gap + distW;
+        float w = pad + faceSize + gap + textW + pad, h = faceSize + pad * 2f;
+        float x = head.x - w / 2f, y = head.y - h - 2f, r = Math.min(h / 2f, 6f);
+
+        if (thunder.hack.gui.clickui.ClickGUI.matt()) {
+            round(c, x - 0.5f, y - 0.5f, w + 1f, h + 1f, r + 0.5f, new Color(32, 32, 32));
+            round(c, x, y, w, h, r, new Color(12, 12, 12, 215));
+        } else {
+            thunder.hack.utility.render.BkLiquidGlass.panel(c, x, y, w, h, r, 1f);
+        }
+        if (friend) round(c, x, y, w, h, r, new Color(50, 220, 100, 45));
+
+        // the face, with the hat layer
+        float fx = x + pad, fy = y + pad;
+        try {
+            if (player instanceof net.minecraft.client.network.AbstractClientPlayerEntity cp) {
+                var m = c.getMatrices();
+                m.pushMatrix();
+                m.translate(fx, fy);
+                m.scale(faceSize / 16f, faceSize / 16f);
+                net.minecraft.client.gui.PlayerSkinDrawer.draw(c, cp.getSkin(), 0, 0, 16);
+                m.popMatrix();
+            }
+        } catch (Throwable ignored) {
+        }
+
+        float tx = fx + faceSize + gap;
+        Color nameColor = friend ? new Color(80, 230, 120) : Color.WHITE;
+        Team team = player.getScoreboardTeam();
+        if (!friend && team != null && team.getColor() != null && team.getColor().getColorValue() != null)
+            nameColor = new Color(0xFF000000 | team.getColor().getColorValue(), true);
+        float line1 = fy + (faceSize * 0.55f - fontHeight(nf)) / 2f;
+        nf.drawString(c, nameStr, tx, line1, nameColor);
+        sf.drawString(c, hpStr, tx + nameW + gap, line1 + (fontHeight(nf) - fontHeight(sf)) / 2f, hpCol);
+        sf.drawString(c, dist, x + w - pad - distW, line1 + (fontHeight(nf) - fontHeight(sf)) / 2f, new Color(200, 204, 215, 190));
+
+        // health bar: track, health, absorption on top in gold
+        float barX = tx, barW = x + w - pad - tx, barH = Math.max(1.5f, fs * 0.28f);
+        float barY = fy + faceSize - barH - fs * 0.12f;
+        round(c, barX, barY, barW, barH, barH / 2f, new Color(255, 255, 255, 35));
+        if (ratio > 0.001f) round(c, barX, barY, Math.max(barH, barW * ratio), barH, barH / 2f, hpCol);
+        if (abs > 0.01f) {
+            float ar = MathHelper.clamp(abs / max, 0f, 1f);
+            round(c, barX, barY, Math.max(barH, barW * ar), barH, barH / 2f, new Color(250, 205, 70, 210));
+        }
+        return y;
+    }
+
+    private static Color mix(Color a, Color b, float t) {
+        t = MathHelper.clamp(t, 0f, 1f);
+        return new Color(Math.round(a.getRed() + (b.getRed() - a.getRed()) * t), Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
+                Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
+    }
+
+    public void drawDetailedOverlay(DrawContext context, PlayerEntity player, float[] bounds, Vec2f headScreen) {
         float boxMinY = bounds[1], boxMaxX = bounds[2], boxH = bounds[5];
 
         if (hp.getValue()) {
@@ -582,7 +769,9 @@ public class ESP extends Module {
             float iconSize = MathHelper.clamp(boxH * 0.16F, 9.0F, 16.0F);
 
             float nametagTop = Float.NaN;
-            if (name.getValue()) {
+            if (name.getValue() && nameStyle.getValue() == NameStyle.Glass) {
+                nametagTop = drawGlassNameplate(context, player, headScreen, boxH);
+            } else if (name.getValue()) {
                 boolean isFriend = Managers.FRIEND.isFriend(player);
                 String displayNameStr = player.getDisplayName().getString();
 

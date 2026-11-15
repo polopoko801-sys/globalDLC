@@ -191,6 +191,19 @@ public class FriendsWindow extends WindowBase {
             return;
         }
 
+        boolean ctrl = InputUtil.isKeyPressed(mc.getWindow(), GLFW.GLFW_KEY_LEFT_CONTROL) || InputUtil.isKeyPressed(mc.getWindow(), GLFW.GLFW_KEY_RIGHT_CONTROL);
+        if (keyCode == GLFW.GLFW_KEY_V && ctrl && (listeningId == -2 || listeningId == -3)) {
+            String clip = mc.keyboard.getClipboard();
+            if (clip == null) return;
+            StringBuilder sb = new StringBuilder();
+            for (char c : clip.strip().toCharArray()) if (StringHelper.isValidChar(c) && c != '\n' && c != '\r') sb.append(c);
+            if (listeningId == -2) {
+                search = search + sb;
+                refresh();
+            } else addName = addName + sb;
+            return;
+        }
+
         if (listeningId != -1) {
             switch (keyCode) {
                 case GLFW.GLFW_KEY_ENTER -> {

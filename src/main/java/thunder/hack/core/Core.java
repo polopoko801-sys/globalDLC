@@ -57,6 +57,7 @@ public final class Core {
     @SuppressWarnings("unused")
     public void onTick(PlayerUpdateEvent event) {
         if (fullNullCheck()) return;
+        StallWatchdog.beat();
 
         // Particle physics belongs on the tick, not the frame: the same motion at 60 fps and at 300.
         thunder.hack.utility.render.core.CloudanParticleRenderer.tick();

@@ -22,7 +22,7 @@ public abstract class MixinWorldRendererChunks {
     @Unique
     private float thChunkOffset;
 
-    @Redirect(method = "renderBlockLayers", at = @At(value = "INVOKE",
+    @Redirect(method = "renderBlockLayers", require = 0, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/render/chunk/ChunkBuilder$BuiltChunk;getOrigin()Lnet/minecraft/util/math/BlockPos;"))
     private BlockPos thTrackChunk(ChunkBuilder.BuiltChunk chunk) {
         BlockPos origin = chunk.getOrigin();
@@ -34,7 +34,7 @@ public abstract class MixinWorldRendererChunks {
         return origin;
     }
 
-    @ModifyArg(method = "renderBlockLayers", at = @At(value = "INVOKE",
+    @ModifyArg(method = "renderBlockLayers", require = 0, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/gl/DynamicUniforms$ChunkSectionsValue;<init>(Lorg/joml/Matrix4fc;IIIFII)V"), index = 0)
     private Matrix4fc thOffsetChunk(Matrix4fc modelView) {
         if (thChunkOffset == 0f) return modelView;

@@ -38,6 +38,18 @@ public abstract class MixinEntity implements IEntity {
                 && thunder.hack.features.modules.render.KillEffect.cinematicActive()) ci.cancel();
     }
 
+    /** FreeCam while AutoMine digs: the mouse turns the camera, the player stays turned however the bot wants. */
+    @org.spongepowered.asm.mixin.injection.Inject(method = "changeLookDirection", at = @org.spongepowered.asm.mixin.injection.At("HEAD"), cancellable = true)
+    private void detachedFreeCamLook(double dx, double dy, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        if ((Object) this == net.minecraft.client.MinecraftClient.getInstance().player
+                && thunder.hack.core.manager.client.ModuleManager.freeCam != null
+                && thunder.hack.core.manager.client.ModuleManager.freeCam.isEnabled()
+                && thunder.hack.features.modules.render.FreeCam.detached()) {
+            thunder.hack.core.manager.client.ModuleManager.freeCam.look(dx, dy);
+            ci.cancel();
+        }
+    }
+
 
     @Shadow
     protected abstract BlockPos getVelocityAffectingPos();

@@ -74,6 +74,24 @@ public final class FloorWaterRenderer {
      * @param weather      0 water, 1 rain, 2 snow, 3 ice
      * @param rainDensity  0..1 share of ripple cells that get a drop each cycle (Rain only)
      */
+    /** The top of the first solid block (or fluid surface) under {@code feet}, up to 96 blocks down; feet when none. */
+    private static Vec3d groundBelow(MinecraftClient mc, Vec3d feet) {
+        if (mc.world == null) return feet;
+        net.minecraft.util.math.BlockPos.Mutable pos = new net.minecraft.util.math.BlockPos.Mutable(
+                Math.floor(feet.x), Math.floor(feet.y + 0.01), Math.floor(feet.z));
+        int bottom = mc.world.getBottomY();
+        for (int i = 0; i < 96 && pos.getY() >= bottom; i++, pos.move(0, -1, 0)) {
+            var fluid = mc.world.getFluidState(pos);
+            if (!fluid.isEmpty()) return new Vec3d(feet.x, pos.getY() + fluid.getHeight(mc.world, pos), feet.z);
+            var shape = mc.world.getBlockState(pos).getCollisionShape(mc.world, pos);
+            if (!shape.isEmpty()) {
+                double top = pos.getY() + shape.getMax(net.minecraft.util.math.Direction.Axis.Y);
+                if (top <= feet.y + 0.01) return new Vec3d(feet.x, top, feet.z);
+            }
+        }
+        return feet;
+    }
+
     public static void render(Vec3d feet, float radius, float time, Color water, float depth, float waveStrength,
                               float waveScale, float reflectivity, float opacity, int weather, float rainDensity) {
         if (broken) return;
@@ -93,6 +111,9 @@ public final class FloorWaterRenderer {
 
             MinecraftClient mc = MinecraftClient.getInstance();
             Framebuffer fb = mc.getFramebuffer();
+            // BK's RainHeightmap idea: the water band follows the GROUND under the player, not the feet - with the
+            // feet as the reference the floor left the band (4-6 blocks) as soon as you were a few blocks up
+            feet = groundBelow(mc, feet);
             if (fb.getDepthAttachmentView() == null || fb.getColorAttachment() == null) return;
 
             // the frame as it is now (terrain, entities, sky), for the refraction and the reflections

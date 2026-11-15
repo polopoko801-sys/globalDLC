@@ -1431,6 +1431,20 @@ public class Render2DEngine {
         });
     }
 
+    /** A flat, evenly filled line (no glow falloff), both windings like {@link #drawGlowLine}. */
+    public static void drawSolidLine(DrawContext context, float ax, float ay, float bx, float by, Color start, Color end, float width) {
+        float dx = bx - ax, dy = by - ay;
+        float len = (float) Math.sqrt(dx * dx + dy * dy);
+        if (len < 0.01f || width <= 0f) return;
+        float px = -dy / len * width / 2f, py = dx / len * width / 2f;
+        Matrix3x2f pose = GuiRender.pose(context);
+        int s = start.getRGB(), e = end.getRGB();
+        GuiRender.quads(context, currentClip(), vc -> {
+            GuiRender.quad(vc, pose, ax - px, ay - py, bx - px, by - py, bx + px, by + py, ax + px, ay + py, s, e, e, s);
+            GuiRender.quad(vc, pose, ax + px, ay + py, bx + px, by + py, bx - px, by - py, ax - px, ay - py, s, e, e, s);
+        });
+    }
+
     //http://www.java2s.com/example/java/2d-graphics/check-if-a-color-is-more-dark-than-light.html
     public static boolean isDark(Color color) {
         return isDark(color.getRed() / 255.0f, color.getGreen() / 255.0f, color.getBlue() / 255.0f);

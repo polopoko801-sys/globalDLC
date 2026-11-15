@@ -698,7 +698,7 @@ public class AutoMarket
                 PriceEntry entry = ItemStackExtractor.extract(foundSlot.getStack());
                 if (entry != null) {
                     // this client: straight into the registry, the container stays open (see AutoMarketModule.quickAdd)
-                    thunder.hack.features.modules.misc.automarket.AutoMarketModule.quickAdd(foundSlot.getStack());
+                    thunder.hack.features.modules.misc.automarket.AutoMarketModule.openQuickAdd(handledScreen, foundSlot.getStack());
                 }
             }
         }

@@ -67,10 +67,14 @@ public final class MenuGlass {
                             float alpha, float lift, boolean sheen) {
         if (alpha <= 0.01f || w <= 0f || h <= 0f) return;
 
-        boolean blurred = Render2DEngine.drawBackdropBlur(context, x, y, w, h, radius, 9f, 1f, alpha);
+        // real liquid glass (BK's shader: refraction at the edge, glare, chromatic fringe) over the wallpaper;
+        // the plain backdrop blur only when the shader has no snapshot to look through
+        boolean blurred = thunder.hack.utility.render.BkLiquidGlass.glass(context, x, y, w, h, radius,
+                thunder.hack.utility.render.BkLiquidGlass.DISTORTION, alpha)
+                || Render2DEngine.drawBackdropBlur(context, x, y, w, h, radius, 9f, 1f, alpha);
 
-        // neutral smoke: darker without the blur, since then it is all that separates the pane from the image
-        int veil = Math.round((blurred ? 92 - 24 * lift : 170 - 30 * lift) * alpha);
+        // neutral smoke, light so the glass shows: darker without it, since then it is all that separates the pane
+        int veil = Math.round((blurred ? 60 - 20 * lift : 170 - 30 * lift) * alpha);
         Render2DEngine.drawRoundSmooth(context, x, y, w, h, radius, Render2DEngine.injectAlpha(VEIL, veil));
 
         // a milky lift so the glass reads bright rather than as a dark hole

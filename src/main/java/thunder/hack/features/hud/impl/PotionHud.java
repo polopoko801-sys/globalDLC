@@ -22,6 +22,9 @@ import java.util.List;
  * icons2 "n" icon, like Rockstar. The panel's top-left is the HUD editor position (PotionComponent's x / y).
  */
 public class PotionHud extends HudElement {
+    /** Rockstar modes: fixed neutral grey, never the GUI colour (a white GUI made the whole panel white). */
+    private static final Color ROCK = new Color(58, 58, 66);
+
     public PotionHud() {
         super("Potions", 100, 150);
     }
@@ -59,11 +62,11 @@ public class PotionHud extends HudElement {
         switch (mode.getValue()) {
             // (PotionIndicator's own render pass - its y offsets differ by a pixel from PotionComponent's editor pass)
             case RockstarNew -> {
-                RockstarRender.drawHorizontalGradientOutlinedRoundedRectWithGlow(context, x2, y2, 100, 15 + height, 5, 1, 15, client, client.darker());
+                RockstarRender.drawHorizontalGradientOutlinedRoundedRectWithGlow(context, x2, y2, 100, 15 + height, 5, 1, 15, ROCK, ROCK.darker());
                 FontRenderers.mntsb_20.drawCenteredString(context, TITLE, x2 + 50, y2 + 3, -1);
             }
             case Rockstar -> {
-                RockstarRender.drawGradientRound(context, x2, y2, 100, 15 + height, 5, client, client, client.darker(), client.darker());
+                RockstarRender.drawGradientRound(context, x2, y2, 100, 15 + height, 5, ROCK, ROCK, ROCK.darker(), ROCK.darker());
                 FontRenderers.mntsb_20.drawCenteredString(context, TITLE, x2 + 50, y2 + 3, -1);
             }
             case LiquidGlass -> {
@@ -73,8 +76,8 @@ public class PotionHud extends HudElement {
                 RockstarRender.drawStringWithShadow(context, FontRenderers.mntsb_20, TITLE, x2 + 17, y2 + 4, -1);
             }
             case RockstarStyled -> {
-                Color l1 = client.brighter();
-                Color l2 = client;
+                Color l1 = ROCK.brighter();
+                Color l2 = ROCK;
                 RockstarRender.drawRound(context, x2, y2, 100, 15 + height - 0.5f, 5, new Color(40, 40, 40));
                 RockstarRender.drawGradientRound(context, x2 - 3 + 4 + 1, y2 - 16.0f + 4 + 14, 12, 12, 4, l2, l1, l1, l2);
                 FontRenderers.i30.drawString(context, "n", (float) (x2 + 1.5) + 2.2f, y2 - 13.0f + 3.5f + 14, -1);

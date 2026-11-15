@@ -96,11 +96,17 @@ public class ConfigWindow extends WindowBase {
                 Color acc = HudEditor.getColor(0);
                 float bw = FontRenderers.sf_medium_mini.getStringWidth("AKTYWNY") + 6;
                 float bx = tx + FontRenderers.sf_medium.getStringWidth(configPlate.name()) + 4;
-                if (bx + bw < getX() + getWidth() - 48) {
+                if (bx + bw < getX() + getWidth() - 78) {
                     Render2DEngine.drawRound(context, bx, rowY + 4f, bw, 8, 4, Render2DEngine.injectAlpha(acc, 90));
                     FontRenderers.sf_medium_mini.drawString(context, "AKTYWNY", bx + 3, rowY + 6.8f, -1);
                 }
             }
+
+            // Open: shows the file in Explorer (to send it, back it up...)
+            float openX = getX() + getWidth() - 76, openBtnY = rowY + 5;
+            boolean hoverOpen = Render2DEngine.isHovered(mouseX, mouseY, openX, openBtnY, 26, 12);
+            WindowBase.chip(context, openX, openBtnY, 26, 12, hoverOpen);
+            FontRenderers.sf_medium_mini.drawCenteredString(context, "Open", openX + 13, openBtnY + 4f, -1);
 
             // Load
             float loadX = getX() + getWidth() - 46, btnY = rowY + 5;
@@ -158,6 +164,11 @@ public class ConfigWindow extends WindowBase {
                 return;
             }
 
+            if (Render2DEngine.isHovered(mouseX, mouseY, getX() + getWidth() - 76, rowY + 5, 26, 12)) {
+                openInExplorer(new java.io.File(thunder.hack.core.manager.client.ConfigManager.CONFIGS_FOLDER, configPlate.name() + ".gl"));
+                return;
+            }
+
             if (hoveringRemove) {
                 Managers.CONFIG.delete(configPlate.name());
                 refresh();
@@ -167,6 +178,18 @@ public class ConfigWindow extends WindowBase {
 
         // nothing of ours was hit -> let the base window handle dragging / resizing / the scrollbar
         super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    /** Explorer with the config file selected (Windows), or its folder anywhere else. */
+    private static void openInExplorer(java.io.File file) {
+        try {
+            if (net.minecraft.util.Util.getOperatingSystem() == net.minecraft.util.Util.OperatingSystem.WINDOWS && file.isFile())
+                new ProcessBuilder("explorer.exe", "/select,", file.getAbsolutePath()).start(); // path as its own argument: Java quotes it right, spaces and all
+            else
+                net.minecraft.util.Util.getOperatingSystem().open(file.getParentFile());
+        } catch (Exception e) {
+            net.minecraft.util.Util.getOperatingSystem().open(file.getParentFile());
+        }
     }
 
     private void saveTyped() {

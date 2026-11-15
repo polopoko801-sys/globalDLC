@@ -560,7 +560,7 @@ public class TargetESP extends Module {
     /* Refractive modes: Crystals and Glass Ghosts                          */
     /* ------------------------------------------------------------------ */
 
-    private static final thunder.hack.utility.render.BkWorldPost LENS_POST =
+    static final thunder.hack.utility.render.BkWorldPost LENS_POST =
             new thunder.hack.utility.render.BkWorldPost("bk_target_lens", "Lenses", 4 + 18 * 4);
     private static final thunder.hack.utility.render.BkWorldPost LIGHT_POST =
             new thunder.hack.utility.render.BkWorldPost("bk_particle_light", "Lights", 16 + 4 + 96 * 4);
@@ -1083,7 +1083,7 @@ public class TargetESP extends Module {
         if (targetSource.is(Source.Aura)) {
             // BK: AuraRuntime.currentTarget() - whichever aura is running (Kilaura is this client's main one)
             Entity active = null;
-            if (thunder.hack.core.manager.client.ModuleManager.kilaura.isEnabled()) active = thunder.hack.features.modules.combat.Kilaura.target;
+            if (thunder.hack.features.modules.combat.Kilaura.active().isEnabled()) active = thunder.hack.features.modules.combat.Kilaura.target;
             if (active == null && thunder.hack.core.manager.client.ModuleManager.aura.isEnabled()) active = Aura.target;
             if (active == null && thunder.hack.core.manager.client.ModuleManager.maceAura.isEnabled()) active = thunder.hack.core.manager.client.ModuleManager.maceAura.getTarget();
             return active instanceof LivingEntity l && l != mc.player && l.isAlive() && !l.isRemoved() ? l : null;

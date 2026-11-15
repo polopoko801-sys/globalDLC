@@ -195,7 +195,7 @@ public final class Backtrack extends Module {
     private PlayerEntity target() {
         // while frozen, stay on the frozen one even if the aura has moved on
         if (holding && lastHit != null && lastHit.getId() == targetId && !lastHit.isRemoved() && lastHit.isAlive()) return lastHit;
-        if (ModuleManager.kilaura.isEnabled() && ModuleManager.kilaura.getTarget() instanceof PlayerEntity p) return p;
+        if (thunder.hack.features.modules.combat.Kilaura.active().isEnabled() && thunder.hack.features.modules.combat.Kilaura.active().getTarget() instanceof PlayerEntity p) return p;
         if (lastHit != null && !lastHit.isRemoved() && lastHit.isAlive()) return lastHit;
         return null;
     }

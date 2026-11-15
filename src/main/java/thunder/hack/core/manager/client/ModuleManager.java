@@ -96,6 +96,7 @@ public class ModuleManager implements IManager {
     public static WorldTweaks worldTweaks = new WorldTweaks();
     public static VisualRange visualRange = new VisualRange();
     public static Speedometer speedometer = new Speedometer();
+    public static AutoRynekHud autoRynekHud = new AutoRynekHud();
     public static ReverseStep reverseStep = new ReverseStep();
     public static NoJumpDelay noJumpDelay = new NoJumpDelay();
     public static NameProtect nameProtect = new NameProtect();
@@ -129,6 +130,7 @@ public class ModuleManager implements IManager {
     public static thunder.hack.features.modules.render.SmoothCamera smoothCamera = new thunder.hack.features.modules.render.SmoothCamera();
     public static HoleAnchor holeAnchor = new HoleAnchor();
     public static Fullbright fullbright = new Fullbright();
+    public static thunder.hack.features.modules.render.NightVision nightVision = new thunder.hack.features.modules.render.NightVision();
     public static FpsCounter fpsCounter = new FpsCounter();
     public static FakePlayer fakePlayer = new FakePlayer();
     public static ElytraSwap elytraSwap = new ElytraSwap();
@@ -257,6 +259,7 @@ public class ModuleManager implements IManager {
     public static Speed speed = new Speed();
     public static Reach reach = new Reach();
     public static Nuker nuker = new Nuker();
+    public static thunder.hack.features.modules.misc.AutoMine autoMine = new thunder.hack.features.modules.misc.AutoMine();
     public static Media media = new Media();
     public static Chams chams = new Chams();
     public static Blink blink = new Blink();

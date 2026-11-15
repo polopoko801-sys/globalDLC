@@ -120,29 +120,34 @@ publishing {
 	}
 }
 
-// After every build the fresh client goes straight into the Modrinth profile ("Fabric 1.21.11"), replacing the
-// copy that is there. The installed jar carries a licence stamped in by the desktop app (uid.txt and the app
+// After every build the fresh client goes straight into every 1.21.11 launcher on this machine - Modrinth
+// ("Fabric 1.21.11"), Dawn Client and Ogulniega - replacing the copy that is there. The installed jar carries a licence stamped in by the desktop app (uid.txt and the app
 // address) - those entries are carried over from it, so the new build keeps the same UID and stays activated.
 // Skipped quietly when there is no such profile; -PnoInstall turns it off for one build.
 tasks.register('installModrinth') {
 	dependsOn remapJar
 	onlyIf { !project.hasProperty('noInstall') }
 	doLast {
-		def mods = new File(System.getenv('APPDATA') ?: '', 'ModrinthApp/profiles/Fabric 1.21.11/mods')
-		if (!mods.isDirectory()) {
-			logger.lifecycle("installModrinth: no Modrinth profile at ${mods}, skipped")
+		// every 1.21.11 Fabric launcher the client is played on - each one present on this machine gets the build
+		def roaming = System.getenv('APPDATA') ?: ''
+		def targets = [
+				'Modrinth'   : new File(roaming, 'ModrinthApp/profiles/Fabric 1.21.11/mods'),
+				'Dawn Client': new File(roaming, '.dawn/profiles/feather-default--1-21-11/.minecraft/mods'),
+				'Ogulniega'  : new File(roaming, '.ogulniega/profile/mods/1.21.11-sodium'),
+		].findAll { k, v -> v.isDirectory() }
+		if (targets.isEmpty()) {
+			logger.lifecycle("installModrinth: no Modrinth / Dawn / Ogulniega 1.21.11 profile found, skipped")
 			return
 		}
 		def built = remapJar.archiveFile.get().asFile
 		def stamp = ['uid.txt', 'gombal_app_address.txt']
-		def ours = (mods.listFiles() ?: []).findAll { it.name.startsWith('GlobalDLC') && it.name.endsWith('.jar') }
+		def oursIn = { File dir -> (dir.listFiles() ?: []).findAll { it.name.startsWith('GlobalDLC') && it.name.endsWith('.jar') } }
 
-		// the licence of the installed copy - or, when none carries one, of the newest update the desktop app
-		// stamped (Desktop/GlobalDLC-update-*/GlobalDLC-*.jar)
+		// the licence of an installed copy (any launcher) - or, when none carries one, of the newest update the
+		// desktop app stamped (Desktop/GlobalDLC-update-*/GlobalDLC-*.jar)
 		Map<String, byte[]> kept = [:]
 		def licensed = { File f -> new java.util.zip.ZipFile(f).withCloseable { z -> z.getEntry('uid.txt') != null } }
-		def source = ours.find(licensed)
-		def licenceFrom = source
+		def licenceFrom = targets.values().collectMany { oursIn(it) }.find(licensed)
 		if (licenceFrom == null) {
 			def desktop = new File(System.getProperty('user.home'), 'Desktop')
 			licenceFrom = (desktop.listFiles() ?: [])
@@ -157,33 +162,40 @@ tasks.register('installModrinth') {
 			}
 		}
 
-		def target = new File(mods, licenceFrom?.name ?: 'GlobalDLC.jar')
-		def temp = new File(mods, target.name + '.tmp')
-		new java.util.zip.ZipFile(built).withCloseable { z ->
-			new java.util.zip.ZipOutputStream(new FileOutputStream(temp)).withCloseable { out ->
-				z.entries().each { e ->
-					if (e.name in stamp || e.name == 'uid_avatar.png') return
-					out.putNextEntry(new java.util.zip.ZipEntry(e.name))
-					if (!e.directory) z.getInputStream(e).withCloseable { it.transferTo(out) }
-					out.closeEntry()
-				}
-				kept.each { n, bytes ->
-					out.putNextEntry(new java.util.zip.ZipEntry(n))
-					out.write(bytes)
-					out.closeEntry()
+		def failed = []
+		targets.each { launcher, mods ->
+			def ours = oursIn(mods)
+			def target = new File(mods, licenceFrom?.name ?: 'GlobalDLC.jar')
+			def temp = new File(mods, target.name + '.tmp')
+			new java.util.zip.ZipFile(built).withCloseable { z ->
+				new java.util.zip.ZipOutputStream(new FileOutputStream(temp)).withCloseable { out ->
+					z.entries().each { e ->
+						if (e.name in stamp || e.name == 'uid_avatar.png') return
+						out.putNextEntry(new java.util.zip.ZipEntry(e.name))
+						if (!e.directory) z.getInputStream(e).withCloseable { it.transferTo(out) }
+						out.closeEntry()
+					}
+					kept.each { n, bytes ->
+						out.putNextEntry(new java.util.zip.ZipEntry(n))
+						out.write(bytes)
+						out.closeEntry()
+					}
 				}
 			}
-		}
 
-		// two copies of the mod in one folder is a duplicate mod id - every other copy of ours goes
-		ours.findAll { it != target }.each { it.delete() }
-		try {
-			java.nio.file.Files.move(temp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-		} catch (Exception e) {
-			temp.delete()
-			throw new GradleException("installModrinth: cannot replace ${target.name} - close the game and build again (${e.message})")
+			// two copies of the mod in one folder is a duplicate mod id - every other copy of ours goes
+			ours.findAll { it != target }.each { it.delete() }
+			try {
+				java.nio.file.Files.move(temp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+				logger.lifecycle("installModrinth: ${launcher}: ${target.name} updated" + (kept.isEmpty() ? ' (no licence found to carry over)' : ' (licence kept)'))
+			} catch (Exception e) {
+				temp.delete()
+				failed << "${launcher} (${e.message})"
+			}
 		}
-		logger.lifecycle("installModrinth: ${target.name} updated" + (kept.isEmpty() ? ' (no licence found to carry over)' : ' (licence kept)'))
+		// one launcher with the game open must not stop the others from getting the build
+		if (!failed.isEmpty())
+			throw new GradleException("installModrinth: cannot replace the jar in ${failed.join(', ')} - close that game and build again")
 	}
 }
 tasks.named('build') { finalizedBy 'installModrinth' }

@@ -9,8 +9,13 @@ public final class AnarchiaPetExpiry {
     // Precompiled regex literals (same semantics as String.replaceAll/matches/split).
     private static final java.util.regex.Pattern BK_RE_0 = java.util.regex.Pattern.compile("(?i)\u00a7[0-9a-fk-orx]");
     private static final java.util.regex.Pattern BK_RE_1 = java.util.regex.Pattern.compile("\\p{M}+");
-    private static final Pattern HEADER=Pattern.compile("(?:^|\\W)pet\\s+wygasnie\\s+za\\s*:");
-    private static final Pattern DURATION=Pattern.compile("(?:(\\d+)\\s*d\\s*)?(?:(\\d+)\\s*h\\s*)?(?:(\\d+)\\s*m\\s*)?(?:(\\d+)\\s*s\\s*)?");
+    // pets and costumes (and the "zwierzak" wording) share the same "... wygaśnie za: 3d 4h" line
+    // costumes word it in several ways: "Kostium wygaśnie za: 5d 3h", "Wygasa za: 5d", "Pozostało: 5 dni 3 godz.",
+    // "Ważny przez: 5d" - all of them are "<header> <duration>"
+    private static final Pattern HEADER=Pattern.compile("(?:^|\\W)(?:(?:(?:pet|kostium|zwierzak|zwierzatko)\\s+)?(?:wygasnie|wygasa)\\s+za"
+            + "|pozostal[oy]?(?:\\s+czas(?:u)?)?|wazny\\s+(?:jeszcze\\s+)?(?:przez|za)|czas\\s+(?:trwania|wygasniecia))\\s*:?");
+    private static final Pattern DURATION=Pattern.compile("(?:(\\d+)\\s*(?:dni|dzien|d)\\.?\\s*,?\\s*)?(?:(\\d+)\\s*(?:godz(?:in[ay]?)?|h)\\.?\\s*,?\\s*)?"
+            + "(?:(\\d+)\\s*(?:min(?:ut[ay]?)?|m)\\.?\\s*,?\\s*)?(?:(\\d+)\\s*(?:sek(?:und[ay]?)?|s)\\.?\\s*)?");
     private AnarchiaPetExpiry() {}
     private static String normalize(String line) {
         if(line==null)return "";

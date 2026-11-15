@@ -219,6 +219,17 @@ public class Setting<T> {
         return visibility.test(getValue());
     }
 
+    /** Replaces the visibility condition (a subclass hiding a setting it does not use). */
+    public Setting<T> setVisibility(Predicate<T> visibility) {
+        this.visibility = visibility;
+        return this;
+    }
+
+    /** The setting's own condition only - shown by editors that lay settings out themselves, without the group. */
+    public boolean isVisibleIgnoringGroup() {
+        return visibility == null || visibility.test(getValue());
+    }
+
     public boolean is(T v) {
         return value == v;
     }

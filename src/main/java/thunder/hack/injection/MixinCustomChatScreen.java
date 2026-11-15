@@ -31,12 +31,14 @@ public abstract class MixinCustomChatScreen {
 
     @Inject(method = "render", at = @At("TAIL"))
     private void gombal$popup(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+        thunder.hack.gui.hud.HudEditorGui.getInstance().renderOverlay(context, mouseX, mouseY, delta);
         ChatHudPopup.render(context, mouseX, mouseY);
     }
 
     @Inject(method = "removed", at = @At("TAIL"))
     private void gombal$closePopup(CallbackInfo ci) {
         ChatHudPopup.close();
+        thunder.hack.gui.hud.HudEditorGui.getInstance().closeOverlayNow();
     }
 
     @WrapWithCondition(method = "render", at = @At(value = "INVOKE",
@@ -52,6 +54,11 @@ public abstract class MixinCustomChatScreen {
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void gombal$click(Click click, boolean doubled, CallbackInfoReturnable<Boolean> cir) {
+        // the settings panel of a HUD element (opened below) sits on top of everything
+        if (thunder.hack.gui.hud.HudEditorGui.getInstance().overlayClick(click.x(), click.y(), click.button())) {
+            cir.setReturnValue(true);
+            return;
+        }
         if (ChatHudPopup.click(click.x(), click.y(), click.button())) {
             cir.setReturnValue(true);
             return;
@@ -59,6 +66,15 @@ public abstract class MixinCustomChatScreen {
         if (CustomChat.click(click.x(), click.y(), click.button())) {
             cir.setReturnValue(true);
             return;
+        }
+        // a right click on a HUD element (Keybinds, Potions...) opens its settings next to the cursor
+        if (click.button() == 1 && !ChatHudPopup.isOpen()) {
+            for (thunder.hack.features.modules.Module m : thunder.hack.core.Managers.MODULE.getModulesByCategory(thunder.hack.features.modules.Module.Category.HUD))
+                if (m.isEnabled() && m instanceof HudElement he && he.isHovering() && !(he instanceof CustomChat)) {
+                    thunder.hack.gui.hud.HudEditorGui.getInstance().openSettingsAt(m, (float) click.x() + 6f, (float) click.y());
+                    cir.setReturnValue(true);
+                    return;
+                }
         }
         // a right click that lands on neither the chat nor a HUD element opens the HUD popup there
         if (click.button() == 1 && !overChat(click.x(), click.y()) && !HudElement.anyHovered) {
@@ -80,6 +96,15 @@ public abstract class MixinCustomChatScreen {
 
     @Inject(method = "mouseScrolled", at = @At("HEAD"), cancellable = true)
     private void gombal$scroll(double mouseX, double mouseY, double horizontal, double vertical, CallbackInfoReturnable<Boolean> cir) {
+        if (thunder.hack.gui.hud.HudEditorGui.getInstance().overlayScroll(mouseX, mouseY, vertical)) {
+            cir.setReturnValue(true);
+            return;
+        }
         if (ChatHudPopup.scroll(mouseX, mouseY, vertical) || CustomChat.scroll(mouseX, mouseY, vertical)) cir.setReturnValue(true);
+    }
+
+    @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
+    private void gombal$key(net.minecraft.client.input.KeyInput input, CallbackInfoReturnable<Boolean> cir) {
+        if (thunder.hack.gui.hud.HudEditorGui.getInstance().overlayKey(input.key())) cir.setReturnValue(true);
     }
 }

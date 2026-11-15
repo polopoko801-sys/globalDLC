@@ -18,4 +18,8 @@ public interface BkHandledScreenAccessor {
 
     @Accessor("backgroundHeight")
     int getBackgroundHeight();
+
+    /** The slot vanilla highlights under the cursor (updated every frame while the screen draws). */
+    @Accessor("focusedSlot")
+    net.minecraft.screen.slot.Slot getFocusedSlot();
 }

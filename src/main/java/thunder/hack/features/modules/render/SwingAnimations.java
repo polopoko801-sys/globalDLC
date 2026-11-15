@@ -100,7 +100,7 @@ public class SwingAnimations extends Module {
 
         Arm side = hand == Hand.MAIN_HAND ? mc.player.getMainArm() : mc.player.getMainArm().getOpposite();
         if (hand == Hand.MAIN_HAND) updateSpinTrigger(tickDelta);
-        boolean auraActive = ModuleManager.kilaura.isEnabled() && Kilaura.target != null;
+        boolean auraActive = thunder.hack.features.modules.combat.Kilaura.active().isEnabled() && Kilaura.target != null;
         boolean active = (mc.options.attackKey.isPressed() && !auraOnly.getValue()) || auraActive;
         if (onlyOnSwing.getValue()) {
             boolean swinging = mc.player.handSwinging || mc.player.getHandSwingProgress(tickDelta) > 0f;

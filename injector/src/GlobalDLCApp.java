@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Enumeration;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
@@ -648,23 +649,46 @@ public class GlobalDLCApp extends GlassFrame {
      * first and exactly one stamped jar is left behind.
      */
     private void pushToModrinth(String uid) {
-        Path mods = modrinthMods();
-
-        try {
-            if (!Files.isDirectory(mods)) {
-                say("Nie widze profilu Modrintha: " + mods);
-                return;
-            }
-
-            int replaced = clearSiblings(mods);
-            Path out = mods.resolve("GlobalDLC-" + uid.replace("CLOUDAN-", "") + ".jar");
-            stampClient(out, uid);
-
-            say("Wrzucone do Modrintha (" + uid + ", " + rankOf(uid) + ")"
-                    + (replaced > 0 ? " - podmieniono stary jar." : "."));
-        } catch (Exception e) {
-            say("Nie moge wrzucic do Modrintha: " + e.getMessage());
+        Map<String, Path> targets = clientMods();
+        if (targets.isEmpty()) {
+            say("Nie widze zadnego launchera 1.21.11 (Modrinth, Dawn Client, Ogulniega).");
+            return;
         }
+        List<String> ok = new ArrayList<>(), bad = new ArrayList<>();
+        for (Map.Entry<String, Path> t : targets.entrySet()) {
+            try {
+                clearSiblings(t.getValue());
+                stampClient(t.getValue().resolve("GlobalDLC-" + uid.replace("CLOUDAN-", "") + ".jar"), uid);
+                ok.add(t.getKey());
+            } catch (Exception e) {
+                bad.add(t.getKey() + " (gra otwarta?)");
+            }
+        }
+        say((ok.isEmpty() ? "Nigdzie nie wgrano" : "Wgrano do: " + String.join(", ", ok))
+                + " (" + uid + ", " + rankOf(uid) + ")"
+                + (bad.isEmpty() ? "." : " - nie udalo sie: " + String.join(", ", bad)));
+    }
+
+    /**
+     * Every 1.21.11 Fabric launcher the client is played on, those present on this machine only:
+     * Modrinth ("Fabric 1.21.11"), Dawn Client and Ogulniega (its own mods folder, not "preinstalled",
+     * which the launcher rewrites on update).
+     */
+    private static Map<String, Path> clientMods() {
+        Map<String, Path> all = new java.util.LinkedHashMap<>();
+        Path roaming = roaming();
+        all.put("Modrinth", roaming.resolve(MODRINTH_REL));
+        all.put("Dawn Client", roaming.resolve(".dawn/profiles/feather-default--1-21-11/.minecraft/mods"));
+        all.put("Ogulniega", roaming.resolve(".ogulniega/profile/mods/1.21.11-sodium"));
+        all.values().removeIf(p -> !Files.isDirectory(p));
+        return all;
+    }
+
+    private static Path roaming() {
+        String appdata = System.getenv("APPDATA");
+        return (appdata != null && !appdata.isBlank())
+                ? Paths.get(appdata)
+                : Paths.get(System.getProperty("user.home"), "AppData", "Roaming");
     }
 
     /**
@@ -743,23 +767,33 @@ public class GlobalDLCApp extends GlassFrame {
         if (uid != null && !uid.isEmpty()) {
             pushToModrinth(uid);
         } else {
-            try {
-                Path mods = modrinthMods();
-                if (!Files.isDirectory(mods)) {
-                    say("Nie widze profilu Modrintha: " + mods);
-                    return;
-                }
-                Path base = clientJar();
-                if (base == null) {
-                    say("Nie znalazlem jara klienta (build/libs).");
-                    return;
-                }
-                clearSiblings(mods);
-                Files.copy(base, mods.resolve("GlobalDLC.jar"), StandardCopyOption.REPLACE_EXISTING);
-                say("Wgrano najnowszy build do Modrintha (bez UID).");
-            } catch (Exception e) {
-                say("Nie moge wgrac (gra otwarta?): " + e.getMessage());
+            Map<String, Path> targets = clientMods();
+            if (targets.isEmpty()) {
+                say("Nie widze zadnego launchera 1.21.11 (Modrinth, Dawn Client, Ogulniega).");
+                return;
             }
+            Path base;
+            try {
+                base = clientJar();
+            } catch (IOException e) {
+                base = null;
+            }
+            if (base == null) {
+                say("Nie znalazlem jara klienta (build/libs).");
+                return;
+            }
+            List<String> ok = new ArrayList<>(), bad = new ArrayList<>();
+            for (Map.Entry<String, Path> t : targets.entrySet()) {
+                try {
+                    clearSiblings(t.getValue());
+                    Files.copy(base, t.getValue().resolve("GlobalDLC.jar"), StandardCopyOption.REPLACE_EXISTING);
+                    ok.add(t.getKey());
+                } catch (Exception e) {
+                    bad.add(t.getKey() + " (gra otwarta?)");
+                }
+            }
+            say((ok.isEmpty() ? "Nigdzie nie wgrano" : "Wgrano najnowszy build (bez UID) do: " + String.join(", ", ok))
+                    + (bad.isEmpty() ? "." : " - nie udalo sie: " + String.join(", ", bad)));
         }
         if (statusPage != null) statusPage.refresh();
     }

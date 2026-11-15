@@ -102,6 +102,7 @@ public abstract class MixinHandledScreen<T extends ScreenHandler> extends Screen
     @Inject(method = "render", at = @At("TAIL"))
     private void onRender(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         if (Module.fullNullCheck()) return;
+        thunder.hack.features.modules.misc.automarket.AutoMarketModule.screenRender((net.minecraft.client.gui.screen.ingame.HandledScreen<?>) (Object) this);
         if (focusedSlot != null && !focusedSlot.getStack().isEmpty() && client.player.playerScreenHandler.getCursorStack().isEmpty()) {
             if (hasItems(focusedSlot.getStack()) && Tooltips.storage.getValue()) {
                 renderShulkerToolTip(context, mouseX, mouseY, 0, 0, focusedSlot.getStack());
@@ -181,6 +182,11 @@ public abstract class MixinHandledScreen<T extends ScreenHandler> extends Screen
             return false;
         }
         return true;
+    }
+
+    @Inject(method = "removed", at = @At("HEAD"))
+    private void autoRynekRemoved(CallbackInfo ci) {
+        thunder.hack.features.modules.misc.automarket.AutoMarketModule.screenClosed();
     }
 
     @Inject(method = "drawMouseoverTooltip", at = @At("HEAD"), cancellable = true)

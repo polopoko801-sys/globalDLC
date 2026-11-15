@@ -88,6 +88,45 @@ public class FontRenderer implements Closeable {
         return n * (int) Math.floor((double) x / (double) n);
     }
 
+    private static final java.util.Map<String, String> DISPLAYABLE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Text as the glyph atlas can draw it. Fancy letters from track titles and server names - 𝐛𝐨𝐥𝐝, 𝓈𝒸𝓇𝒾𝓅𝓉, ｆｕｌｌｗｉｄｔｈ,
+     * circled and small-caps letters - are surrogate pairs or compatibility forms; drawn one char at a time they
+     * came out as bars. NFKC folds them to plain letters (Polish letters stay as they are), small caps are mapped,
+     * and whatever is still outside the BMP (emoji) is dropped instead of drawn as two broken halves.
+     */
+    public static String displayable(String s) {
+        if (s == null || s.isEmpty()) return s;
+        boolean plain = true;
+        for (int i = 0; i < s.length() && plain; i++) {
+            char c = s.charAt(i);
+            if (Character.isSurrogate(c) || c >= 0x1D00 && c <= 0x1DBF || c >= 0x2460 && c <= 0x24FF || c >= 0xFF00 && c <= 0xFFEF) plain = false;
+        }
+        if (plain) return s;
+        String cached = DISPLAYABLE.get(s);
+        if (cached != null) return cached;
+        String n = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC);
+        StringBuilder out = new StringBuilder(n.length());
+        for (int i = 0; i < n.length(); ) {
+            int cp = n.codePointAt(i);
+            i += Character.charCount(cp);
+            if (cp > 0xFFFF) continue;
+            out.append(smallCap((char) cp));
+        }
+        String r = out.toString();
+        if (DISPLAYABLE.size() > 512) DISPLAYABLE.clear();
+        DISPLAYABLE.put(s, r);
+        return r;
+    }
+
+    private static final String SMALL_CAPS = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ";
+
+    private static char smallCap(char c) {
+        int i = SMALL_CAPS.indexOf(c);
+        return i >= 0 ? (char) ('a' + i) : c;
+    }
+
     public static String stripControlCodes(String text) {
         char[] chars = text.toCharArray();
         StringBuilder f = new StringBuilder();
@@ -175,7 +214,7 @@ public class FontRenderer implements Closeable {
 
         /** Width in GUI units, so a supersampled draw measures exactly like the plain one. */
         float width(String text) {
-            char[] c = stripControlCodes(text).toCharArray();
+            char[] c = stripControlCodes(displayable(text)).toCharArray();
             float currentLine = 0;
             float maxPreviousLines = 0;
             for (char c1 : c) {
@@ -192,7 +231,7 @@ public class FontRenderer implements Closeable {
 
         /** Line height in GUI units. */
         float height(String text) {
-            char[] c = stripControlCodes(text).toCharArray();
+            char[] c = stripControlCodes(displayable(text)).toCharArray();
             if (c.length == 0) c = new char[]{' '};
             float currentLine = 0;
             float previous = 0;
@@ -377,7 +416,7 @@ public class FontRenderer implements Closeable {
         pose.set(pose.m00(), pose.m01(), pose.m10(), pose.m11(),
                 Math.round(pose.m20() / px) * px, Math.round(pose.m21() / px) * px);
 
-        char[] chars = s.toCharArray();
+        char[] chars = displayable(s).toCharArray();
         float xOffset = 0;
         float yOffset = 0;
         boolean inSel = false;

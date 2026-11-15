@@ -104,6 +104,11 @@ public abstract class PlaceModule extends Module {
     }
 
     protected boolean placeBlock(BlockPos pos, boolean ignoreEntities, InteractMode mode, InteractionUtility.Rotate rotate) {
+        return placeBlock(pos, ignoreEntities, mode, rotate, interact.getValue());
+    }
+
+    protected boolean placeBlock(BlockPos pos, boolean ignoreEntities, InteractMode mode, InteractionUtility.Rotate rotate,
+                                 InteractionUtility.Interact interact) {
         if (shouldPause()) return false;
         boolean validInteraction = false;
         SearchInvResult result = getBlockResult();
@@ -121,10 +126,10 @@ public abstract class PlaceModule extends Module {
         }
 
         if (mode == InteractMode.Packet) {
-            validInteraction = InteractionUtility.placeBlock(pos, rotate, interact.getValue(), InteractionUtility.PlaceMode.Packet, result.slot(), true, ignoreEntities);
+            validInteraction = InteractionUtility.placeBlock(pos, rotate, interact, InteractionUtility.PlaceMode.Packet, result.slot(), true, ignoreEntities);
         }
         if (mode == InteractMode.Normal) {
-            validInteraction = InteractionUtility.placeBlock(pos, rotate, interact.getValue(), InteractionUtility.PlaceMode.Normal, result.slot(), true, ignoreEntities);
+            validInteraction = InteractionUtility.placeBlock(pos, rotate, interact, InteractionUtility.PlaceMode.Normal, result.slot(), true, ignoreEntities);
         }
 
         if (validInteraction && mc.player != null) {

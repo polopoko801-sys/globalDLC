@@ -24,18 +24,21 @@ public class ClickEffect extends Module {
 
     public enum Trigger {Attack, Click, Both}
 
-    public enum Style {LiquidGlass, Glass}
+    /** LiquidGlass / Glass: a wave across the screen. Dot: a small drop of liquid glass that pops up where you click. */
+    public enum Style {LiquidGlass, Glass, Dot}
 
     private final Setting<Trigger> trigger = new Setting<>("Trigger", Trigger.Attack);
     private final Setting<Style> style = new Setting<>("Style", Style.LiquidGlass);
     /** The wave runs out to the far corners of the screen instead of stopping at MaxRadius. */
-    private final Setting<Boolean> fullScreen = new Setting<>("FullScreen", true);
-    private final Setting<Float> lifetime = new Setting<>("Lifetime", 0.7f, 0.1f, 1.5f);
+    private final Setting<Boolean> fullScreen = new Setting<>("FullScreen", true, v -> style.getValue() != Style.Dot);
+    private final Setting<Float> lifetime = new Setting<>("Duration", 2.6f, 0.3f, 6f, v -> style.getValue() != Style.Dot);
     private final Setting<Float> maxRadius = new Setting<>("MaxRadius", 90f, 20f, 300f, v -> !fullScreen.getValue());
     private final Setting<Float> band = new Setting<>("WaveWidth", 28f, 6f, 64f, v -> style.getValue() == Style.LiquidGlass);
     private final Setting<Float> refraction = new Setting<>("Refraction", 0.6f, 0.1f, 1f, v -> style.getValue() == Style.LiquidGlass);
     private final Setting<Boolean> glass = new Setting<>("GlassBlur", true, v -> style.getValue() == Style.Glass);
     private final Setting<Float> glassStrength = new Setting<>("GlassStrength", 1f, 0.2f, 2f, v -> glass.getValue() && style.getValue() == Style.Glass);
+    private final Setting<Float> dotSize = new Setting<>("DotSize", 14f, 4f, 40f, v -> style.getValue() == Style.Dot);
+    private final Setting<Float> dotTime = new Setting<>("DotTime", 0.55f, 0.15f, 2f, v -> style.getValue() == Style.Dot);
 
     private record Ripple(long start, float cx, float cy) {
     }
@@ -66,7 +69,8 @@ public class ClickEffect extends Module {
     public void onRender2D(DrawContext context) {
         if (mc.options.hudHidden) return;
         long now = System.currentTimeMillis();
-        long life = Math.round(lifetime.getValue() * 1000f);
+        boolean dot = style.getValue() == Style.Dot;
+        long life = Math.round((dot ? dotTime.getValue() : lifetime.getValue()) * 1000f);
 
         for (Ripple r : ripples) {
             float t = (now - r.start()) / (float) life;
@@ -74,8 +78,12 @@ public class ClickEffect extends Module {
                 ripples.remove(r);
                 continue;
             }
-            // easeOutCubic expand
-            float ease = 1f - (1f - t) * (1f - t) * (1f - t);
+            if (dot) {
+                drawDot(context, r.cx(), r.cy(), t);
+                continue;
+            }
+            // easeOutSine expand: the gentlest start - the wave rolls slowly out across the screen
+            float ease = (float) Math.sin(t * Math.PI / 2.0);
             float sw = mc.getWindow().getScaledWidth(), sh = mc.getWindow().getScaledHeight();
             // full screen: far enough that the whole band has left the farthest corner by the end
             float reach = fullScreen.getValue()
@@ -111,6 +119,25 @@ public class ClickEffect extends Module {
                 Render2DEngine.drawGlassRim(context, x, y, d, d, radius, Math.min(1.6f, radius / 4f), 0.85f * env);
             }
         }
+    }
+
+    /** Pops in past full size and settles, then shrinks a little and fades - a drop of glass with a bright core. */
+    private void drawDot(DrawContext context, float cx, float cy, float t) {
+        float in = Math.min(1f, t / 0.35f);
+        float c1 = 1.70158f, u = in - 1f;
+        float pop = 1f + (c1 + 1f) * u * u * u + c1 * u * u;
+        float out = t < 0.5f ? 0f : (t - 0.5f) / 0.5f;
+        float scale = pop * (1f - 0.25f * out);
+        float alpha = 1f - out * out;
+        float r = dotSize.getValue() / 2f * scale;
+        if (r < 0.5f || alpha < 0.01f) return;
+        float x = cx - r, y = cy - r, d = r * 2f;
+        if (!thunder.hack.utility.render.BkLiquidGlass.glass(context, x, y, d, d, r, thunder.hack.utility.render.BkLiquidGlass.DISTORTION, alpha))
+            Render2DEngine.drawRoundSmooth(context, x, y, d, d, r, new java.awt.Color(255, 255, 255, Math.round(60 * alpha)));
+        Render2DEngine.drawGlassRim(context, x, y, d, d, r, Math.min(1.2f, r / 5f), 0.8f * alpha);
+        float core = r * 0.32f;
+        Render2DEngine.drawRoundSmooth(context, cx - core, cy - core, core * 2f, core * 2f, core,
+                new java.awt.Color(255, 255, 255, Math.round(200 * alpha)));
     }
 
     @Override

@@ -74,6 +74,8 @@ final class BkMarketPage {
     }
 
     /** BK's CsSlider row: label on the left, value on the right, a thin track underneath. */
+    private static final float SLIDER_H = 24f;
+
     private static final class Slider {
         final String label;
         final double min, max;
@@ -81,6 +83,8 @@ final class BkMarketPage {
         SliderSetting setting;
         float x, y, w;
         boolean dragging;
+        /** The drawn fill, easing toward the value (-1 until the first frame). */
+        float anim = -1f;
 
         Slider(String label, double min, double max, java.util.function.DoubleFunction<String> format) {
             this.label = label;
@@ -99,10 +103,12 @@ final class BkMarketPage {
     private final Field marketSearch = new Field(), enchantSearch = new Field(), bannedSearch = new Field();
     private final Field nameField = new Field(), materialField = new Field(), loreField = new Field(), bannedLoreField = new Field();
     private final Field maxBuyField = new Field(), minBuyField = new Field(), sellPriceField = new Field(), minSellField = new Field();
+    /** Pets / costumes: skip offers with fewer days left than this (empty or 0 = no minimum). */
+    private final Field minDaysField = new Field();
     private final Field marketCommandField = new Field(), customTitleField = new Field(), sellCommandField = new Field();
     private final Field loreRegexField = new Field(), sellerRegexField = new Field(), confirmItemField = new Field();
     private final Field sortingKeywordField = new Field(), passwordField = new Field(), loginCommandField = new Field();
-    private final List<Field> editorFields = List.of(nameField, materialField, loreField, bannedLoreField, maxBuyField, minBuyField, sellPriceField, minSellField);
+    private final List<Field> editorFields = List.of(nameField, materialField, loreField, bannedLoreField, maxBuyField, minBuyField, sellPriceField, minSellField, minDaysField);
     private final List<Field> settingFields = List.of(marketCommandField, customTitleField, sellCommandField, loreRegexField,
             sellerRegexField, confirmItemField, sortingKeywordField, passwordField, loginCommandField);
 
@@ -196,9 +202,16 @@ final class BkMarketPage {
         float p0 = x + PANEL_GAP, p1 = p0 + panelW + PANEL_GAP, p2 = p1 + panelW + PANEL_GAP;
 
         // BK drawClientRect: liquid glass under the theme background at half strength
-        BkLiquidGlass.panel(context, p0, py, panelW, panelH, PANEL_RADIUS, 1f);
-        BkLiquidGlass.panel(context, p1, py, panelW, panelH, PANEL_RADIUS, 1f);
-        BkLiquidGlass.panel(context, p2, py, panelW, panelH, PANEL_RADIUS, 1f);
+        // (Edit GUI's Matt style: solid panels instead, no glass)
+        if (ClickGUI.matt()) {
+            ClickGUI.mattInnerPanel(context, p0, py, panelW, panelH, PANEL_RADIUS);
+            ClickGUI.mattInnerPanel(context, p1, py, panelW, panelH, PANEL_RADIUS);
+            ClickGUI.mattInnerPanel(context, p2, py, panelW, panelH, PANEL_RADIUS);
+        } else {
+            BkLiquidGlass.panel(context, p0, py, panelW, panelH, PANEL_RADIUS, 1f);
+            BkLiquidGlass.panel(context, p1, py, panelW, panelH, PANEL_RADIUS, 1f);
+            BkLiquidGlass.panel(context, p2, py, panelW, panelH, PANEL_RADIUS, 1f);
+        }
 
         renderMarket(context, module, p0, py, panelW, panelH);
         renderAutoActions(context, module, p1, py, panelW, panelH);
@@ -297,7 +310,8 @@ final class BkMarketPage {
         FontRenderer glyph = BkFonts.MEDIUM.get(8f);
         boolean editHover = hover(x + w - 24f, centerY - 7f, 12f, 12f), delHover = hover(x + w - 11f, centerY - 7f, 12f, 12f);
         text(c, glyph, "✎", x + w - 22f, centerY - fh(glyph) / 2f, ink(editHover ? 0.7f : 0.25f));
-        text(c, glyph, "×", x + w - 9f, centerY - fh(glyph) / 2f - 0.5f, editHover ? ink(0.25f) : (delHover ? new Color(240, 85, 90) : ink(0.25f)));
+        if (delHover) Render2DEngine.drawRound(c, x + w - 11f, centerY - 6f, 12f, 12f, 3.5f, new Color(240, 85, 90, 40));
+        crossGlyph(c, x + w - 5f, centerY, 4.5f, delHover ? new Color(240, 85, 90) : ink(0.3f), 1.1f);
 
         if (y < top - 4f || y + 12f > bottom + 4f) return;
         hit(tx - 2f, centerY - 6f, TOGGLE_WIDTH + 4f, 12f, () -> toggleEntry(module, entry));
@@ -430,6 +444,17 @@ final class BkMarketPage {
         float cy = contentY;
 
         cy = editorInfo(c, entry, x, cy, w);
+        if (isCostume(entry)) {
+            // costumes: only what matters for them - buy price, sell price, minimum days left
+            float half = (w - 6f) / 2f;
+            cy = editorFieldPair(c, maxBuyField, "Cena zakupu", sellPriceField, "Cena sprzedazy", x, cy, half);
+            cy = editorField(c, minDaysField, "Minimum dni", x, cy, w);
+            cy = entryToggles(c, module, entry, x, cy, w, true);
+            Render2DEngine.popWindow();
+            editScroll = clampScroll(editScroll, h, cy - contentY);
+            commitEditorFields(module, entry);
+            return;
+        }
         cy = editorField(c, nameField, "Item Name", x, cy, w);
         cy = editorField(c, materialField, "Material (ID)", x, cy, w);
         cy = editorField(c, loreField, "Required Lore (Regex/Text)", x, cy, w);
@@ -437,6 +462,7 @@ final class BkMarketPage {
         float colW = (w - 6f) / 2f;
         cy = editorFieldPair(c, maxBuyField, "Max Buy Price", minBuyField, "Min Buy Count", x, cy, colW);
         cy = editorFieldPair(c, sellPriceField, "Sell Price", minSellField, "Min Sell Count", x, cy, colW);
+        if (isExpiringItem(entry)) cy = editorField(c, minDaysField, "Minimum dni", x, cy, w);
         cy = entryToggles(c, module, entry, x, cy, w, true);
         divider(c, x, cy, w);
         cy += 6f;
@@ -539,7 +565,7 @@ final class BkMarketPage {
             boolean on = banned ? entry.getBannedEnchantsList().contains(id) : entry.getEnchantments().containsKey(id);
             boolean hovered = hover(x, rowY - 2f, w, rowH);
             text(c, ef, trim(id, ef, w - 28f), x + 7f, rowY, ink((on || hovered ? 1f : 0.75f)));
-            if (on) text(c, BkFonts.MEDIUM.get(7f), "✓", x + w - 15f, rowY - 0.5f, ink(1f));
+            if (on) checkGlyph(c, x + w - 11f, rowY + fh(ef) / 2f, 5.5f, ink(1f), 1.2f);
             float hitTop = Math.max(y, rowY - 3f), hitBottom = Math.min(y + h, rowY - 3f + rowH);
             hit(x, hitTop, w, Math.max(0f, hitBottom - hitTop), () -> {
                 if (banned) {
@@ -684,11 +710,11 @@ final class BkMarketPage {
 
     private float settingsToggle(DrawContext c, float x, float y, float w, String name, boolean on, Runnable toggle) {
         settingRowLabel(c, name, x, y, w);
-        Color box = ink(0.12f + 0.88f * (on ? 1f : 0f));
-        Render2DEngine.drawRound(c, x + w - 15f, y + 4f, 9f, 9f, 2.5f, box);
-        FontRenderer mark = BkFonts.SEMIBOLD.get(6.5f);
-        if (on) text(c, mark, "✓", x + w - 13.5f, y + 4.5f, new Color(12, 12, 12));
-        else text(c, mark, "×", x + w - 13.2f, y + 4f, ink(0.45f));
+        float bs = 10f, bx = x + w - 6f - bs, by = y + (17f - bs) / 2f;
+        Render2DEngine.drawRound(c, bx, by, bs, bs, 3f, on ? accent(0.9f) : ink(0.10f));
+        float gcx = bx + bs / 2f, gcy = by + bs / 2f;
+        if (on) checkGlyph(c, gcx, gcy, 5.5f, ink(0.95f), 1.2f);
+        else crossGlyph(c, gcx, gcy, 4f, ink(0.45f), 1.1f);
         hit(x, y, w, 17f, toggle);
         return y + 19f;
     }
@@ -712,16 +738,46 @@ final class BkMarketPage {
         s.x = x;
         s.y = y;
         s.w = w;
-        settingRowLabel(c, s.label, x, y, w);
+        boolean hov = hover(x, y, w, SLIDER_H);
+        Render2DEngine.drawRound(c, x, y, w, SLIDER_H, 4f, hov || s.dragging ? ink(0.05f) : ink(0.025f));
+        FontRenderer lf = BkFonts.MEDIUM.get(6.5f);
+        text(c, lf, translate(s.label), x + 6f, y + 5f, ink(0.8f));
+
         double v = setting.getCurrentValue();
-        FontRenderer f = BkFonts.MEDIUM.get(6f);
+        float frac = (float) Math.max(0, Math.min(1, (v - s.min) / (s.max - s.min)));
+        s.anim = s.anim < 0f ? frac : s.anim + (frac - s.anim) * (s.dragging ? 0.6f : 0.25f);
+        float t = s.anim;
+
+        // value in a small pill on the right
+        FontRenderer vf = BkFonts.SEMIBOLD.get(6f);
         String value = s.format.apply(v);
-        textRight(c, f, value, x + w - 6f, y + (17f - fh(f)) / 2f, s.dragging ? accent(1f) : ink(0.55f));
-        float trackX = x + 6f, trackW = w - 12f, trackY = y + 14.5f;
-        float frac = (float) ((v - s.min) / (s.max - s.min));
-        Render2DEngine.drawRound(c, trackX, trackY, trackW, 1.2f, 0.6f, ink(0.08f));
-        Render2DEngine.drawRound(c, trackX, trackY, trackW * Math.max(0f, Math.min(1f, frac)), 1.2f, 0.6f, accent(0.9f));
-        return y + 19f;
+        float vw = vf.getStringWidth(value) + 8f, vh = 9f, vx = x + w - 6f - vw, vy = y + 3.5f;
+        Render2DEngine.drawRound(c, vx, vy, vw, vh, 3f, s.dragging ? accent(0.35f) : ink(0.06f));
+        text(c, vf, value, vx + 4f, vy + (vh - fh(vf)) / 2f, s.dragging ? ink(1f) : ink(0.7f));
+
+        // track: a thick rounded rail, accent fill, white knob with an accent halo on hover / drag
+        float trackX = x + 8f, trackW = w - 16f, trackH = 3f, trackY = y + SLIDER_H - 7.5f;
+        Render2DEngine.drawRound(c, trackX, trackY, trackW, trackH, trackH / 2f, ink(0.09f));
+        Render2DEngine.drawRound(c, trackX, trackY, Math.max(trackH, trackW * t), trackH, trackH / 2f, accent(0.9f));
+        float knob = s.dragging ? 8f : hov ? 7.5f : 6.5f;
+        float kx = trackX + trackW * t - knob / 2f, ky = trackY + trackH / 2f - knob / 2f;
+        if (hov || s.dragging)
+            Render2DEngine.drawRound(c, kx - 2f, ky - 2f, knob + 4f, knob + 4f, (knob + 4f) / 2f, accent(0.25f));
+        Render2DEngine.drawRound(c, kx, ky, knob, knob, knob / 2f, new Color(255, 255, 255, 240));
+        return y + SLIDER_H + 2f;
+    }
+
+    /** An X drawn as two strokes, centred on (cx, cy) - a font glyph sits high in its box. */
+    private static void crossGlyph(DrawContext c, float cx, float cy, float size, Color col, float width) {
+        float h = size / 2f;
+        Render2DEngine.drawThickLine(c, cx - h, cy - h, cx + h, cy + h, col.getRGB(), width);
+        Render2DEngine.drawThickLine(c, cx - h, cy + h, cx + h, cy - h, col.getRGB(), width);
+    }
+
+    private static void checkGlyph(DrawContext c, float cx, float cy, float size, Color col, float width) {
+        float h = size / 2f;
+        Render2DEngine.drawThickLine(c, cx - h, cy, cx - h * 0.25f, cy + h * 0.7f, col.getRGB(), width);
+        Render2DEngine.drawThickLine(c, cx - h * 0.25f, cy + h * 0.7f, cx + h, cy - h * 0.7f, col.getRGB(), width);
     }
 
     private float settingsField(DrawContext c, Field field, String label, float x, float y, float w) {
@@ -756,7 +812,7 @@ final class BkMarketPage {
         if (clickedField != null) return true;
 
         for (Slider s : sliders) {
-            if (s.setting != null && s.w > 0 && mx >= s.x && mx <= s.x + s.w && my >= s.y && my <= s.y + 17f
+            if (s.setting != null && s.w > 0 && mx >= s.x && mx <= s.x + s.w && my >= s.y && my <= s.y + SLIDER_H
                     && inBox(settingsBox, mx, my)) {
                 s.dragging = true;
                 applySlider(s, mx);
@@ -787,7 +843,7 @@ final class BkMarketPage {
     }
 
     private void applySlider(Slider s, double mx) {
-        float trackX = s.x + 6f, trackW = s.w - 12f;
+        float trackX = s.x + 8f, trackW = s.w - 16f;
         double frac = Math.max(0, Math.min(1, (mx - trackX) / trackW));
         s.setting.setCurrentValue((float) (s.min + (s.max - s.min) * frac));
     }
@@ -914,6 +970,7 @@ final class BkMarketPage {
         minBuyField.text = String.valueOf(entry.getMinBuyCount());
         sellPriceField.text = numberText(entry.getSellPrice());
         minSellField.text = String.valueOf(entry.getMinSellCount());
+        minDaysField.text = entry.getMinDaysLeft() == null ? "0" : String.valueOf(entry.getMinDaysLeft());
         for (Field f : editorFields) f.focused = false;
     }
 
@@ -964,6 +1021,16 @@ final class BkMarketPage {
         if (minSell != null && entry.getMinSellCount() != minSell) {
             entry.setMinSellCount(minSell);
             changed = true;
+        }
+        if (isExpiringItem(entry)) {
+            Integer days = parseInt(minDaysField.text);
+            Integer wanted = days == null || days <= 0 ? null : days;
+            if (days != null && !java.util.Objects.equals(entry.getMinDaysLeft(), wanted)) {
+                entry.setMinDaysLeft(wanted);
+                // each costume / pet copy has its own CustomModelData - match by name instead
+                if (wanted != null) entry.setIgnoreCustomModelData(true);
+                changed = true;
+            }
         }
         if (changed) module.itemRegistry.notifyChanged();
     }
@@ -1032,6 +1099,11 @@ final class BkMarketPage {
         if (entry == null) return "Unknown";
         if (entry.getName() != null && !entry.getName().isEmpty()) return entry.getName();
         return entry.getMaterial() != null && !entry.getMaterial().isEmpty() ? entry.getMaterial() : "Unknown";
+    }
+
+    static boolean isCostume(PriceEntry entry) {
+        if (entry == null || entry.getName() == null) return false;
+        return ItemStackExtractor.toReadablePlain(entry.getName()).toLowerCase().contains("kostium");
     }
 
     private static boolean isExpiringItem(PriceEntry entry) {

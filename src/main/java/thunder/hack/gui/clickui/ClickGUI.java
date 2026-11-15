@@ -214,7 +214,7 @@ public class ClickGUI extends Screen {
     }
 
     /** Edit GUI's style: Matt is BKClient's solid GUI, without glass. */
-    static boolean matt() {
+    public static boolean matt() {
         return ModuleManager.clickGui != null
                 && ModuleManager.clickGui.guiStyle.getValue() == thunder.hack.features.modules.client.ClickGui.GuiStyle.Matt;
     }
@@ -222,6 +222,23 @@ public class ClickGUI extends Screen {
     /** BKClient's matt panel: the dark theme background (12, 12, 12) at 85%, rounded 7 with a soft squircle. */
     static final Color MATT_PANEL = new Color(12, 12, 12, Math.round(255 * 0.85f));
     static final Color MATT_OUTLINE = new Color(32, 32, 32);
+    /** Matt's solid card / button fill (the Edit GUI preview draws its cards in the same colour). */
+    static final Color MATT_CARD = new Color(24, 24, 27);
+    static final Color MATT_CARD_HOVER = new Color(34, 34, 38);
+
+    private static Color card() {
+        return matt() ? MATT_CARD : CARD;
+    }
+
+    private static Color cardHover() {
+        return matt() ? MATT_CARD_HOVER : CARD_HOVER;
+    }
+
+    /** Matt's inner panel (the Auto Rynek columns): solid, with the matt outline - no glass. */
+    static void mattInnerPanel(DrawContext context, float x, float y, float w, float h, float r) {
+        Render2DEngine.drawRoundSmooth(context, x - 0.5f, y - 0.5f, w + 1f, h + 1f, r + 0.5f, MATT_OUTLINE);
+        Render2DEngine.drawRoundSmooth(context, x, y, w, h, r, new Color(18, 18, 20));
+    }
 
     /**
      * Frosted panel: blurred backdrop + dark veil + top hairline. Falls back to a solid panel when glass is
@@ -319,6 +336,10 @@ public class ClickGUI extends Screen {
         renderSettings(context, mouseX, mouseY, px, py, panelW, panelH, delta);
 
         matrix.popMatrix();
+
+        // toasts on top of the GUI: under it (where the HUD draws them) they were blurred away and gone by the
+        // time the GUI closed, so toggling a module here looked like the notification never came
+        thunder.hack.core.Managers.NOTIFICATION.onRender2D(context);
 
         if (!anyHovered && GLFW.glfwGetPlatform() != GLFW.GLFW_PLATFORM_WAYLAND) {
             if (arrowCursor == 0L) arrowCursor = GLFW.glfwCreateStandardCursor(GLFW.GLFW_ARROW_CURSOR);
@@ -628,7 +649,7 @@ public class ClickGUI extends Screen {
         // body: soft white film, brighter on hover; enabled cards get an accent wash from the left
         if (en > 0.01f)
             Render2DEngine.drawBlurredShadow(context, x, y, w, h, 8, Render2DEngine.injectAlpha(acc, (int) (38 * en)));
-        Render2DEngine.drawRound(context, x, y, w, h, 8f, Render2DEngine.interpolateColorC(CARD, CARD_HOVER, hv));
+        Render2DEngine.drawRound(context, x, y, w, h, 8f, Render2DEngine.interpolateColorC(card(), cardHover(), hv));
         if (en > 0.01f) {
             Render2DEngine.drawGradientRound(context, x, y, w, h, 8f,
                     Render2DEngine.injectAlpha(acc, (int) (14 * en)), Render2DEngine.injectAlpha(acc, (int) (14 * en)),
@@ -787,7 +808,7 @@ public class ClickGUI extends Screen {
         float ry = barY + (barH - 16f) / 2f;
         boolean resetHov = Render2DEngine.isHovered(mouseX, mouseY, x, ry, resetW, 16f);
         resetHover = AnimationUtility.fast(resetHover, resetHov ? 1f : 0f, 16f);
-        Render2DEngine.drawRound(context, x, ry, resetW, 16f, 5f, Render2DEngine.interpolateColorC(CARD, CARD_HOVER, resetHover));
+        Render2DEngine.drawRound(context, x, ry, resetW, 16f, 5f, Render2DEngine.interpolateColorC(card(), cardHover(), resetHover));
         // a little circular arrow
         float cx0 = x + 9f, cy0 = ry + 8f;
         Color rc = Render2DEngine.interpolateColorC(TEXT_DIM, TEXT, resetHover);
@@ -831,7 +852,8 @@ public class ClickGUI extends Screen {
         float sw = mc.getWindow().getScaledWidth() / guiSize();
         spW = 172f;
         // Text in Minecraft keeps its settings in its own editor: the panel holds one button that opens it
-        boolean editor = sm instanceof thunder.hack.features.modules.render.LyricsText;
+        boolean editor = sm instanceof thunder.hack.features.modules.render.LyricsText || sm instanceof thunder.hack.features.modules.render.ESP
+                || sm instanceof thunder.hack.features.modules.misc.AutoMine;
         List<AbstractElement> els = editor ? List.of() : getElements(sm);
         float contentTotal = editor ? 44f : 0f;
         for (AbstractElement el : els) if (el.isVisible()) contentTotal += elementHeight(el);
@@ -939,11 +961,19 @@ public class ClickGUI extends Screen {
             editorBtnW = ew;
             editorBtnH = 30f;
             boolean hov = Render2DEngine.isHovered(mouseX, mouseY, editorBtnX, editorBtnY, editorBtnW, editorBtnH);
-            if (!thunder.hack.utility.render.BkLiquidGlass.glass(context, editorBtnX, editorBtnY, editorBtnW, editorBtnH, 9f,
-                    thunder.hack.utility.render.BkLiquidGlass.DISTORTION, vis))
-                Render2DEngine.drawRound(context, editorBtnX, editorBtnY, editorBtnW, editorBtnH, 9f, new Color(30, 30, 38, 200));
-            Render2DEngine.drawRound(context, editorBtnX, editorBtnY, editorBtnW, editorBtnH, 9f,
-                    hov ? Render2DEngine.injectAlpha(acc, 70) : new Color(12, 12, 12, 110));
+            if (matt()) {
+                // Matt: a solid button, no glass
+                Render2DEngine.drawRoundSmooth(context, editorBtnX - 0.5f, editorBtnY - 0.5f, editorBtnW + 1f, editorBtnH + 1f, 9.5f, MATT_OUTLINE);
+                Render2DEngine.drawRoundSmooth(context, editorBtnX, editorBtnY, editorBtnW, editorBtnH, 9f, hov ? MATT_CARD_HOVER : MATT_CARD);
+                if (hov)
+                    Render2DEngine.drawRound(context, editorBtnX, editorBtnY, editorBtnW, editorBtnH, 9f, Render2DEngine.injectAlpha(acc, 40));
+            } else {
+                if (!thunder.hack.utility.render.BkLiquidGlass.glass(context, editorBtnX, editorBtnY, editorBtnW, editorBtnH, 9f,
+                        thunder.hack.utility.render.BkLiquidGlass.DISTORTION, vis))
+                    Render2DEngine.drawRound(context, editorBtnX, editorBtnY, editorBtnW, editorBtnH, 9f, new Color(30, 30, 38, 200));
+                Render2DEngine.drawRound(context, editorBtnX, editorBtnY, editorBtnW, editorBtnH, 9f,
+                        hov ? Render2DEngine.injectAlpha(acc, 70) : new Color(12, 12, 12, 110));
+            }
             Render2DEngine.drawRound(context, editorBtnX + 8f, editorBtnY + 7f, 16f, 16f, 5f, Render2DEngine.injectAlpha(acc, 110));
             drawIcon(context, "edithud", editorBtnX + 11f, editorBtnY + 10f, 10f, Color.WHITE);
             FontRenderers.sf_medium.drawString(context, "Otwórz edytor", editorBtnX + 31f, editorBtnY + 9f, TEXT.getRGB());
@@ -1090,7 +1120,7 @@ public class ClickGUI extends Screen {
                     && mouseY >= cosGridTop && mouseY <= cosGridBottom;
             cosmeticCards.add(new CosmeticCard(entry, x, y, cardW, COS_CARD_H));
 
-            Render2DEngine.drawRound(context, x, y, cardW, COS_CARD_H, 8f, hovered ? CARD_HOVER : CARD);
+            Render2DEngine.drawRound(context, x, y, cardW, COS_CARD_H, 8f, hovered ? cardHover() : card());
             if (selected)
                 Render2DEngine.drawRound(context, x, y, cardW, COS_CARD_H, 8f, Render2DEngine.injectAlpha(accent(), 38));
             Render2DEngine.drawRound(context, x + 5f, y + 5f, cardW - 10f, COS_PREVIEW_H, 6f, new Color(0, 0, 0, 60));
@@ -1256,6 +1286,18 @@ public class ClickGUI extends Screen {
                     && Render2DEngine.isHovered(mx, my, editorBtnX, editorBtnY, editorBtnW, editorBtnH)) {
                 thunder.hack.utility.UiSounds.play(thunder.hack.utility.UiSounds.Sound.TAP, 0.5f);
                 mc.setScreen(new TextEditorScreen(this, text));
+                return true;
+            }
+            if (settingsModule instanceof thunder.hack.features.modules.render.ESP esp
+                    && Render2DEngine.isHovered(mx, my, editorBtnX, editorBtnY, editorBtnW, editorBtnH)) {
+                thunder.hack.utility.UiSounds.play(thunder.hack.utility.UiSounds.Sound.TAP, 0.5f);
+                mc.setScreen(new EspEditorScreen(this, esp));
+                return true;
+            }
+            if (settingsModule instanceof thunder.hack.features.modules.misc.AutoMine mine
+                    && Render2DEngine.isHovered(mx, my, editorBtnX, editorBtnY, editorBtnW, editorBtnH)) {
+                thunder.hack.utility.UiSounds.play(thunder.hack.utility.UiSounds.Sound.TAP, 0.5f);
+                mc.setScreen(new AutoMineScreen(this, mine));
                 return true;
             }
             if (Render2DEngine.isHovered(mx, my, spX, spY, spW, spH)) {

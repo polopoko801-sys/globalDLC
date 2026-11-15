@@ -179,6 +179,12 @@ public class WindowBase {
      * a window never collapses into a flat slab.
      */
     public static boolean glassPanel(DrawContext context, float x, float y, float w, float h, float r, float mouseX, float mouseY) {
+        if (thunder.hack.gui.clickui.ClickGUI.matt()) {
+            // Edit GUI's Matt style: BKClient's solid dark panel, no glass
+            Render2DEngine.drawRoundSmooth(context, x - 0.5f, y - 0.5f, w + 1f, h + 1f, r + 0.5f, new Color(32, 32, 32));
+            Render2DEngine.drawRoundSmooth(context, x, y, w, h, r, new Color(12, 12, 12, 230));
+            return false;
+        }
         if (!glassOn()) {
             Render2DEngine.drawRound(context, x, y, w, h, r, TH_PANEL);
             Render2DEngine.drawGlassRim(context, x, y, w, h, r, 1f, 0.5f);

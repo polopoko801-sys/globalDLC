@@ -28,7 +28,12 @@ public class LyricsText extends Module {
         super("TextInMinecraft", Category.RENDER);
     }
 
-    public enum Style {Outline, Shadow}
+    /**
+     * Outline: black ring. Shadow: vanilla drop shadow. Plain: just the letters. Neon: a constant glow in the word's
+     * colour. Extrude: a 3D block of darker copies under it. ColorOutline: a ring in the darker shade of the word's
+     * colour. Bubble: a dark rounded pill behind the word. Glass: a pane of liquid glass behind the word.
+     */
+    public enum Style {Outline, Shadow, Plain, Neon, Extrude, ColorOutline, Bubble, Glass}
 
     /** Line: the whole line in one spot. Split: the line cut into pieces of a few words, each somewhere else. Scatter: every word on its own spot. */
     public enum Layout {Line, Split, Scatter}
@@ -67,7 +72,7 @@ public class LyricsText extends Module {
     public final Setting<Boolean> wordByWord = new Setting<>("Words", true);
     public final Setting<Style> style = new Setting<>("Style", Style.Outline);
     /** A small dim line at the top saying why nothing is shown. */
-    public final Setting<Boolean> showStatus = new Setting<>("Status", true);
+    public final Setting<Boolean> showStatus = new Setting<>("Status", false, v -> false);
 
     /** Fade-in of a new word, and the gentle grow that comes with it. */
     private static final float IN_MS = 180f;
@@ -624,16 +629,73 @@ public class LyricsText extends Module {
                 }
         }
         int rgb = color.getRGB() & 0xFFFFFF;
-        if (style.is(Style.Outline)) {
-            int ink = Math.round(a * 0.75f) << 24;
-            for (int ox = -1; ox <= 1; ox++)
-                for (int oy = -1; oy <= 1; oy++)
-                    if (ox != 0 || oy != 0) context.drawText(font, shown, x + ox, y + oy, ink, false);
-            context.drawText(font, shown, x, y, (a << 24) | rgb, false);
-        } else {
-            context.drawText(font, shown, x, y, (a << 24) | rgb, true);
-        }
+        drawStyled(context, font, shown, font.getWidth(shown), x, y, a, rgb, color);
         m.popMatrix();
+    }
+
+    private void drawStyled(DrawContext context, net.minecraft.client.font.TextRenderer font, String shown, int sw, int x, int y,
+                            int a, int rgb, Color color) {
+        int main = (a << 24) | rgb;
+        switch (style.getValue()) {
+            case Outline -> {
+                ring(context, font, shown, x, y, Math.round(a * 0.75f) << 24);
+                context.drawText(font, shown, x, y, main, false);
+            }
+            case Shadow -> context.drawText(font, shown, x, y, main, true);
+            case Plain -> context.drawText(font, shown, x, y, main, false);
+            case Neon -> {
+                // two soft rings in the word's own colour, always on, then a white-hot core
+                for (int r = 2; r >= 1; r--) {
+                    int ga = Math.round(a * (r == 2 ? 0.18f : 0.35f));
+                    for (int k = 0; k < 8; k++) {
+                        double ang = Math.PI * k / 4.0;
+                        context.drawText(font, shown, x + (int) Math.round(Math.cos(ang) * r), y + (int) Math.round(Math.sin(ang) * r),
+                                (ga << 24) | rgb, false);
+                    }
+                }
+                Color core = mixColor(color, Color.WHITE, 0.55f);
+                context.drawText(font, shown, x, y, (a << 24) | (core.getRGB() & 0xFFFFFF), false);
+            }
+            case Extrude -> {
+                // a 3D block: darker copies stepping down-right, the deepest darkest
+                int depth = 4;
+                for (int d = depth; d >= 1; d--) {
+                    Color sh = mixColor(color, Color.BLACK, 0.45f + 0.1f * d);
+                    context.drawText(font, shown, x + d, y + d, (a << 24) | (sh.getRGB() & 0xFFFFFF), false);
+                }
+                context.drawText(font, shown, x, y, main, false);
+            }
+            case ColorOutline -> {
+                Color edge = mixColor(color, Color.BLACK, 0.55f);
+                ring(context, font, shown, x, y, (Math.round(a * 0.9f) << 24) | (edge.getRGB() & 0xFFFFFF));
+                context.drawText(font, shown, x, y, main, false);
+            }
+            case Bubble -> {
+                thunder.hack.utility.render.Render2DEngine.drawRoundSmooth(context, x - 4f, y - 3f, sw + 8f, font.fontHeight + 5f, 4f,
+                        new Color(10, 10, 14, Math.round(a * 0.7f)));
+                context.drawText(font, shown, x, y, main, false);
+            }
+            case Glass -> {
+                float bx = x - 4f, by = y - 3f, bw = sw + 8f, bh = font.fontHeight + 5f, fa = a / 255f;
+                if (!thunder.hack.utility.render.BkLiquidGlass.glass(context, bx, by, bw, bh, 4f,
+                        thunder.hack.utility.render.BkLiquidGlass.DISTORTION, fa))
+                    thunder.hack.utility.render.Render2DEngine.drawRoundSmooth(context, bx, by, bw, bh, 4f, new Color(20, 20, 26, Math.round(a * 0.6f)));
+                thunder.hack.utility.render.Render2DEngine.drawRoundSmooth(context, bx, by, bw, bh, 4f, new Color(12, 12, 12, Math.round(a * 0.3f)));
+                context.drawText(font, shown, x, y, main, true);
+            }
+        }
+    }
+
+    private static void ring(DrawContext context, net.minecraft.client.font.TextRenderer font, String s, int x, int y, int argb) {
+        for (int ox = -1; ox <= 1; ox++)
+            for (int oy = -1; oy <= 1; oy++)
+                if (ox != 0 || oy != 0) context.drawText(font, s, x + ox, y + oy, argb, false);
+    }
+
+    private static Color mixColor(Color a, Color b, float t) {
+        return new Color(Math.round(a.getRed() + (b.getRed() - a.getRed()) * t),
+                Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
+                Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t));
     }
 
     /** Overshoots a little past 1 before settling - the pop of a word landing. */
@@ -648,10 +710,6 @@ public class LyricsText extends Module {
     }
 
     private void status(DrawContext context, String text) {
-        if (!showStatus.getValue()) return;
-        var font = mc.textRenderer;
-        String msg = "TextInMinecraft: " + text;
-        float sw = mc.getWindow().getScaledWidth();
-        context.drawText(font, msg, Math.round((sw - font.getWidth(msg)) / 2f), 6, 0xB0FFFFFF, true);
+        // removed on request: no "TextInMinecraft: ..." line at the top of the screen
     }
 }

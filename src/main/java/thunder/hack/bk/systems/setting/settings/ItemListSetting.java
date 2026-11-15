@@ -64,6 +64,11 @@ public class ItemListSetting extends AbstractSetting {
                 obj.addProperty("ignoreCustomModelData", true);
             if (entry.getMinDaysLeft() != null)
                 obj.addProperty("minDaysLeft", entry.getMinDaysLeft());
+            if (!entry.getMinPercents().isEmpty()) {
+                com.google.gson.JsonObject mp = new com.google.gson.JsonObject();
+                entry.getMinPercents().forEach(mp::addProperty);
+                obj.add("minPercents", mp);
+            }
             if (entry.getDyeColor() != null)
                 obj.addProperty("dyeColor", entry.getDyeColor());
             if (entry.getHeadTextureValue() != null)
@@ -153,6 +158,11 @@ public class ItemListSetting extends AbstractSetting {
                         entry.setIgnoreCustomModelData(obj.get("ignoreCustomModelData").getAsBoolean());
                     if (obj.has("minDaysLeft"))
                         entry.setMinDaysLeft(obj.get("minDaysLeft").getAsInt());
+                    if (obj.has("minPercents") && obj.get("minPercents").isJsonObject()) {
+                        java.util.Map<String, Double> mp = new java.util.LinkedHashMap<>();
+                        for (var e : obj.getAsJsonObject("minPercents").entrySet()) mp.put(e.getKey(), e.getValue().getAsDouble());
+                        entry.setMinPercents(mp);
+                    }
                     if (obj.has("dyeColor"))
                         entry.setDyeColor(obj.get("dyeColor").getAsInt());
                     if (obj.has("headTextureValue"))

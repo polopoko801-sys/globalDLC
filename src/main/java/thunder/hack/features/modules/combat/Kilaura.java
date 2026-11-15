@@ -81,6 +81,78 @@ public class Kilaura extends Module {
         super("Kilaura", Category.COMBAT);
     }
 
+    /** The running aura of the two sharing this engine: MaceAura when it is on, Kilaura otherwise. */
+    public static Kilaura active() {
+        var mace = thunder.hack.core.manager.client.ModuleManager.maceAura;
+        return mace != null && mace.isEnabled() ? mace : thunder.hack.core.manager.client.ModuleManager.kilaura;
+    }
+
+    /** For auras built on this one (MaceAura): same engine, own name. */
+    protected Kilaura(String name) {
+        super(name, Category.COMBAT);
+    }
+
+    /** Whether the item in hand may be used to aim and hit (Weapon Only: swords and axes). */
+    protected boolean weaponAllowed() {
+        return !weaponOnly.getValue() || mc.player.getMainHandStack().isIn(ItemTags.SWORDS) || mc.player.getMainHandStack().isIn(ItemTags.AXES);
+    }
+
+    /** Whether to switch to {@link #weaponSlot()} before attacking (Auto Weapon). */
+    protected boolean shouldSwitchWeapon() {
+        if (autoSword.getValue()) {
+            int sword = bestSwordSlot();
+            if (sword != -1 && sword != mc.player.getInventory().getSelectedSlot()) {
+                if (swordSlotBefore == -1) swordSlotBefore = mc.player.getInventory().getSelectedSlot();
+                return true;
+            }
+            if (sword != -1) return false; // already holding the best sword
+        }
+        return !noSlotSwitch.getValue() && autoWeapon.getValue() && !isWeapon(mc.player.getMainHandStack());
+    }
+
+    protected int weaponSlot() {
+        if (autoSword.getValue()) {
+            int sword = bestSwordSlot();
+            if (sword != -1) return sword;
+        }
+        return getBestWeapon();
+    }
+
+    /** Slot to go back to once the fight is over (Auto Sword); -1 when it did not switch. */
+    protected int swordSlotBefore = -1;
+
+    /** The hotbar sword that hits hardest; -1 without one. */
+    private int bestSwordSlot() {
+        int best = -1;
+        float bestDamage = -1f;
+        for (int i = 0; i < 9; i++) {
+            ItemStack s = mc.player.getInventory().getStack(i);
+            if (!s.isIn(ItemTags.SWORDS)) continue;
+            var mods = s.get(DataComponentTypes.ATTRIBUTE_MODIFIERS);
+            float dmg = mods == null ? 1f : (float) mods.applyOperations(EntityAttributes.ATTACK_DAMAGE, 1.0, EquipmentSlot.MAINHAND);
+            if (dmg > bestDamage) {
+                bestDamage = dmg;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    /** Auto Sword: the fight is over (no target) - back to the slot that was in hand before. */
+    private void swordSwitchBack() {
+        if (swordSlotBefore == -1 || target != null || mc.player == null) return;
+        if (autoSwordBack.getValue() && swordSlotBefore != mc.player.getInventory().getSelectedSlot()) {
+            mc.player.getInventory().setSelectedSlot(swordSlotBefore);
+            sendPacket(new UpdateSelectedSlotC2SPacket(swordSlotBefore));
+        }
+        swordSlotBefore = -1;
+    }
+
+    /** A last check right before the hit (MaceAura: only a smash). */
+    protected boolean attackAllowed() {
+        return true;
+    }
+
     public enum RotationMode {Packet, Client, AAC, Snap, Sunrise, ReallyWorld, None}
 
     public enum StrafeMode {Off, Always, NoAir}
@@ -115,6 +187,9 @@ public class Kilaura extends Module {
     public final Setting<Boolean> noSlotSwitch = new Setting<>("No Slot Switch", true).addToGroup(gAttack);
     public final Setting<Boolean> autoWeapon = new Setting<>("Auto Weapon", false, v -> !noSlotSwitch.getValue()).addToGroup(gAttack);
     public final Setting<Boolean> weaponOnly = new Setting<>("Weapon Only", false).addToGroup(gAttack);
+    /** Switches to the best sword in the hotbar while fighting (independent of No Slot Switch / Auto Weapon). */
+    public final Setting<Boolean> autoSword = new Setting<>("Auto Sword", false).addToGroup(gAttack);
+    public final Setting<Boolean> autoSwordBack = new Setting<>("Sword Switch Back", true, v -> autoSword.getValue()).addToGroup(gAttack);
     public final Setting<Boolean> usingItemCheck = new Setting<>("Using Item Check", false).addToGroup(gAttack);
     /** When the aura stands down entirely (no aim, no hits): each one its own switch. */
     public final Setting<SettingGroup> gPause = new Setting<>("Pause", new SettingGroup(false, 0));
@@ -291,6 +366,9 @@ public class Kilaura extends Module {
 
     @Override
     public void onEnable() {
+        // Kilaura and MaceAura share one engine (and its static target / rotation state): only one runs at a time
+        for (Module other : new Module[]{thunder.hack.core.manager.client.ModuleManager.kilaura, thunder.hack.core.manager.client.ModuleManager.maceAura})
+            if (other != null && other != this && other.isEnabled()) other.disable();
         circleAnim = 0.0;
         lastMS = System.currentTimeMillis();
         progress = 0f;
@@ -307,6 +385,7 @@ public class Kilaura extends Module {
     @EventHandler
     public void onPlayerUpdate(PlayerUpdateEvent event) {
         restoreRotation();
+        swordSwitchBack();
         // target + aim once per tick, before the player moves (see onSync)
         packetRotSet = false;
         silentLive = false;
@@ -471,7 +550,7 @@ public class Kilaura extends Module {
         int speedMultiplier = 50;
         if (target == null) return;
         if (target.isAlive()) {
-            if (!mc.player.getMainHandStack().isIn(ItemTags.SWORDS) && !mc.player.getMainHandStack().isIn(ItemTags.AXES) && weaponOnly.getValue())
+            if (!weaponAllowed())
                 return;
             float[] rots = getRotationsCustom(target, rotSpeed.getValue() * (float) speedMultiplier, mode != RotationMode.Sunrise);
             if (mode == RotationMode.Packet) {
@@ -496,7 +575,7 @@ public class Kilaura extends Module {
         if (mc.player.getHealth() > 0.0f) {
             if (target == null) return;
             if (mc.player.isUsingItem() && usingItemCheck.getValue()) return;
-            if (!mc.player.getMainHandStack().isIn(ItemTags.SWORDS) && !mc.player.getMainHandStack().isIn(ItemTags.AXES) && weaponOnly.getValue())
+            if (!weaponAllowed())
                 return;
             if (isActiveItemStackBlocking(target, 5) && target.isBlocking() && target.isUsingItem()
                     && (target.getOffHandStack().isOf(Items.SHIELD) || target.getMainHandStack().isOf(Items.SHIELD))
@@ -509,8 +588,8 @@ public class Kilaura extends Module {
         if (target == null) return;
         // Auto Weapon only arms you when you are holding something that is not a weapon - a sword (or axe, mace,
         // trident) already in hand is never swapped for whatever hits a little harder
-        if (!noSlotSwitch.getValue() && autoWeapon.getValue() && !isWeapon(mc.player.getMainHandStack())) {
-            int best = getBestWeapon();
+        if (shouldSwitchWeapon()) {
+            int best = weaponSlot();
             if (best != mc.player.getInventory().getSelectedSlot()) {
                 mc.player.getInventory().setSelectedSlot(best);
                 sendPacket(new UpdateSelectedSlotC2SPacket(best));
@@ -580,6 +659,7 @@ public class Kilaura extends Module {
 
     private void attackEntitySuccess(LivingEntity target) {
         if (target == null || mc.player.getHealth() < 0.0f) return;
+        if (!attackAllowed()) return;
         if (mc.player.distanceTo(target) > range.getValue()) return;
         if (target.isAlive()) {
             switch (clickMode.getValue()) {

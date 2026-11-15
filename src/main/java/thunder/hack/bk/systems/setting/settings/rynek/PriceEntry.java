@@ -50,6 +50,8 @@ public class PriceEntry {
     private Integer customModelData;
     private boolean ignoreCustomModelData = false; // gdy true: matchowanie pomija CustomModelData (kostiumy/pety z r\u00F3\u017Cnym CMD per egzemplarz)
     private Integer minDaysLeft;
+    /** Minimum percent per lore stat (normalized label -> %), e.g. a sword's damage bonus. */
+    private java.util.Map<String, Double> minPercents = new java.util.LinkedHashMap<>();
     private Integer dyeColor;
     private String headTextureValue; // base64 texture for player_head icons
     private List<PotionEffectEntry> potionEffects;
@@ -205,6 +207,15 @@ public class PriceEntry {
 
     public void setCachedIconStack(net.minecraft.item.ItemStack stack) {
         this.cachedIconStack = stack;
+    }
+
+    public java.util.Map<String, Double> getMinPercents() {
+        if (minPercents == null) minPercents = new java.util.LinkedHashMap<>();
+        return minPercents;
+    }
+
+    public void setMinPercents(java.util.Map<String, Double> minPercents) {
+        this.minPercents = minPercents == null ? new java.util.LinkedHashMap<>() : new java.util.LinkedHashMap<>(minPercents);
     }
 
     public Integer getMinDaysLeft() {

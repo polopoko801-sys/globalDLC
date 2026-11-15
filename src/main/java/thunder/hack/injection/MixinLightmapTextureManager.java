@@ -19,11 +19,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public class MixinLightmapTextureManager {
 
     // 1.21.11: getDarknessFactor(F)F -> getDarkness(LivingEntity, float, float)F
-    @Inject(method = "getDarkness", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "getDarkness", require = 0, at = @At("HEAD"), cancellable = true)
     private void getDarknessFactor(LivingEntity entity, float darknessScale, float tickDelta, CallbackInfoReturnable<Float> info) {
         if (ModuleManager.noRender.isEnabled() && ModuleManager.noRender.darkness.getValue()) info.setReturnValue(0.0f);
     }
-    @Inject(method = "getBrightness", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "getBrightness", require = 0, at = @At("HEAD"), cancellable = true)
     private static void getBrightnessHook(DimensionType type, int lightLevel, CallbackInfoReturnable<Float> cir) {
         if (ModuleManager.fullbright.isEnabled()) {
             float f = (float)lightLevel / 15.0F;
@@ -33,12 +33,12 @@ public class MixinLightmapTextureManager {
     }
 
     // WorldColor: multiply the sky-light colour (putVec3 #0) and the ambient colour (#1) by the chosen tint.
-    @ModifyArg(method = "update", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/buffers/Std140Builder;putVec3(Lorg/joml/Vector3fc;)Lcom/mojang/blaze3d/buffers/Std140Builder;", ordinal = 0))
+    @ModifyArg(method = "update", require = 0, at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/buffers/Std140Builder;putVec3(Lorg/joml/Vector3fc;)Lcom/mojang/blaze3d/buffers/Std140Builder;", ordinal = 0))
     private Vector3fc gombal$skyLightColor(Vector3fc v) {
         return gombal$tint(v);
     }
 
-    @ModifyArg(method = "update", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/buffers/Std140Builder;putVec3(Lorg/joml/Vector3fc;)Lcom/mojang/blaze3d/buffers/Std140Builder;", ordinal = 1))
+    @ModifyArg(method = "update", require = 0, at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/buffers/Std140Builder;putVec3(Lorg/joml/Vector3fc;)Lcom/mojang/blaze3d/buffers/Std140Builder;", ordinal = 1))
     private Vector3fc gombal$ambientColor(Vector3fc v) {
         return gombal$tint(v);
     }
@@ -50,17 +50,23 @@ public class MixinLightmapTextureManager {
     }
 
     // NightMode: LightmapInfo floats go AmbientLight, Sky, Block, NightVision, Darkness, DarkenWorld, Brightness.
-    @ModifyArg(method = "update", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/buffers/Std140Builder;putFloat(F)Lcom/mojang/blaze3d/buffers/Std140Builder;", ordinal = 1))
+    @ModifyArg(method = "update", require = 0, at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/buffers/Std140Builder;putFloat(F)Lcom/mojang/blaze3d/buffers/Std140Builder;", ordinal = 1))
     private float gombal$skyFactor(float f) {
         return gombal$nightMode() ? f * (1f - ModuleManager.nightMode.darkModifier.getValue()) : f;
     }
 
-    @ModifyArg(method = "update", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/buffers/Std140Builder;putFloat(F)Lcom/mojang/blaze3d/buffers/Std140Builder;", ordinal = 2))
+    @ModifyArg(method = "update", require = 0, at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/buffers/Std140Builder;putFloat(F)Lcom/mojang/blaze3d/buffers/Std140Builder;", ordinal = 2))
     private float gombal$blockFactor(float f) {
         return gombal$nightMode() ? f * (1f - ModuleManager.nightMode.darkModifier.getValue()) : f;
     }
 
-    @ModifyArg(method = "update", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/buffers/Std140Builder;putFloat(F)Lcom/mojang/blaze3d/buffers/Std140Builder;", ordinal = 6))
+    @ModifyArg(method = "update", require = 0, at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/buffers/Std140Builder;putFloat(F)Lcom/mojang/blaze3d/buffers/Std140Builder;", ordinal = 3))
+    private float gombal$nightVision(float f) {
+        if (ModuleManager.nightVision == null || !ModuleManager.nightVision.isEnabled()) return f;
+        return Math.max(f, ModuleManager.nightVision.strength.getValue());
+    }
+
+    @ModifyArg(method = "update", require = 0, at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/buffers/Std140Builder;putFloat(F)Lcom/mojang/blaze3d/buffers/Std140Builder;", ordinal = 6))
     private float gombal$brightness(float f) {
         return gombal$nightMode() ? 0f : f;
     }

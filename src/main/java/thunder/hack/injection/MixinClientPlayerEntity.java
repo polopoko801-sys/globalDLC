@@ -114,7 +114,7 @@ public abstract class MixinClientPlayerEntity extends AbstractClientPlayerEntity
     /** Smart Crits: while a falling crit hit is lined up, vanilla must not turn the sprint back on in this tick. */
     @Inject(method = "canStartSprinting", at = @At("HEAD"), cancellable = true)
     private void holdSprintForCritHook(CallbackInfoReturnable<Boolean> cir) {
-        if (ModuleManager.kilaura != null && ModuleManager.kilaura.isEnabled() && ModuleManager.kilaura.holdSprintForCrit)
+        if (thunder.hack.features.modules.combat.Kilaura.active() != null && thunder.hack.features.modules.combat.Kilaura.active().isEnabled() && thunder.hack.features.modules.combat.Kilaura.active().holdSprintForCrit)
             cir.setReturnValue(false);
     }
 

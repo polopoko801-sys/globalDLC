@@ -142,8 +142,41 @@ public class HudEditorGui extends Screen {
         if (Render2DEngine.isHovered(mouseX, mouseY, spX, spY, spW, spH))
             ClickGUI.anyHovered = true;
 
-        Render2DEngine.drawBlurredShadow(context, spX, spY, spW, spH, 12, new Color(0, 0, 0, 130));
-        thunder.hack.gui.windows.WindowBase.glassPanel(context, spX, spY, spW, spH, 6f, mouseX, mouseY);
+        // open: pops up from the click point with a little overshoot and fades in; close: shrinks and fades out
+        float t = Math.clamp((System.currentTimeMillis() - (spClosing ? spClosedAt : spOpenedAt)) / (spClosing ? 140f : 240f), 0f, 1f);
+        if (spClosing && t >= 1f) {
+            spClosing = false;
+            settingsModule = null;
+            return;
+        }
+        float vis = spClosing ? 1f - t : t;
+        float scale = spClosing ? 0.88f + 0.12f * vis : 0.82f + 0.18f * easeOutBack(t);
+        var pm = context.getMatrices();
+        pm.pushMatrix();
+        pm.translate(spX, spY);
+        pm.scale(scale, scale);
+        pm.translate(-spX, -spY);
+        thunder.hack.gui.font.FontRenderer.globalAlpha = vis;
+        try {
+            renderSettingsBody(context, mouseX, mouseY, delta, els, contentTotal, vis);
+        } finally {
+            thunder.hack.gui.font.FontRenderer.globalAlpha = 1f;
+            pm.popMatrix();
+        }
+    }
+
+    private static float easeOutBack(float t) {
+        float c1 = 1.70158f, c3 = c1 + 1f, u = t - 1f;
+        return 1f + c3 * u * u * u + c1 * u * u;
+    }
+
+    private long spOpenedAt, spClosedAt;
+    private boolean spClosing;
+
+    private void renderSettingsBody(DrawContext context, int mouseX, int mouseY, float delta, List<AbstractElement> els,
+                                    float contentTotal, float vis) {
+        // liquid glass, the same as the HUD's own panels
+        thunder.hack.utility.render.BkLiquidGlass.panel(context, spX, spY, spW, spH, 8f, vis);
 
         String title = settingsModule.getName();
         FontRenderers.monsterrat.drawString(context, title, spX + 9f, spY + 7f, TEXT.getRGB());
@@ -240,10 +273,15 @@ public class HudEditorGui extends Screen {
         scrollSettings = scrollSettingsTarget = 0f;
         spX = x;
         spY = y;
+        spOpenedAt = System.currentTimeMillis();
+        spClosing = false;
     }
 
+    /** Starts the close animation; the panel lets go of its module once it has faded out. */
     private void closeSettings() {
-        settingsModule = null;
+        if (settingsModule == null || spClosing) return;
+        spClosing = true;
+        spClosedAt = System.currentTimeMillis();
     }
 
     @Override
@@ -371,6 +409,79 @@ public class HudEditorGui extends Screen {
         for (List<AbstractElement> els : elementCache.values())
             els.forEach(AbstractElement::onClose);
         ThunderHack.EVENT_BUS.unsubscribe(this);
+    }
+
+    // ------------------------------------------------------------------ chat overlay
+    // The same settings panel, shown over the open chat: T, then right-click a HUD element (see MixinCustomChatScreen).
+
+    public boolean isSettingsOpen() {
+        return settingsModule != null;
+    }
+
+    public void openSettingsAt(Module m, float x, float y) {
+        openSettings(m, x, y);
+        thunder.hack.utility.UiSounds.play(thunder.hack.utility.UiSounds.Sound.TAP, 0.5f);
+    }
+
+    public void closeOverlay() {
+        if (settingsModule == null) return;
+        for (AbstractElement el : getElements(settingsModule)) el.onClose();
+        closeSettings();
+    }
+
+    /** Chat closed: drop the panel at once (no frames left to animate it out in). */
+    public void closeOverlayNow() {
+        if (settingsModule == null) return;
+        for (AbstractElement el : getElements(settingsModule)) el.onClose();
+        settingsModule = null;
+        spClosing = false;
+    }
+
+    public void renderOverlay(DrawContext context, int mouseX, int mouseY, float delta) {
+        if (settingsModule != null) renderSettings(context, mouseX, mouseY, delta);
+    }
+
+    /** @return true when the click landed on the panel; a click elsewhere closes it and is not consumed */
+    public boolean overlayClick(double mouseX, double mouseY, int button) {
+        if (settingsModule == null || spClosing) return false;
+        if (Render2DEngine.isHovered(mouseX, mouseY, spCloseX - 4f, spCloseY - 4f, 14f, 14f)) {
+            closeOverlay();
+            return true;
+        }
+        if (Render2DEngine.isHovered(mouseX, mouseY, spToggleX, spToggleY, spToggleW, spToggleH)) {
+            settingsModule.toggle();
+            return true;
+        }
+        if (Render2DEngine.isHovered(mouseX, mouseY, spX, spY, spW, spH)) {
+            for (AbstractElement el : getElements(settingsModule))
+                if (el.isVisible()) el.mouseClicked((int) mouseX, (int) mouseY, button);
+            return true;
+        }
+        closeOverlay();
+        return false;
+    }
+
+    public void overlayRelease(double mouseX, double mouseY, int button) {
+        if (settingsModule != null)
+            for (AbstractElement el : getElements(settingsModule))
+                el.mouseReleased((int) mouseX, (int) mouseY, button);
+    }
+
+    public boolean overlayScroll(double mouseX, double mouseY, double amount) {
+        if (settingsModule == null || spClosing || !Render2DEngine.isHovered(mouseX, mouseY, spX, spY, spW, spH)) return false;
+        scrollSettingsTarget += (float) (amount * 16D);
+        return true;
+    }
+
+    /** @return true when the key was taken (Escape closes the panel instead of the chat) */
+    public boolean overlayKey(int keyCode) {
+        if (settingsModule == null || spClosing) return false;
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            closeOverlay();
+            return true;
+        }
+        for (AbstractElement el : getElements(settingsModule)) el.keyTyped(keyCode);
+        return false;
     }
 
     public void hudClicked(Module module) {

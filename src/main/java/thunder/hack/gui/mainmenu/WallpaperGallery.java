@@ -200,7 +200,7 @@ public class WallpaperGallery extends Screen {
             values.add(c);
         }
 
-        var font = FontRenderers.sf_medium_mini;
+        var font = FontRenderers.sf_medium;
         float pad = 12f, h = 20f, y = 16f;
         float total = 4f;
         List<Float> widths = new ArrayList<>();
@@ -249,8 +249,8 @@ public class WallpaperGallery extends Screen {
             tabPillW = tabRight.update(targetR, frameStep);
             float pw = Math.max(h, tabPillW - tabPillX);
             Color accent = HudEditor.getColor(0);
-            Render2DEngine.drawRound(context, tabPillX - 2f, y - 2f, pw + 4f, h + 4f, h / 2f + 2f, Render2DEngine.injectAlpha(accent, 40));
-            Render2DEngine.drawRound(context, tabPillX, y, pw, h, h / 2f, Render2DEngine.injectAlpha(accent, 205));
+            // the selected pill: smooth-edged, no halo around it
+            Render2DEngine.drawRoundSmooth(context, tabPillX, y, pw, h, h / 2f, Render2DEngine.injectAlpha(accent, 215));
         }
 
         for (int i = 0; i < widths.size(); i++) {
@@ -261,12 +261,12 @@ public class WallpaperGallery extends Screen {
             float covered = Math.max(0f, Math.min(r[0] + r[2], tabPillW) - Math.max(r[0], tabPillX)) / r[2];
             float on = Math.max(hoverFor("tabOn" + i, active) * 0.4f + covered * 0.6f, 0f);
             if (hov > 0.01f)
-                Render2DEngine.drawRound(context, r[0], r[1], r[2], r[3], h / 2f, new Color(255, 255, 255, Math.round(22 * hov)));
+                Render2DEngine.drawRoundSmooth(context, r[0], r[1], r[2], r[3], h / 2f, new Color(255, 255, 255, Math.round(22 * hov)));
             Color base = mix(DIM, TEXT, hov);
             int labelColor = mix(base, Color.WHITE, Math.min(1f, on)).getRGB();
             String label = labels.get(i);
             pressed(context, "tab" + i, r[0] + r[2] / 2f, r[1] + r[3] / 2f,
-                    () -> font.drawCenteredString(context, label, r[0] + r[2] / 2f, r[1] + 7f, labelColor));
+                    () -> font.drawCenteredString(context, label, r[0] + r[2] / 2f, r[1] + (r[3] - font.getFontHeight(label)) / 2f, labelColor));
         }
     }
 
@@ -385,7 +385,7 @@ public class WallpaperGallery extends Screen {
         FontRenderers.sf_bold.drawCenteredString(context, clip(name, cardW), cx, dy + 13f, TEXT.getRGB());
 
         String verb = active ? "Applied" : "Apply";
-        float bw = FontRenderers.sf_medium_mini.getStringWidth(verb) + (active ? 34f : 28f), bh = 20f;
+        float bw = FontRenderers.sf_medium.getStringWidth(verb) + (active ? 36f : 30f), bh = 20f;
         applyRect = new float[]{cx - bw / 2f, dy + 28f, bw, bh};
         applyFile = file;
         float hov = hoverFor("apply", !active && Render2DEngine.isHovered(mouseX, mouseY, applyRect[0], applyRect[1], bw, bh));
@@ -408,12 +408,12 @@ public class WallpaperGallery extends Screen {
             int tick = HudEditor.getColor(0).getRGB();
             Render2DEngine.drawThickLine(context, tx - 3f, ty, tx - 0.8f, ty + 2.4f, tick, 1.6f);
             Render2DEngine.drawThickLine(context, tx - 0.8f, ty + 2.4f, tx + 3.5f, ty - 2.6f, tick, 1.6f);
-            FontRenderers.sf_medium_mini.drawString(context, verb, tx + 7f, applyRect[1] + 7f, DIM.getRGB());
+            FontRenderers.sf_medium.drawString(context, verb, tx + 7f, applyRect[1] + (bh - FontRenderers.sf_medium.getFontHeight(verb)) / 2f, DIM.getRGB());
         } else {
             Color accent = HudEditor.getColor(0);
-            Render2DEngine.drawRound(context, applyRect[0], applyRect[1], bw, bh, bh / 2f,
+            Render2DEngine.drawRoundSmooth(context, applyRect[0], applyRect[1], bw, bh, bh / 2f,
                     Render2DEngine.injectAlpha(accent, Math.round(190 + 60 * hov)));
-            FontRenderers.sf_medium_mini.drawCenteredString(context, verb, cx, applyRect[1] + 7f, Color.WHITE.getRGB());
+            FontRenderers.sf_medium.drawCenteredString(context, verb, cx, applyRect[1] + (bh - FontRenderers.sf_medium.getFontHeight(verb)) / 2f, Color.WHITE.getRGB());
         }
     }
 
@@ -453,10 +453,6 @@ public class WallpaperGallery extends Screen {
         matrices.scale(grow, grow);
         matrices.translate(-cx, -cy);
 
-        // A plain rounded shadow, NOT drawBlurredShadow: the carousel rescales cards every frame, and the
-        // blurred shadow recomputes a Gaussian blur for each new size every frame (and leaks cache entries) -
-        // that was the heavy lag when flipping pages. A soft dark rounded rect is free.
-        Render2DEngine.drawRound(context, x - 4f, y - 2f, w + 8f, h + 10f, 14f, new Color(0, 0, 0, Math.round(80 + 40 * hoverAmount)));
         Render2DEngine.drawRound(context, x, y, w, h, 12f, new Color(12, 12, 16, 235));
 
         if (file == null) {
@@ -490,8 +486,8 @@ public class WallpaperGallery extends Screen {
         String hint = "Drop images into " + ConfigManager.CONFIG_FOLDER_NAME + "/misc/backgrounds";
         FontRenderers.sf_medium_mini.drawString(context, hint, 20f, y + 4f, FAINT.getRGB());
 
-        float folderW = FontRenderers.sf_medium_mini.getStringWidth("Open folder") + 20f;
-        float backW = FontRenderers.sf_medium_mini.getStringWidth("Back") + 20f;
+        float folderW = FontRenderers.sf_medium.getStringWidth("Open folder") + 24f;
+        float backW = FontRenderers.sf_medium.getStringWidth("Back") + 24f;
 
         folderRect = new float[]{width - 20f - folderW, y, folderW, 18f};
         backRect = new float[]{width - 26f - folderW - backW, y, backW, 18f};
@@ -503,8 +499,8 @@ public class WallpaperGallery extends Screen {
     private void pill(DrawContext context, float[] rect, String label, int mouseX, int mouseY) {
         float hov = hoverFor("pill" + label, Render2DEngine.isHovered(mouseX, mouseY, rect[0], rect[1], rect[2], rect[3]));
         MenuGlass.draw(context, rect[0], rect[1], rect[2], rect[3], rect[3] / 2f, 1f, hov);
-        FontRenderers.sf_medium_mini.drawCenteredString(context, label,
-                rect[0] + rect[2] / 2f, rect[1] + 5f, (hov > 0.5f ? TEXT : DIM).getRGB());
+        FontRenderers.sf_medium.drawCenteredString(context, label,
+                rect[0] + rect[2] / 2f, rect[1] + (rect[3] - FontRenderers.sf_medium.getFontHeight(label)) / 2f, (hov > 0.5f ? TEXT : DIM).getRGB());
     }
 
     /* ------------------------------------------------------------------ */

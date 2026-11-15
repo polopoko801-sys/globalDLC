@@ -943,12 +943,9 @@ public final class AutoSellController {
         return "???";
     }
 
+    /** Status lines go to latest.log only - the client never writes into the game chat. */
     private void sendFeedback(String msg) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player != null) {
-            String prefix = "\u00A78[\u00A72B\u00A7aK \u00A7fClient\u00A78] ";
-            client.player.sendMessage(net.minecraft.text.Text.literal(prefix + msg), false);
-        }
+        thunder.hack.bk.BKClientInit.LOGGER.info("[AutoSell] {}", msg.replaceAll("\u00A7.", ""));
     }
 }
 

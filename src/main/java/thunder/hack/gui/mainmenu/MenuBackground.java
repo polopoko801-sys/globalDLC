@@ -65,7 +65,7 @@ public final class MenuBackground {
     private static final String[] EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif"};
 
     /** Widest a gallery thumbnail is ever uploaded at. */
-    private static final int THUMB_WIDTH = 480;
+    private static final int THUMB_WIDTH = 1024;
 
     /** How the gallery groups wallpapers. */
     public enum Category {
@@ -195,6 +195,9 @@ public final class MenuBackground {
             "rain-samurai.gif", "rain-umbrella-walk.gif", "snowy-cottage-moon.gif", "train-sunrise-blossom.gif",
             "winter-snowfall.gif");
 
+    /** The second clean-out: every bundled wallpaper except the pink tree, replaced by BK's and 4K photos. */
+    private static final Set<String> RETIRED_V2 = Set.of("city-neon-skyline.png", "dark-aurora-lines.png", "macos-aurora-mesh.png", "macos-cotton-mesh.png", "macos-dusk-mesh.png", "macos-forest-waves.png", "macos-lagoon-dunes.png", "macos-midnight-waves.png", "macos-night-dunes.png", "macos-ocean-waves.png", "macos-pastel-mesh.png", "macos-sunset-waves.png", "minecraft-blocky-sunset.png", "minimal-pastel-waves.png", "nature-forest-mist.png", "nature-mountain-sunset.png", "plasma-dark-geometry.png", "plasma-shards-blue.png", "plasma-shards-violet.png", "space-nebula.png", "space-planet-rise.png", "windows-aurora-glow.png", "windows-bloom-light.png", "windows-bloom-night.png", "windows-dark-ribbons.png", "windows-glass-ribbons.png", "windows-neon-ribbons.png", "windows-sunrise-ribbons.png");
+
     /** The bundled names already unpacked once, so one you deleted yourself is not put back. */
     private static final File INSTALLED = new File(FOLDER, "bundled.txt");
 
@@ -215,6 +218,11 @@ public final class MenuBackground {
             if (!done.contains("<retired-v1>")) {
                 for (String old : RETIRED) new File(FOLDER, old).delete();
                 done.add("<retired-v1>");
+            }
+            if (!done.contains("<retired-v2>")) {
+                for (String old : RETIRED_V2) new File(FOLDER, old).delete();
+                done.removeAll(RETIRED_V2);
+                done.add("<retired-v2>");
             }
 
             String first = null;
@@ -287,6 +295,9 @@ public final class MenuBackground {
         // the bundled desktop-style sets
         if (lower.startsWith("macos-") || lower.startsWith("plasma-") || lower.startsWith("windows-")) return Category.Abstract;
         if (lower.startsWith("sakura")) return Category.Nature;
+        if (lower.startsWith("bk-")) return Category.Featured;
+        if (lower.startsWith("aurora-") || lower.startsWith("earth-") || lower.startsWith("orion-")) return Category.Space;
+        if (lower.startsWith("national-park") || lower.startsWith("sprague-")) return Category.Nature;
         for (Category c : Category.values()) {
             if (c == Category.Other) continue;
             if (lower.startsWith(c.name().toLowerCase(Locale.ROOT))) return c;
@@ -418,9 +429,15 @@ public final class MenuBackground {
                 registerAnimated(fileName, stamp, frames, gif.delaysMs());
                 return;
             } else {
+                // ImageIO, not NativeImage.read: that reads PNG only, so a jpg never loaded and the menu stretched the
+                // gallery thumbnail - and a 4K texture drawn on a smaller screen without mipmaps shimmers. Fit to the
+                // screen with a high-quality resize instead, so the wallpaper is drawn about 1:1 and stays sharp.
+                BufferedImage source;
                 try (InputStream in = new FileInputStream(file)) {
-                    image = NativeImage.read(in);
+                    source = javax.imageio.ImageIO.read(in);
                 }
+                if (source == null) return;
+                image = toNative(fitToScreen(source));
             }
 
             register(fileName, stamp, thumbnail, image);
@@ -429,8 +446,36 @@ public final class MenuBackground {
         }
     }
 
+    /** Cover-fit size for the window's framebuffer, reached in halving steps so a 4K source stays smooth. */
+    private static BufferedImage fitToScreen(BufferedImage source) {
+        int sw = Math.max(1280, mc.getWindow().getFramebufferWidth()), sh = Math.max(720, mc.getWindow().getFramebufferHeight());
+        float cover = Math.max(sw / (float) source.getWidth(), sh / (float) source.getHeight());
+        if (cover >= 1f) return source;
+        int tw = Math.max(1, Math.round(source.getWidth() * cover)), th = Math.max(1, Math.round(source.getHeight() * cover));
+        BufferedImage cur = source;
+        while (cur.getWidth() / 2 >= tw) cur = resize(cur, cur.getWidth() / 2, cur.getHeight() / 2);
+        return cur.getWidth() == tw ? cur : resize(cur, tw, th);
+    }
+
+    private static BufferedImage resize(BufferedImage src, int w, int h) {
+        BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = out.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g.setRenderingHint(RenderingHints.KEY_ALPHA_INTERPOLATION, RenderingHints.VALUE_ALPHA_INTERPOLATION_QUALITY);
+        g.drawImage(src, 0, 0, w, h, null);
+        g.dispose();
+        return out;
+    }
+
     private static BufferedImage downscale(BufferedImage source, int maxWidth) {
         if (source.getWidth() <= maxWidth) return source;
+        // halving steps then one bicubic pass: a single bilinear jump from 4K to a thumbnail aliased badly
+        int targetH = Math.max(1, Math.round(source.getHeight() * (maxWidth / (float) source.getWidth())));
+        BufferedImage cur = source;
+        while (cur.getWidth() / 2 >= maxWidth) cur = resize(cur, cur.getWidth() / 2, cur.getHeight() / 2);
+        if (cur.getWidth() != maxWidth) cur = resize(cur, maxWidth, targetH);
+        if (cur != source) return cur;
 
         int height = Math.max(1, Math.round(source.getHeight() * (maxWidth / (float) source.getWidth())));
         BufferedImage out = new BufferedImage(maxWidth, height, BufferedImage.TYPE_INT_ARGB);
@@ -453,7 +498,7 @@ public final class MenuBackground {
                         + (thumbnail ? "thumb_" : "wall_") + sanitize(fileName));
 
                 mc.getTextureManager().registerTexture(id,
-                        new NativeImageBackedTexture(() -> "gombal_wallpaper", image));
+                        smooth(image));
 
                 Uploaded uploaded = new Uploaded(id, image.getWidth(), image.getHeight(), stamp);
 
@@ -472,6 +517,28 @@ public final class MenuBackground {
         });
     }
 
+    private static net.minecraft.client.gl.GpuSampler linear;
+
+    /** A wallpaper texture sampled with LINEAR filtering: a small (or animated) image stretched over the screen
+     *  is smoothed by the GPU instead of turning into visible pixels. Render thread only. */
+    private static NativeImageBackedTexture smooth(NativeImage image) {
+        if (linear == null)
+            linear = com.mojang.blaze3d.systems.RenderSystem.getDevice().createSampler(
+                    com.mojang.blaze3d.textures.AddressMode.CLAMP_TO_EDGE, com.mojang.blaze3d.textures.AddressMode.CLAMP_TO_EDGE,
+                    com.mojang.blaze3d.textures.FilterMode.LINEAR, com.mojang.blaze3d.textures.FilterMode.LINEAR,
+                    1, java.util.OptionalDouble.empty());
+        return new NativeImageBackedTexture(() -> "gombal_wallpaper", image) {
+            {
+                this.sampler = linear;
+            }
+
+            @Override
+            public net.minecraft.client.gl.GpuSampler getSampler() {
+                return linear;
+            }
+        };
+    }
+
     private static NativeImage toNative(BufferedImage src) {
         NativeImage out = new NativeImage(src.getWidth(), src.getHeight(), false);
         for (int y = 0; y < src.getHeight(); y++)
@@ -486,7 +553,7 @@ public final class MenuBackground {
                 String base = "textures/dynamic/gif_" + sanitize(fileName) + "_";
                 for (int i = 0; i < ids.length; i++) {
                     ids[i] = Identifier.of("gombal", base + i);
-                    mc.getTextureManager().registerTexture(ids[i], new NativeImageBackedTexture(() -> "gombal_wallpaper", images.get(i)));
+                    mc.getTextureManager().registerTexture(ids[i], smooth(images.get(i)));
                 }
                 int loop = 0;
                 for (int d : delays) loop += d;

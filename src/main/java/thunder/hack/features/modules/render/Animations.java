@@ -104,7 +104,7 @@ public class Animations extends Module {
     public boolean shouldApplyAnimation(ItemStack itemStack) {
         if (!isEnabled() || mc.player == null) return false;
         if (onlyAura.getValue()) {
-            boolean aura = (ModuleManager.kilaura.isEnabled() && Kilaura.target != null)
+            boolean aura = (thunder.hack.features.modules.combat.Kilaura.active().isEnabled() && Kilaura.target != null)
                     || (ModuleManager.aura.isEnabled() && Aura.target != null);
             if (!aura) return false;
         }

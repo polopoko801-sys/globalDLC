@@ -51,6 +51,9 @@ public class Particles extends Module {
     /** The comets' own tint - pale mint by default, like falling stars, independent of ColorMode. */
     private final Setting<ColorSetting> markerColor = new Setting<>("MarkerColor", new ColorSetting(new Color(200, 255, 215).getRGB()),
             v -> mode.getValue() == Mode.Marker || mode.getValue() == Mode.All);
+    /** Glass Ghosts' lens: how strongly each Marker orb bends the world behind it, like a drop of glass. */
+    private final Setting<Float> refraction = new Setting<>("Refraction", 0.7f, 0f, 1.5f,
+            v -> mode.getValue() == Mode.Marker || mode.getValue() == Mode.All);
     private final Setting<Integer> count = new Setting<>("Count", 100, 20, 800);
     private final Setting<Float> size = new Setting<>("Size", 1f, 0.1f, 6.0f);
     // spread radius in blocks: how wide the cloud scatters around you (default ~20-block-wide cloud)
@@ -168,6 +171,44 @@ public class Particles extends Module {
     // 1.21.11: the old Tessellator/BufferBuilder + Render2DEngine.endBuilding path was a no-op stub, so
     // nothing ever drew. Reimplemented as billboarded 2D sprites: project each particle world position to
     // screen space, size it inversely with camera distance, and draw the sprite via the 2D DrawContext.
+    /**
+     * The glass of the Marker orbs (TargetESP's Glass Ghosts): the nearest 18 are fed to the same lens post pass,
+     * so each one refracts the world behind it. The glow on top is drawn in 2D by renderComet.
+     */
+    @Override
+    public void onRender3D(net.minecraft.client.util.math.MatrixStack matrices) {
+        if (mc.player == null || mc.world == null || refraction.getValue() <= 0.001f) return;
+        if (mode.getValue() != Mode.Marker && !(mode.getValue() == Mode.All && useMarker.getValue())) return;
+        if (TargetESP.LENS_POST.isBroken()) return;
+        Vec3d cam = mc.getEntityRenderDispatcher().camera.getCameraPos();
+        org.joml.Matrix4f projection = new org.joml.Matrix4f(Render3DEngine.lastProjMat);
+        org.joml.Matrix4f viewProjection = new org.joml.Matrix4f(projection).mul(Render3DEngine.lastWorldSpaceMatrix);
+        java.util.List<Vec3d> orbs = new ArrayList<>();
+        for (ParticleBase p : particles)
+            if (p.kind == Mode.Marker) orbs.add(Render3DEngine.interpolatePosAbsolute(p.prevposX, p.prevposY, p.prevposZ, p.posX, p.posY, p.posZ));
+        if (orbs.isEmpty()) return;
+        orbs.sort(java.util.Comparator.comparingDouble(cam::squaredDistanceTo));
+        java.util.List<float[]> lenses = new ArrayList<>(18);
+        float radius = 0.28f * size.getValue();
+        for (Vec3d o : orbs) {
+            if (lenses.size() >= 18) break;
+            Vec3d rel = o.subtract(cam);
+            org.joml.Vector4f clip = viewProjection.transform(new org.joml.Vector4f((float) rel.x, (float) rel.y, (float) rel.z, 1));
+            if (clip.w <= 0.05f) continue;
+            float u = clip.x / clip.w * 0.5f + 0.5f, v = clip.y / clip.w * 0.5f + 0.5f;
+            float lensRadius = Math.min(radius * projection.m11() / clip.w * 0.5f, 0.35f);
+            if (u < -lensRadius * 2 || u > 1 + lensRadius * 2 || v < -lensRadius * 2 || v > 1 + lensRadius * 2) continue;
+            lenses.add(new float[]{u, v, clip.z / clip.w * 0.5f + 0.5f, lensRadius});
+        }
+        if (lenses.isEmpty()) return;
+        float[] u = new float[TargetESP.LENS_POST.floats];
+        u[0] = lenses.size();
+        u[1] = projection.m11() / projection.m00();
+        u[2] = refraction.getValue();
+        for (int i = 0; i < lenses.size(); i++) System.arraycopy(lenses.get(i), 0, u, 4 + i * 4, 4);
+        TargetESP.LENS_POST.apply(u);
+    }
+
     public void onRender2D(DrawContext context) {
         if (mc.player == null || mc.world == null) return;
 
@@ -383,51 +424,34 @@ public class Particles extends Module {
      * real direction of flight from any camera angle.
      */
     private void renderComet(DrawContext context, Vec3d head, Vec3d motion, Color col) {
+        // TargetESP's Glass Ghosts, one orbit's worth: glowing orbs strung back along the path, each one smaller
+        // and fainter than the one before - a wide faint bloom (x2.2 at 18%) under a core tinted a quarter white
         Vec3d cam = mc.getEntityRenderDispatcher().camera.getCameraPos();
-        Vec3d end = head.subtract(motion.multiply(tail.getValue()));
-
-        Vec3d h = Render3DEngine.worldSpaceToScreenSpace(head);
-        if (!(h.z > 0 && h.z < 1)) return;
-        Vec3d t = Render3DEngine.worldSpaceToScreenSpace(end);
-        boolean tailOnScreen = t.z > 0 && t.z < 1;
-
-        double dist = cam.distanceTo(head);
-        // a clearly visible teardrop head at any distance (it used to be ~1px a few blocks out)
-        float width = Math.max(2.5f, (float) (size.getValue() * 28.0 / Math.max(1.0, dist)));
-        int a = col.getAlpha();
-
-        // the streak: one tapered sprite (fx_streak - broad and bright at the top, a hair at the bottom) turned to
-        // lie along the path on screen, head at the comet, tail trailing back the way it came
-        if (tailOnScreen) {
-            float dx = (float) (t.x - h.x), dy = (float) (t.y - h.y);
-            float length = (float) Math.sqrt(dx * dx + dy * dy);
-            if (length > 1f) {
-                var m = context.getMatrices();
-                m.pushMatrix();
-                m.translate((float) h.x, (float) h.y);
-                // the sprite's +y runs head -> tail, so turn +y onto the screen direction of the tail
-                m.rotate((float) (Math.atan2(dy, dx) - Math.PI / 2));
-                // bloom under the tail: a wider, fainter copy, so the streak glows instead of being a flat line
-                Color bloom = Render2DEngine.injectAlpha(col, Math.round(a * 0.4f));
-                Render2DEngine.renderGradientTexture(context, TextureStorage.fxStreak,
-                        -width * 1.3f, -width * 0.5f, width * 2.6f, length + width * 0.5f,
-                        0, 0, 64, 256, 64, 256, bloom, bloom, bloom, bloom, true);
-                Color streak = Render2DEngine.injectAlpha(col, a);
-                Render2DEngine.renderGradientTexture(context, TextureStorage.fxStreak,
-                        -width / 2f, -width * 0.2f, width, length + width * 0.2f,
-                        0, 0, 64, 256, 64, 256, streak, streak, streak, streak, true);
-                m.popMatrix();
-            }
+        int n = 12, a = col.getAlpha();
+        for (int i = n - 1; i >= 0; i--) {
+            Vec3d p = head.subtract(motion.multiply(tail.getValue() * i / (double) (n - 1)));
+            Vec3d s = Render3DEngine.worldSpaceToScreenSpace(p);
+            if (!(s.z > 0 && s.z < 1)) continue;
+            float opacity = (255 - i * 15 * 17f / n) / 255f;
+            float px = (float) (size.getValue() * 22.0 / Math.max(1.0, cam.distanceTo(p)));
+            float orb = Math.max(1.5f, px * (0.45f + 0.55f * opacity));
+            float sx = (float) s.x, sy = (float) s.y;
+            drawBloom(context, sx, sy, orb * 2.2f, Render2DEngine.injectAlpha(col, Math.round(a * opacity * 0.18f)));
+            Color core = mixWhite(col, 0.25f * opacity);
+            drawBloom(context, sx, sy, orb, Render2DEngine.injectAlpha(core, Math.round(a * opacity)));
         }
+    }
 
-        // Glow: ghostGlow is a hot centre with a long soft falloff - the right texture for light, where firefly's
-        // halo is short. A wide faint halo, a tighter brighter one, then the nearly white core.
-        float hx = (float) h.x, hy = (float) h.y;
-        drawGlow(context, hx, hy, width * 5f, Render2DEngine.injectAlpha(col, Math.round(a * 0.55f)));
-        drawGlow(context, hx, hy, width * 2.4f, Render2DEngine.injectAlpha(col, a));
-        Color core = new Color(240, 255, 245, a);
-        drawParticle(context, TextureStorage.firefly, hx, hy, width * 0.75f, core);
-        drawParticle(context, TextureStorage.firefly, hx, hy, width * 0.45f, core);
+    private static final Identifier GHOST_BLOOM = Identifier.of("bkclient", "textures/bloom.png");
+
+    private void drawBloom(DrawContext context, float cx, float cy, float size, Color col) {
+        Render2DEngine.renderGradientTexture(context, GHOST_BLOOM, cx - size / 2f, cy - size / 2f, size, size,
+                0, 0, 128, 128, 128, 128, col, col, col, col, true);
+    }
+
+    private static Color mixWhite(Color c, float t) {
+        return new Color(Math.round(c.getRed() + (255 - c.getRed()) * t), Math.round(c.getGreen() + (255 - c.getGreen()) * t),
+                Math.round(c.getBlue() + (255 - c.getBlue()) * t));
     }
 
     /** An additive ghostGlow sprite centred on (cx, cy) - soft light with a long falloff. */

@@ -48,10 +48,10 @@ public abstract class MixinLivingEntityRenderer {
 
         // Silent aim (TargetLock off): show in F5 the rotation the server got, head and body on the target.
         // Render state only, so the camera and your clicks stay yours.
-        if (ModuleManager.kilaura != null && ModuleManager.kilaura.showsSilentLook()) {
-            state.bodyYaw = ModuleManager.kilaura.silentRenderYaw(tickDelta);
+        if (thunder.hack.features.modules.combat.Kilaura.active() != null && thunder.hack.features.modules.combat.Kilaura.active().showsSilentLook()) {
+            state.bodyYaw = thunder.hack.features.modules.combat.Kilaura.active().silentRenderYaw(tickDelta);
             state.relativeHeadYaw = 0f;
-            state.pitch = ModuleManager.kilaura.silentRenderPitch(tickDelta);
+            state.pitch = thunder.hack.features.modules.combat.Kilaura.active().silentRenderPitch(tickDelta);
         }
 
         if (!PlayerRotationController.isActive()) return;

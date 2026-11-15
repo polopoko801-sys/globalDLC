@@ -18,6 +18,42 @@ import java.util.List;
 
 public class AutoMarketConfigManager {
     private static final File DIRECTORY = new File(FileManager.DIRECTORY, ClientConstants.DIR_NAME);
+
+    static {
+        migrateLegacy();
+    }
+
+    /**
+     * Older builds decoded BK's constants with a wrong key: the profiles went to a garbage folder with garbage JSON
+     * keys. Once, copy them into the right folder with the keys translated back; the old folder stays as a backup.
+     */
+    private static void migrateLegacy() {
+        try {
+            File legacyDir = new File(FileManager.DIRECTORY, thunder.hack.bk.utility.game.XS.legacyOf(ClientConstants.DIR_NAME));
+            if (!legacyDir.isDirectory() || legacyDir.equals(DIRECTORY)) return;
+            File[] files = legacyDir.listFiles(File::isFile);
+            if (files == null || files.length == 0) return;
+            DIRECTORY.mkdirs();
+            com.google.gson.Gson gson = new com.google.gson.Gson();
+            com.google.gson.Gson plain = new com.google.gson.GsonBuilder().disableHtmlEscaping().create();
+            int moved = 0;
+            for (File f : files) {
+                File dst = new File(DIRECTORY, f.getName());
+                if (dst.exists()) continue;
+                String text = java.nio.file.Files.readString(f.toPath(), java.nio.charset.StandardCharsets.UTF_8);
+                for (var e : thunder.hack.bk.utility.game.XS.legacyMap().entrySet())
+                {
+                    text = text.replace(gson.toJson(e.getValue()), plain.toJson(e.getKey()));
+                    text = text.replace(plain.toJson(e.getValue()), plain.toJson(e.getKey()));
+                }
+                java.nio.file.Files.writeString(dst.toPath(), text, java.nio.charset.StandardCharsets.UTF_8);
+                moved++;
+            }
+            if (moved > 0) BKClientInit.LOGGER.info("[AutoRynek] migrated {} profile file(s) from the old folder", moved);
+        } catch (Exception e) {
+            BKClientInit.LOGGER.warn("[AutoRynek] could not migrate the old profiles", e);
+        }
+    }
     private static final int CLOUD_KEY_LENGTH = 12;
     private final List<ConfigInfo> configs = new ArrayList<>();
 

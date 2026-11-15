@@ -31,6 +31,9 @@ import java.util.Map;
  * settings were never read by renderKeyBinds (rows are always colour -1), so they are left out.
  */
 public class KeyBinds extends HudElement {
+    /** Rockstar modes: fixed neutral grey, never the GUI colour (a white GUI made the whole panel white). */
+    private static final Color ROCK = new Color(58, 58, 66);
+
     public KeyBinds() {
         super("KeyBinds", 100, 100);
     }
@@ -130,17 +133,17 @@ public class KeyBinds extends HudElement {
         float panelH = (float) (lastTranslateY + 9 + 15);
         switch (mode.getValue()) {
             case RockstarNew ->
-                    RockstarRender.drawHorizontalGradientOutlinedRoundedRect(context, left, top, 110.5f, panelH, 7, 1.5f, client.darker(), client);
+                    RockstarRender.drawHorizontalGradientOutlinedRoundedRect(context, left, top, 110.5f, panelH, 7, 1.5f, ROCK.darker(), ROCK);
             case Rockstar ->
-                    RockstarRender.drawGradientRoundedRect(context, left, top, 110.5f, panelH, 7, client.darker(), client);
+                    RockstarRender.drawGradientRoundedRect(context, left, top, 110.5f, panelH, 7, ROCK.darker(), ROCK);
             case LiquidGlass -> {
                 RockstarRender.drawLiquidGlass(context, left, top, 110.5f, panelH + 2, 5, client);
                 RockstarRender.drawGradientRound(context, left + 2, top + 2, 12, 12, 4, client, client.brighter(), client.brighter(), client);
                 FontRenderers.i30.drawString(context, "k", left + 2 + .5f, top + 2 + 2.5f, -1);
             }
             case RockstarStyled -> {
-                Color l1 = client.brighter();
-                Color l2 = client;
+                Color l1 = ROCK.brighter();
+                Color l2 = ROCK;
                 RockstarRender.drawRound(context, left, top, 110.5f, panelH + 2, 5, new Color(40, 40, 40));
                 RockstarRender.drawGradientRound(context, left + 2, top + 2, 12, 12, 4, l2, l1, l1, l2);
                 FontRenderers.i30.drawString(context, "k", left + 2 + .5f, top + 2 + 2.5f, -1);

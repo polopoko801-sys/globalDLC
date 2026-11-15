@@ -30,6 +30,7 @@ public class WaterMark extends HudElement {
     private final Setting<Boolean> showName = new Setting<>("CheatName", true, v -> mode.getValue() == Mode.GlassBlur);
     private final Setting<Boolean> showNick = new Setting<>("Nick", true, v -> mode.getValue() == Mode.GlassBlur);
     private final Setting<Boolean> showUid = new Setting<>("UID", true, v -> mode.getValue() == Mode.GlassBlur);
+    private final Setting<Boolean> showPing = new Setting<>("Ping", true, v -> mode.getValue() == Mode.GlassBlur);
     private final Setting<Boolean> showTime = new Setting<>("Time", true, v -> mode.getValue() == Mode.GlassBlur);
     private final Setting<Boolean> showUpdate = new Setting<>("UpdateNotice", true, v -> mode.getValue() == Mode.GlassBlur);
 
@@ -41,6 +42,30 @@ public class WaterMark extends HudElement {
 
     private enum Mode {GlassBlur, Classic}
 
+    private static final class Part {
+        String key, text;
+        boolean on;
+        float t;
+    }
+
+    private static Part part(String key, String text, boolean on) {
+        Part p = new Part();
+        p.key = key;
+        p.text = text;
+        p.on = on;
+        return p;
+    }
+
+    private final java.util.Map<String, thunder.hack.utility.render.core.Spring> springs = new java.util.HashMap<>();
+    private long lastFrame;
+
+    /** 0..1 (overshooting a touch) for one part; the first frame starts settled, so nothing animates on join. */
+    private float spring(String key, boolean on, float step) {
+        thunder.hack.utility.render.core.Spring s = springs.computeIfAbsent(key,
+                k -> new thunder.hack.utility.render.core.Spring(260f, 22f, on ? 1f : 0f));
+        return s.update(on ? 1f : 0f, step);
+    }
+
 
     public void onRender2D(DrawContext context) {
         super.onRender2D(context);
@@ -49,35 +74,53 @@ public class WaterMark extends HudElement {
                 : mc.getSession().getUsername();
 
         if (mode.getValue() == Mode.GlassBlur) {
-            java.util.List<String> parts = new java.util.ArrayList<>();
-            if (showName.getValue()) parts.add("GlobalDLC");
-            if (showNick.getValue()) parts.add(username);
-            if (showUid.getValue()) parts.add("UID: " + uidOf(username));
-            if (showTime.getValue()) parts.add(new SimpleDateFormat("h:mm a").format(new Date()));
-            if (showUpdate.getValue() && ThunderHack.isOutdated) parts.add("UPDATE");
-            if (parts.isEmpty()) parts.add("GlobalDLC");
+            boolean nothing = !showName.getValue() && !showNick.getValue() && !showUid.getValue()
+                    && !(showPing.getValue() && mc.world != null) && !showTime.getValue() && !(showUpdate.getValue() && ThunderHack.isOutdated);
+            // every part has its own spring: switching one on or off slides it in / out and the bar stretches
+            // with a little overshoot, like the Dynamic Island
+            Part[] parts = {
+                    part("name", "GlobalDLC", showName.getValue() || nothing),
+                    part("nick", username, showNick.getValue()),
+                    part("uid", "UID: " + uidOf(username), showUid.getValue()),
+                    part("ping", (mc.isInSingleplayer() ? 0 : Managers.SERVER.getPing()) + " ms", showPing.getValue() && mc.world != null),
+                    part("time", new SimpleDateFormat("h:mm a").format(new Date()), showTime.getValue()),
+                    part("update", "UPDATE", showUpdate.getValue() && ThunderHack.isOutdated),
+            };
+            long now = System.currentTimeMillis();
+            float step = lastFrame == 0L ? 16f : Math.min(100f, now - lastFrame);
+            lastFrame = now;
+            float logoT = spring("logo", showLogo.getValue(), step);
 
             var font = FontRenderers.sf_bold;
-            float sepW = 7f;
+            float sepW = 7f, padX = 8f, boxH = 16f;
             float textW = 0f;
-            for (int i = 0; i < parts.size(); i++) {
-                textW += font.getStringWidth(parts.get(i));
-                if (i < parts.size() - 1) textW += sepW;
+            for (Part p : parts) {
+                p.t = spring(p.key, p.on, step);
+                textW += (font.getStringWidth(p.text) + sepW) * Math.max(0f, p.t);
             }
-            float padX = 8f, boxH = 16f;
-            float logoW = showLogo.getValue() ? 16f : 0f;
+            textW = Math.max(0f, textW - sepW);
+            float logoW = 16f * Math.max(0f, logoT);
             float boxW = textW + padX * 2f + logoW;
 
             Render2DEngine.drawRoundedBlur(context, getPosX(), getPosY(), boxW, boxH, 4, HudEditor.blurColor.getValue().getColorObject());
 
-            if (showLogo.getValue())
-                thunder.hack.utility.render.GombalLogo.draw(context, getPosX() + 3.5f, getPosY() + 1.5f, 13f, 1f);
+            if (logoT > 0.02f) {
+                float ls = 13f * Math.clamp(logoT, 0f, 1.1f);
+                thunder.hack.utility.render.GombalLogo.draw(context, getPosX() + 3.5f + (13f - ls) / 2f, getPosY() + 1.5f + (13f - ls) / 2f, ls, 1f);
+            }
 
             float tx = getPosX() + padX + logoW;
             float ty = getPosY() + 4.5f;
-            for (int i = 0; i < parts.size(); i++) {
-                font.drawString(context, parts.get(i), tx, ty, HudEditor.textColor.getValue().getColor());
-                tx += font.getStringWidth(parts.get(i)) + (i < parts.size() - 1 ? sepW : 0f);
+            int base = HudEditor.textColor.getValue().getColor();
+            for (Part p : parts) {
+                float t = Math.max(0f, p.t);
+                if (t > 0.02f) {
+                    float a = Math.clamp(t, 0f, 1f);
+                    int alpha = Math.round(((base >>> 24) & 0xFF) * a * a);
+                    // slides in from the left as it opens, and back out as it closes
+                    font.drawString(context, p.text, tx - (1f - a) * 6f, ty, (alpha << 24) | (base & 0xFFFFFF));
+                }
+                tx += (font.getStringWidth(p.text) + sepW) * t;
             }
             setBounds(getPosX(), getPosY(), boxW, boxH);
         } else {
