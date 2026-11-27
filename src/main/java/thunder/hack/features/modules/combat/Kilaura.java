@@ -52,7 +52,6 @@ import thunder.hack.utility.render.GuiRender;
 import thunder.hack.utility.render.HeadTextures;
 import thunder.hack.utility.render.Render2DEngine;
 import thunder.hack.utility.render.Render3DEngine;
-import thunder.hack.utility.render.TargetEspStyles;
 
 import java.awt.Color;
 import java.util.ArrayList;
@@ -74,7 +73,7 @@ import java.util.Optional;
  * MathematicHelper) were not part of the source and are written here from what KillAura asks of them.
  * Celestial features that do not exist in this client (its Criticals modes, Flight "Sunrise Disabler",
  * CustomModel sizes, TargetStrafe) are left out of the conditions that test for them. Its TargetHUD was a
- * separate draggable component; this client's target huds and target ESP are kept in its place.
+ * separate draggable component; this client's target huds are kept in its place (target ESP lives in the TargetESP module).
  */
 public class Kilaura extends Module {
     public Kilaura() {
@@ -163,14 +162,8 @@ public class Kilaura extends Module {
 
     public enum ClickMode {V1_9, V1_8}
 
-    public enum CircleMode {Jello, Astolfo}
-
-    public enum PaletteMode {Astolfo, Rainbow, Client, Custom}
-
     public enum TargetHudMode {Off, Astolfo, Beach, CelestialPremium, Nursultan, GlobalOld, Global, GlobalNew}
 
-    /** NurikZapen + Rockstar's TargetESP modes; Celestial's circles are separate toggles in the same TargetESP group. */
-    public enum EspVariant {None, NurikZapen, RockstarJello, RockstarSims, Ghosts, Crystals}
 
     // =====================================================================================
     // SETTINGS - Celestial's, sorted into collapsible groups (names unchanged, so saved configs still load)
@@ -257,26 +250,6 @@ public class Kilaura extends Module {
     public final Setting<TargetHudMode> targetHudMode = new Setting<>("TargetHud Mode", TargetHudMode.Global, v -> targetHud.getValue()).addToGroup(gTargetHud);
     public final Setting<Integer> thudX = new Setting<>("TargetHud X", 20, -500, 500, v -> targetHud.getValue()).addToGroup(gTargetHud);
     public final Setting<Integer> thudY = new Setting<>("TargetHud Y", 30, -300, 300, v -> targetHud.getValue()).addToGroup(gTargetHud);
-    public final Setting<SettingGroup> esp = new Setting<>("TargetESP", new SettingGroup(false, 0));
-    public final Setting<EspVariant> espVariant = new Setting<>("Variant", EspVariant.NurikZapen).addToGroup(esp);
-    public final Setting<thunder.hack.utility.render.Render3DEngine.GhostStyle> ghostStyle = new Setting<>("Ghost Style",
-            thunder.hack.utility.render.Render3DEngine.GhostStyle.Orbit, v -> espVariant.is(EspVariant.Ghosts)).addToGroup(esp);
-    public final Setting<Float> espScale = new Setting<>("ESPScale", 1f, 0.5f, 2f, v -> espVariant.is(EspVariant.NurikZapen)).addToGroup(esp);
-    // Ghosts ("Dusze") and Crystals ("Kryształy"): their colour
-    public final Setting<ColorSetting> espColor = new Setting<>("Color", new ColorSetting(0xFF8A5CFF), v -> espVariant.is(EspVariant.Crystals)).addToGroup(esp);
-    // Rockstar TargetESP's "Circle Size" (its DepthTest has nothing to switch here: the ESP is drawn on the 2D layer)
-    public final Setting<Float> circleSize = new Setting<>("Circle Size", 0.4f, 0.1f, 1f, v -> espVariant.is(EspVariant.RockstarJello)).addToGroup(esp);
-    // Celestial KillAura's own target ESPs (Jello / Astolfo circle, Sims Mark)
-    public final Setting<Boolean> circle = new Setting<>("Circle around entity", false).addToGroup(esp);
-    public final Setting<CircleMode> circleMode = new Setting<>("Circle Mode", CircleMode.Jello, v -> circle.getValue()).addToGroup(esp);
-    public final Setting<PaletteMode> jelloMode = new Setting<>("Jello Mode", PaletteMode.Client, v -> circle.getValue() && circleMode.getValue() == CircleMode.Jello).addToGroup(esp);
-    public final Setting<ColorSetting> jelloColor = new Setting<>("Jello Color", new ColorSetting(Color.WHITE.getRGB()), v -> circle.getValue() && jelloMode.getValue() == PaletteMode.Custom).addToGroup(esp);
-    public final Setting<Float> circleSpeed = new Setting<>("Circle Speed", 0.01f, 0.001f, 0.05f, v -> circle.getValue() && circleMode.getValue() == CircleMode.Jello).addToGroup(esp);
-    public final Setting<Float> circleRange = new Setting<>("Circle Range", 1.5f, 0.5f, 7.0f, v -> circle.getValue() && circleMode.getValue() == CircleMode.Astolfo).addToGroup(esp);
-    public final Setting<Float> segments = new Setting<>("Circle Segments", 45.0f, 3.0f, 45.0f, v -> circle.getValue() && circleMode.getValue() == CircleMode.Astolfo).addToGroup(esp);
-    public final Setting<Boolean> simsMark = new Setting<>("Sims Mark", false).addToGroup(esp);
-    public final Setting<PaletteMode> simsMarkMode = new Setting<>("Sims Mark Mode", PaletteMode.Client, v -> simsMark.getValue()).addToGroup(esp);
-    public final Setting<ColorSetting> simsMarkColor = new Setting<>("Sims Mark Color", new ColorSetting(Color.WHITE.getRGB()), v -> simsMark.getValue() && simsMarkMode.getValue() == PaletteMode.Custom).addToGroup(esp);
 
     private boolean rotTuned() {
         RotationMode m = rotationMode.getValue();
@@ -300,7 +273,6 @@ public class Kilaura extends Module {
     public static boolean isAttacking;
     private boolean isBlocking;
     private double circleAnim;
-    private double circleValue;
     private boolean canDown;
     private int changeSlotCounter;
     public static int critCounter;
@@ -326,7 +298,6 @@ public class Kilaura extends Module {
     public static double healthBarWidth, hudHeight, hurttimeBarWidth;
     private long lastMS;
     private long lastFrameNanos = System.nanoTime();
-    private long lastCircleNanos = System.nanoTime();
 
     public static boolean canApsAttack(Kilaura aura) {
         int apsMultiplier = 14 / middleRandomize((int) (float) aura.oldPvpSystemDelayMax.getValue(), (int) (float) aura.oldPvpSystemDelayMin.getValue());
@@ -1168,184 +1139,13 @@ public class Kilaura extends Module {
     // RENDER (EventRender2D + EventRender3D)
     // =====================================================================================
     @Override
-    public void onRender3D(MatrixStack stack) {
-        // ThunderHack V2 ghosts: the same souls (and defaults) as Aura's GombalV2 ESP
-        if (target != null && espVariant.is(EspVariant.Ghosts))
-            Render3DEngine.renderGhosts(14, 8, 1.8f, 3f, target, ghostStyle.getValue());
-    }
-
-    @Override
     public void onRender2D(DrawContext context) {
         if (mc.player == null) return;
-        drawEsp(context);
-        onRenderCircle(context);
+
+
         drawTargetHud(context);
     }
 
-    private int paletteColor(PaletteMode mode, Setting<ColorSetting> custom) {
-        return switch (mode) {
-            case Client -> HudEditor.getColor(0).getRGB();
-            case Custom -> custom.getValue().getColor();
-            case Astolfo -> Render2DEngine.astolfo(false, 1).getRGB();
-            case Rainbow -> Render2DEngine.rainbow(300, 1.0f, 1.0f).getRGB();
-        };
-    }
-
-    /** onRenderCircle(EventRender3D): Jello / Astolfo circle and the Sims mark, projected onto the screen. */
-    private void onRenderCircle(DrawContext context) {
-        if (target == null) return;
-        long now = System.nanoTime();
-        // Minecraft.frameTime is the last frame's length in ms
-        double frameTime = Math.min(100.0, (now - lastCircleNanos) / 1_000_000.0);
-        lastCircleNanos = now;
-        float pt = Render3DEngine.getTickDelta();
-        double x = MathHelper.lerp(pt, target.lastRenderX, target.getX());
-        double y = MathHelper.lerp(pt, target.lastRenderY, target.getY());
-        double z = MathHelper.lerp(pt, target.lastRenderZ, target.getZ());
-
-        if (circle.getValue() && mc.player.distanceTo(target) <= range.getValue() + preAimRange.getValue()) {
-            if (circleMode.getValue() == CircleMode.Astolfo) {
-                if (target.isAlive()) {
-                    circleAnim += 0.05f * frameTime / 10.0;
-                    circleAnim = MathHelper.clamp(circleAnim, 0.0, circleRange.getValue());
-                    int segs = (int) (float) segments.getValue();
-                    drawCircle3D(context, x, y, z, circleAnim - 0.006, segs, 6.0f, Color.BLACK.getRGB());
-                    drawCircle3D(context, x, y, z, circleAnim + 0.006, segs, 6.0f, Color.BLACK.getRGB());
-                    drawCircle3D(context, x, y, z, circleAnim, segs, 2.0f, -1);
-                } else {
-                    circleAnim = 0.0;
-                }
-            } else if (circleMode.getValue() == CircleMode.Jello && target.isAlive()) {
-                int color = paletteColor(jelloMode.getValue(), jelloColor);
-                circleValue += circleSpeed.getValue() * (frameTime * 0.1);
-                float targetHeight = (float) (0.5 * (1.0 + Math.sin(Math.PI * 2 * (circleValue * 0.3f))));
-                float size = target.getWidth();
-                float endYValue = (float) ((target.getHeight() * 1.0 + 0.2) * targetHeight);
-                if (targetHeight > 0.99) canDown = true;
-                else if (targetHeight < 0.01) canDown = false;
-                float alpha = (canDown ? 255.0f * targetHeight : 255.0f * (1.0f - targetHeight)) / 255.0f;
-                double tail = canDown ? -0.5f * (1.0f - targetHeight) : 0.5f * targetHeight;
-                int solid = withAlpha(color, alpha);
-                int clear = withAlpha(color, 0f);
-
-                // GL_TRIANGLE_STRIP: the ring at endY, fading to nothing towards the tail
-                int steps = 120;
-                float[] bx = new float[steps + 1], by = new float[steps + 1], tx = new float[steps + 1], ty = new float[steps + 1];
-                boolean[] ok = new boolean[steps + 1];
-                for (int i = 0; i <= steps; i++) {
-                    double a = Math.toRadians(i * 360.0 / steps);
-                    double iSin = Math.sin(a) * size, iCos = Math.cos(a) * size;
-                    Vec3d b = Render3DEngine.worldSpaceToScreenSpace(new Vec3d(x + iCos, y + endYValue, z - iSin));
-                    Vec3d t = Render3DEngine.worldSpaceToScreenSpace(new Vec3d(x + iCos, y + endYValue + tail, z - iSin));
-                    ok[i] = b.z > 0 && b.z < 1 && t.z > 0 && t.z < 1;
-                    bx[i] = (float) b.x;
-                    by[i] = (float) b.y;
-                    tx[i] = (float) t.x;
-                    ty[i] = (float) t.y;
-                }
-                Matrix3x2f pose = GuiRender.pose(context);
-                GuiRender.quads(context, Render2DEngine.currentClip(), vc -> {
-                    for (int i = 0; i < steps; i++) {
-                        if (!ok[i] || !ok[i + 1]) continue;
-                        GuiRender.quad(vc, pose, bx[i], by[i], tx[i], ty[i], tx[i + 1], ty[i + 1], bx[i + 1], by[i + 1],
-                                solid, clear, clear, solid);
-                    }
-                });
-                // GL_LINE_LOOP at endY
-                for (int i = 0; i < steps; i++) {
-                    if (!ok[i] || !ok[i + 1]) continue;
-                    Render2DEngine.drawThickLine(context, bx[i], by[i], bx[i + 1], by[i + 1], color, 2.0f);
-                }
-            }
-        } else {
-            circleAnim = 0.0;
-        }
-
-        if (simsMark.getValue()) {
-            int color = paletteColor(simsMarkMode.getValue(), simsMarkColor);
-            double d = target.getStandingEyeHeight() + 0.35;
-            double d2 = target.isSneaking() ? 0.25 : 0.0;
-            double middle = 0.6;
-            double yy = y + d - d2;
-            // two cones, apex up at yy+0.7 and apex down at yy+0.1, meeting in one base ring
-            drawCone(context, x, yy + middle + 0.1, z, 0.2f, 0.3f, 60, color);
-            drawCone(context, x, yy + middle - 0.5, z, 0.2f, -0.3f, 60, color);
-        }
-    }
-
-    /** RenderHelper.drawCircle3D: a ring of {@code segments} sides lying at the feet. */
-    private void drawCircle3D(DrawContext context, double x, double y, double z, double radius, int segments, float width, int color) {
-        if (radius <= 0) return;
-        Vec3d prev = null;
-        for (int i = 0; i <= segments; i++) {
-            double a = Math.PI * 2 * i / segments;
-            Vec3d s = Render3DEngine.worldSpaceToScreenSpace(new Vec3d(x + Math.cos(a) * radius, y, z + Math.sin(a) * radius));
-            boolean ok = s.z > 0 && s.z < 1;
-            if (ok && prev != null)
-                Render2DEngine.drawThickLine(context, (float) prev.x, (float) prev.y, (float) s.x, (float) s.y, color, width);
-            prev = ok ? s : null;
-        }
-    }
-
-    /** RenderHelper.drawCone: apex at the origin, base ring {@code height} below it. */
-    private void drawCone(DrawContext context, double x, double y, double z, float radius, float height, int segments, int color) {
-        Vec3d apex = Render3DEngine.worldSpaceToScreenSpace(new Vec3d(x, y, z));
-        if (!(apex.z > 0 && apex.z < 1)) return;
-        float[] rx = new float[segments + 1], ry = new float[segments + 1];
-        for (int i = 0; i <= segments; i++) {
-            double a = Math.PI * 2 * i / segments;
-            Vec3d s = Render3DEngine.worldSpaceToScreenSpace(new Vec3d(x + Math.cos(a) * radius, y - height, z + Math.sin(a) * radius));
-            if (!(s.z > 0 && s.z < 1)) return;
-            rx[i] = (float) s.x;
-            ry[i] = (float) s.y;
-        }
-        Matrix3x2f pose = GuiRender.pose(context);
-        float ax = (float) apex.x, ay = (float) apex.y;
-        GuiRender.quads(context, Render2DEngine.currentClip(), vc -> {
-            for (int i = 0; i < segments; i++) {
-                // a little shading round the cone so it reads as a solid, not a flat triangle
-                float shade = 0.75f + 0.25f * (float) Math.cos(Math.PI * 2 * i / segments);
-                GuiRender.tri(vc, pose, ax, ay, rx[i], ry[i], rx[i + 1], ry[i + 1], shadeColor(color, shade));
-            }
-        });
-    }
-
-    private static int withAlpha(int color, float alpha) {
-        return (Math.round(MathHelper.clamp(alpha, 0f, 1f) * 255) << 24) | (color & 0xFFFFFF);
-    }
-
-    private static int shadeColor(int color, float k) {
-        int r = Math.round(((color >> 16) & 0xFF) * k), g = Math.round(((color >> 8) & 0xFF) * k), b = Math.round((color & 0xFF) * k);
-        return (color & 0xFF000000) | (r << 16) | (g << 8) | b;
-    }
-
-    // ------- Gombal extra: projected target ESP -------
-    private void drawEsp(DrawContext context) {
-        if (target == null || espVariant.getValue() == EspVariant.None) return;
-        float td = Render3DEngine.getTickDelta();
-        Vec3d p = new Vec3d(
-                MathHelper.lerp(td, target.lastRenderX, target.getX()),
-                MathHelper.lerp(td, target.lastRenderY, target.getY()),
-                MathHelper.lerp(td, target.lastRenderZ, target.getZ()));
-        switch (espVariant.getValue()) {
-            case NurikZapen -> TargetEspStyles.nurikZapen(context, target, p, espScale.getValue());
-            // Rockstar TargetESP: only within aura range (RangeHelper.getRange() + addrange)
-            case RockstarJello -> {
-                if (target.getHealth() > 0 && mc.player.distanceTo(target) <= range.getValue() + preAimRange.getValue())
-                    TargetEspStyles.rockstarJello(context, target, p, circleSize.getValue());
-            }
-            // Ghosts are the ThunderHack V2 souls, drawn in the world - see onRender3D
-            case Ghosts -> {
-            }
-            case Crystals -> TargetEspStyles.crystals(context, target, p, espColor.getValue().getColor());
-            case RockstarSims -> {
-                if (target.getHealth() > 0 && mc.player.distanceTo(target) <= range.getValue() + preAimRange.getValue())
-                    TargetEspStyles.rockstarSims(context, target, p);
-            }
-            case None -> {
-            }
-        }
-    }
 
     // ------- Gombal target huds (Celestial's TargetHUDComponent was not part of the source) -------
     private void drawTargetHud(DrawContext context) {

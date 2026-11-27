@@ -130,7 +130,7 @@ public class TextEditorScreen extends Screen {
         ScreenCapture.captureFrame();
         hots.clear();
         float x = Math.round((width - W) / 2f), y = Math.round((height - H) / 2f);
-        if (dragging != null) setSlider(mouseX);
+        if (dragging != null || intDragging != null) setSlider(mouseX);
 
         ClickGUI.glassPanel(ctx, x, y, W, H, 12f, true);
         Render2DEngine.drawRound(ctx, x + 14f, y + 13f, 20f, 20f, 6f, Render2DEngine.injectAlpha(ClickGUI.accent(), 70));
@@ -158,7 +158,19 @@ public class TextEditorScreen extends Screen {
             cy = swatches(ctx, mouseX, mouseY, cx, cy, "KOLOR PODŚWIETLENIA", module.highlightColor);
             cy = toggle(ctx, mouseX, mouseY, cx, cy, "Poświata", module.glow);
             cy = toggle(ctx, mouseX, mouseY, cx, cy, "Słowo po słowie", module.wordByWord);
-            cy = chips(ctx, mouseX, mouseY, cx, cy, "STYL", module.style, new String[]{"Obrys", "Cień"});
+            cy = chips(ctx, mouseX, mouseY, cx, cy, "STYL", module.style,
+                    new String[]{"Obrys", "Cień", "Zwykły", "Neon", "3D", "Kolor. obrys", "Dymek", "Szkło"});
+            String[] fontNames = new String[LyricsText.TextFont.values().length];
+            for (int i = 0; i < fontNames.length; i++) fontNames[i] = LyricsText.TextFont.values()[i].label;
+            cy = chips(ctx, mouseX, mouseY, cx, cy, "CZCIONKA", module.font, fontNames);
+            cy = toggle(ctx, mouseX, mouseY, cx, cy, "Co kilka słów duże słowo", module.bigWords);
+            if (module.bigWords.getValue()) {
+                cy = intSlider(ctx, mouseX, mouseY, cx, cy, "Co ile słów", module.bigEvery, 2, 10);
+                cy = slider(ctx, mouseX, mouseY, cx, cy, "Wielkość dużego słowa", module.bigScale, 1.1f, 3f, "%.1fx");
+                cy = swatches(ctx, mouseX, mouseY, cx, cy, "KOLOR DUŻEGO SŁOWA", module.bigColor);
+                cy = chips(ctx, mouseX, mouseY, cx, cy, "CZCIONKA DUŻEGO SŁOWA", module.bigFont, fontNames);
+            }
+            cy = slider(ctx, mouseX, mouseY, cx, cy, "Pole widzenia (świat)", module.fieldOfView, 40f, 180f, "%.0f°");
             cy = slider(ctx, mouseX, mouseY, cx, cy, "Rozmiar", module.scale, 1f, 6f, "%.1f");
             cy = slider(ctx, mouseX, mouseY, cx, cy, "Rozrzut", module.spread, 0f, 1f, "%.2f");
             cy = slider(ctx, mouseX, mouseY, cx, cy, "Odległość", module.distance, 3f, 30f, "%.0f");
@@ -180,14 +192,22 @@ public class TextEditorScreen extends Screen {
         section(ctx, label, x, y);
         y += 11f;
         E[] values = setting.getValue().getDeclaringClass().getEnumConstants();
-        float gap = 4f, w = (CONTROLS_W - gap * (values.length - 1)) / values.length;
+        // as many per row as fit with their labels (at most 5) - more options wrap onto further rows instead of
+        // squeezing into one, which pushed long labels out past their buttons
+        float maxLabel = 0f;
+        for (int i = 0; i < values.length; i++)
+            maxLabel = Math.max(maxLabel, FontRenderers.sf_medium_mini.getStringWidth(i < names.length ? names[i] : values[i].name()));
+        float gap = 4f;
+        int cols = Math.max(1, Math.min(Math.min(5, values.length), (int) ((CONTROLS_W + gap) / (maxLabel + 12f + gap))));
+        float w = (CONTROLS_W - gap * (cols - 1)) / cols;
         for (int i = 0; i < values.length; i++) {
             E v = values[i];
-            float bx = x + i * (w + gap);
+            float bx = x + (i % cols) * (w + gap), by = y + (i / cols) * (18f + gap);
             boolean on = setting.getValue() == v;
-            choice(ctx, mx, my, bx, y, w, 18f, i < names.length ? names[i] : v.name(), on, () -> setting.setValue(v));
+            choice(ctx, mx, my, bx, by, w, 18f, i < names.length ? names[i] : v.name(), on, () -> setting.setValue(v));
         }
-        return y + 18f + 10f;
+        int rows = (values.length + cols - 1) / cols;
+        return y + rows * 18f + (rows - 1) * gap + 10f;
     }
 
     private float toggle(DrawContext ctx, int mx, int my, float x, float y, String label, Setting<Boolean> setting) {
@@ -243,7 +263,36 @@ public class TextEditorScreen extends Screen {
         return sy + 10f + 12f;
     }
 
+    /** A whole-number slider, stepping by one. */
+    private float intSlider(DrawContext ctx, int mx, int my, float x, float y, String label, Setting<Integer> setting, int min, int max) {
+        FontRenderers.sf_medium.drawString(ctx, label, x, y + 2f, TEXT_DIM.getRGB());
+        String v = String.valueOf(setting.getValue());
+        FontRenderers.sf_medium_mini.drawString(ctx, v, x + CONTROLS_W - FontRenderers.sf_medium_mini.getStringWidth(v), y + 3f,
+                TEXT_DIM.getRGB());
+        float sy = y + 13f;
+        float t = Math.clamp((setting.getValue() - min) / (float) (max - min), 0f, 1f);
+        Color acc = ClickGUI.accent();
+        Render2DEngine.drawRoundSmooth(ctx, x, sy + 3f, CONTROLS_W, 4f, 2f, FIELD_HOVER);
+        Render2DEngine.drawRoundSmooth(ctx, x, sy + 3f, Math.max(4f, CONTROLS_W * t), 4f, 2f, acc);
+        Render2DEngine.drawRoundSmooth(ctx, x + CONTROLS_W * t - 5f, sy, 10f, 10f, 5f, TEXT);
+        hots.add(new Hot(x - 4f, sy - 4f, CONTROLS_W + 8f, 18f, () -> {
+            intDragging = setting;
+            dragX = x;
+            dragW = CONTROLS_W;
+            dragMin = min;
+            dragMax = max;
+        }));
+        return sy + 10f + 12f;
+    }
+
+    private Setting<Integer> intDragging;
+
     private void setSlider(double mx) {
+        if (intDragging != null) {
+            float t = (float) Math.clamp((mx - dragX) / dragW, 0.0, 1.0);
+            intDragging.setValue(Math.round(dragMin + (dragMax - dragMin) * t));
+            return;
+        }
         float t = (float) Math.clamp((mx - dragX) / dragW, 0.0, 1.0);
         float v = dragMin + (dragMax - dragMin) * t;
         dragging.setValue(Math.round(v * 100f) / 100f);
@@ -257,8 +306,13 @@ public class TextEditorScreen extends Screen {
         boolean hov = Render2DEngine.isHovered(mx, my, x, y, w, h);
         Color acc = ClickGUI.accent();
         Render2DEngine.drawRoundSmooth(ctx, x, y, w, h, 5f, selected ? Render2DEngine.injectAlpha(acc, 80) : hov ? FIELD_HOVER : FIELD);
-        float tw = FontRenderers.sf_medium_mini.getStringWidth(label);
-        FontRenderers.sf_medium_mini.drawString(ctx, label, x + (w - tw) / 2f, y + h / 2f - 3f, (selected ? TEXT : TEXT_DIM).getRGB());
+        // a label still too long for its button is cut with an ellipsis rather than spilling past the edge
+        String shown = label;
+        var f = FontRenderers.sf_medium_mini;
+        while (shown.length() > 2 && f.getStringWidth(shown) > w - 6f) shown = shown.substring(0, shown.length() - 1);
+        if (!shown.equals(label)) shown = shown.substring(0, Math.max(1, shown.length() - 1)) + "…";
+        float tw = f.getStringWidth(shown);
+        f.drawString(ctx, shown, x + (w - tw) / 2f, y + h / 2f - f.getCapCenter(), (selected ? TEXT : TEXT_DIM).getRGB());
         hots.add(new Hot(x, y, w, h, action));
     }
 
@@ -282,7 +336,7 @@ public class TextEditorScreen extends Screen {
                 if (inControls && h.y() + h.h() > viewTop && (click.y() < viewTop || click.y() > viewTop + viewH)) continue;
                 thunder.hack.utility.UiSounds.play(thunder.hack.utility.UiSounds.Sound.TAP, 0.5f);
                 h.action().run();
-                if (dragging != null) setSlider(click.x());
+                if (dragging != null || intDragging != null) setSlider(click.x());
                 return true;
             }
         }
@@ -292,6 +346,7 @@ public class TextEditorScreen extends Screen {
     @Override
     public boolean mouseReleased(net.minecraft.client.gui.Click click) {
         dragging = null;
+        intDragging = null;
         return true;
     }
 

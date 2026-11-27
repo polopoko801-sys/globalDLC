@@ -92,6 +92,7 @@ public class GlobalDLCApp extends GlassFrame {
         setBody(buildBody());
         shortcuts();
         load();
+        watchFiles();
         refreshActive();
     }
 
@@ -1204,6 +1205,38 @@ public class GlobalDLCApp extends GlassFrame {
     /* ------------------------------------------------------------------ */
     /* Storage                                                             */
     /* ------------------------------------------------------------------ */
+
+    /** Newest change time of the UID files this app shares with the Discord bot, at the last load. */
+    private long filesStamp = -1L;
+
+    private long filesStamp() {
+        long newest = 0L;
+        for (Path p : new Path[]{STORE, RANKS, BANNED, BAN_REASONS}) {
+            try {
+                if (Files.exists(p)) newest = Math.max(newest, Files.getLastModifiedTime(p).toMillis());
+            } catch (IOException ignored) {
+            }
+        }
+        return newest;
+    }
+
+    /**
+     * The Discord bot (discord-bot/) writes the same files - a licence made with /stworz, a ban when one runs
+     * out. Checked every 2 s; when they changed the lists are read again, so the UID list and the bans the
+     * LinkServer hands every client are current without restarting the app.
+     */
+    private void watchFiles() {
+        filesStamp = filesStamp();
+        javax.swing.Timer t = new javax.swing.Timer(2000, e -> {
+            long now = filesStamp();
+            if (now != filesStamp) {
+                filesStamp = now;
+                load();
+            }
+        });
+        t.setRepeats(true);
+        t.start();
+    }
 
     private void load() {
         // A set, because importing the same file twice should not leave you with two of everything; the

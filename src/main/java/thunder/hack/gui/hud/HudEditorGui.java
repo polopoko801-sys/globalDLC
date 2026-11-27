@@ -90,8 +90,8 @@ public class HudEditorGui extends Screen {
                 "Drag to move  •  right-click empty space for the element list  •  right-click an element for its settings",
                 mc.getWindow().getScaledWidth() / 2f, 6, new Color(210, 212, 220).getRGB());
 
-        if (menuOpen)
-            renderMenu(context, mouseX, mouseY);
+        // the element list: the same glass popup, animation and scrolling as right-clicking in the chat
+        ChatHudPopup.render(context, mouseX, mouseY);
 
         if (settingsModule != null)
             renderSettings(context, mouseX, mouseY, delta);
@@ -286,6 +286,7 @@ public class HudEditorGui extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (ChatHudPopup.scroll(mouseX, mouseY, verticalAmount)) return true;
         if (settingsModule != null && Render2DEngine.isHovered(mouseX, mouseY, spX, spY, spW, spH)) {
             scrollSettingsTarget += (float) (verticalAmount * 16D);
             return true;
@@ -318,22 +319,15 @@ public class HudEditorGui extends Screen {
             }
         }
 
-        // ---- context menu ----
-        if (menuOpen) {
-            for (float[] r : menuRows) {
-                if (Render2DEngine.isHovered(mouseX, mouseY, r[0], r[1], r[2], r[3])) {
-                    Module m = hudModules.get((int) r[4]);
-                    if (button == 0) {           // left-click: toggle element
-                        m.toggle();
-                    } else if (button == 1) {    // right-click: open its settings
-                        openSettings(m, (float) mouseX + 6f, (float) mouseY);
-                        menuOpen = false;
-                    }
-                    return true;
-                }
+        // ---- element list popup (shared with the chat) ----
+        if (ChatHudPopup.isActive()) {
+            HudElement row = ChatHudPopup.elementAt(mouseX, mouseY);
+            if (button == 1 && row != null) {      // right-click a row: open its settings
+                openSettings(row, (float) mouseX + 6f, (float) mouseY);
+                ChatHudPopup.close();
+                return true;
             }
-            // clicked off the menu -> close it (fall through to normal handling)
-            menuOpen = false;
+            if (ChatHudPopup.click(mouseX, mouseY, button)) return true;
         }
 
         // ---- right-click an on-screen enabled HUD element -> its settings ----
@@ -345,9 +339,7 @@ public class HudEditorGui extends Screen {
                 }
             }
             // right-click on empty space -> open the element list menu at the cursor
-            menuOpen = true;
-            menuX = (float) mouseX;
-            menuY = (float) mouseY;
+            ChatHudPopup.open(mouseX, mouseY);
             return true;
         }
 
@@ -394,8 +386,8 @@ public class HudEditorGui extends Screen {
                 closeSettings();
                 return true;
             }
-            if (menuOpen) {
-                menuOpen = false;
+            if (ChatHudPopup.isActive()) {
+                ChatHudPopup.close();
                 return true;
             }
             this.close();
@@ -406,6 +398,7 @@ public class HudEditorGui extends Screen {
 
     @Override
     public void removed() {
+        ChatHudPopup.close();
         for (List<AbstractElement> els : elementCache.values())
             els.forEach(AbstractElement::onClose);
         ThunderHack.EVENT_BUS.unsubscribe(this);

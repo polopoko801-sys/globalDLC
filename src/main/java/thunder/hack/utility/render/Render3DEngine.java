@@ -1996,11 +1996,33 @@ public class Render3DEngine {
     }
 
     /**
-     * Segments as solid square bars - four faces each, every face a slightly different brightness so the
-     * edges of the bar read. A camera-facing ribbon is flat and soft; this is the hard, angular look of a
-     * wireframe made of real rods. Drawn from the solid middle row of the line texture, one draw call.
+     * World-space key light for the prism rods: from above, slightly left and behind the viewer.
+     *
+     * <p>Fixed in the world rather than pinned to the camera on purpose - a rod has to darken as the solid
+     * turns its shaded side towards you, which is the whole reason a wireframe reads as a solid. A light
+     * that followed the camera would leave every face lit at the same angle for ever and bring back the
+     * flat look.
+     */
+    private static final Vec3d ROD_LIGHT = new Vec3d(-0.42, 0.82, 0.39).normalize();
+
+    /**
+     * Segments as solid square bars - four faces each. A camera-facing ribbon is flat and soft; this is the
+     * hard, angular look of a wireframe made of real rods.
+     *
+     * <p>What makes the bars read as geometry rather than as flat sticks:
+     * <ul>
+     * <li>the faces turned towards the camera are drawn last and lit from their own normal against
+     * {@link #ROD_LIGHT}, with a fresnel lift so a face brightens as it turns edge-on - the shading now
+     * turns with the solid instead of being fixed to the bar;</li>
+     * <li>their V coordinate runs into the line texture's soft end at the silhouette corner, which gives a
+     * rounded, antialiased outline instead of a saw-toothed square one; and</li>
+     * <li>the far side is only a faint flat fill underneath, so the bar keeps its glow without the two back
+     * faces blending over the front ones and averaging every rod into the same half-lit grey.</li>
+     * </ul>
+     * One draw call for the whole list.
      *
      * @param segments pairs of points: [a0, b0, a1, b1, ...]
+     * @param colors   one colour per segment (the first one tints the texture, all of them carry alpha)
      */
     public static void drawPrismSegments3D(@NotNull List<Vec3d> segments, @NotNull List<Color> colors,
                                            double thickness, boolean throughWalls) {
@@ -2013,31 +2035,163 @@ public class Render3DEngine {
         matrices.translate(-cam.x, -cam.y, -cam.z);
         Matrix4f m = matrices.peek().getPositionMatrix();
         double h = thickness / 2.0;
-        // face brightness, as alpha on top of the tint: the light catches two faces, two sit in shadow
-        float[] shade = {1f, 0.72f, 0.88f, 0.6f};
 
         for (int i = 0; i + 1 < segments.size(); i += 2) {
             Vec3d a = segments.get(i), b = segments.get(i + 1);
-            Vec3d dir = b.subtract(a);
-            if (dir.lengthSquared() < 1e-10) continue;
-            dir = dir.normalize();
+            Vec3d delta = b.subtract(a);
+            if (delta.lengthSquared() < 1e-10) continue;
+            Vec3d dir = delta.normalize();
             Vec3d p = Math.abs(dir.y) < 0.9 ? dir.crossProduct(new Vec3d(0, 1, 0)) : dir.crossProduct(new Vec3d(1, 0, 0));
             p = p.normalize().multiply(h);
             Vec3d q = dir.crossProduct(p).normalize().multiply(h);
             Color base = colors.get(Math.min(colors.size() - 1, i / 2));
+            if (base.getAlpha() <= 1) continue;
+
+            Vec3d mid = a.add(b).multiply(0.5);
+            Vec3d toCam = cam.subtract(mid);
+            if (toCam.lengthSquared() < 1e-9) continue;
+            toCam = toCam.normalize();
 
             // the bar's four long corners, going round
             Vec3d[] o = {p.add(q), p.subtract(q), p.multiply(-1).subtract(q), p.multiply(-1).add(q)};
-            for (int f = 0; f < 4; f++) {
-                Vec3d c0 = o[f], c1 = o[(f + 1) % 4];
-                int argb = new Color(255, 255, 255, Math.round(base.getAlpha() * shade[f])).getRGB();
-                Render3DUtil.vertexTex(buffer, m, (float) (a.x + c0.x), (float) (a.y + c0.y), (float) (a.z + c0.z), 0f, 0.5f, argb);
-                Render3DUtil.vertexTex(buffer, m, (float) (b.x + c0.x), (float) (b.y + c0.y), (float) (b.z + c0.z), 1f, 0.5f, argb);
-                Render3DUtil.vertexTex(buffer, m, (float) (b.x + c1.x), (float) (b.y + c1.y), (float) (b.z + c1.z), 1f, 0.5f, argb);
-                Render3DUtil.vertexTex(buffer, m, (float) (a.x + c1.x), (float) (a.y + c1.y), (float) (a.z + c1.z), 0f, 0.5f, argb);
+
+            int frontFaces = 0;
+            int bestFace = -1;
+            double bestFacing = Double.NEGATIVE_INFINITY;
+            // Two passes: the faces facing away first as a faint flat fill, then the ones facing the camera,
+            // lit. Drawing the front last is what puts its colour on top; the fill behind it is what keeps the
+            // bar glowing now that the back no longer blends over the front at full strength.
+            for (int pass = 0; pass < 2; pass++) {
+                for (int f = 0; f < 4; f++) {
+                    Vec3d c0 = o[f], c1 = o[(f + 1) % 4];
+                    Vec3d normal = rodNormal(dir, c0, c1);
+                    double facing = normal.dotProduct(toCam);
+                    boolean front = facing > 1e-4;
+                    if (front) frontFaces++;
+                    if (facing > bestFacing) {
+                        bestFacing = facing;
+                        bestFace = f;
+                    }
+                    if (pass == 0 ? front : !front) continue;
+                    rodFace(buffer, m, a, b, c0, c1, normal, toCam, base.getAlpha(), front);
+                }
+            }
+
+            // Looking straight down the bar: no face really faces the camera, but one still has to be drawn.
+            if (frontFaces == 0 && bestFace >= 0) {
+                Vec3d c0 = o[bestFace], c1 = o[(bestFace + 1) % 4];
+                rodFace(buffer, m, a, b, c0, c1, rodNormal(dir, c0, c1), toCam, base.getAlpha(), true);
             }
         }
         Render3DUtil.flush(layer);
+    }
+
+    /**
+     * A film of light over a solid's faces, as if the glowing edges lit the glass between them: each face is
+     * brightest along its edges and fades toward its middle (three rings - edge, a band just inside, the centre -
+     * so the falloff hugs the edges instead of being a flat linear ramp), and a face turned edge-on to the camera
+     * glows a little more (fresnel), which is what makes the film read as a curved, lit surface. One draw call.
+     *
+     * @param corners the solid's corners in world space
+     * @param faces   each face as its corner indices in order round it
+     * @param color   the light's colour; its alpha is the film's brightness at the edges
+     */
+    public static void drawLightFaces3D(@NotNull Vec3d[] corners, @NotNull int[][] faces, @NotNull Color color,
+                                        float strength, boolean throughWalls) {
+        if (faces.length == 0 || color.getAlpha() <= 1 || strength <= 0f) return;
+        RenderLayer layer = Render3DUtil.spriteLayer(TintedTextures.tinted(TextureStorage.fxLine, color), throughWalls);
+        VertexConsumer buffer = Render3DUtil.buffer(layer);
+        Vec3d cam = mc.gameRenderer.getCamera().getCameraPos();
+        MatrixStack matrices = worldMatrix();
+        matrices.translate(-cam.x, -cam.y, -cam.z);
+        Matrix4f m = matrices.peek().getPositionMatrix();
+
+        for (int[] face : faces) {
+            int n = face.length;
+            Vec3d centre = Vec3d.ZERO;
+            for (int idx : face) centre = centre.add(corners[idx]);
+            centre = centre.multiply(1.0 / n);
+            Vec3d toCam = cam.subtract(centre);
+            if (toCam.lengthSquared() < 1e-9) continue;
+            toCam = toCam.normalize();
+            Vec3d normal = corners[face[1]].subtract(corners[face[0]]).crossProduct(corners[face[n - 1]].subtract(corners[face[0]]));
+            if (normal.lengthSquared() < 1e-12) continue;
+            normal = normal.normalize();
+            double facing = Math.abs(normal.dotProduct(toCam));
+            float fresnel = (float) (0.75 + 0.6 * Math.pow(1.0 - facing, 2));
+
+            float base = color.getAlpha() * strength * fresnel;
+            int aEdge = Math.clamp(Math.round(base * 0.55f), 0, 255);
+            int aBand = Math.clamp(Math.round(base * 0.16f), 0, 255);
+            int aCentre = Math.clamp(Math.round(base * 0.06f), 0, 255);
+            int cEdge = new Color(255, 255, 255, aEdge).getRGB(), cBand = new Color(255, 255, 255, aBand).getRGB(),
+                    cCentre = new Color(255, 255, 255, aCentre).getRGB();
+
+            for (int k = 0; k < n; k++) {
+                Vec3d p0 = corners[face[k]], p1 = corners[face[(k + 1) % n]];
+                // the band just inside the edge
+                Vec3d b0 = centre.add(p0.subtract(centre).multiply(0.72)), b1 = centre.add(p1.subtract(centre).multiply(0.72));
+                // edge -> band: the bright rim of the film
+                faceQuad(buffer, m, p0, p1, b1, b0, cEdge, cEdge, cBand, cBand);
+                // band -> centre: the faint middle (a triangle as a quad with a repeated corner)
+                faceQuad(buffer, m, b0, b1, centre, centre, cBand, cBand, cCentre, cCentre);
+            }
+        }
+        Render3DUtil.flush(layer);
+    }
+
+    private static void faceQuad(VertexConsumer buffer, Matrix4f m, Vec3d a, Vec3d b, Vec3d c, Vec3d d,
+                                 int ca, int cb, int cc, int cd) {
+        // the opaque middle of the line texture: a flat tint, the colour comes from the vertex alpha
+        Render3DUtil.vertexTex(buffer, m, (float) a.x, (float) a.y, (float) a.z, 0.5f, 0.5f, ca);
+        Render3DUtil.vertexTex(buffer, m, (float) b.x, (float) b.y, (float) b.z, 0.5f, 0.5f, cb);
+        Render3DUtil.vertexTex(buffer, m, (float) c.x, (float) c.y, (float) c.z, 0.5f, 0.5f, cc);
+        Render3DUtil.vertexTex(buffer, m, (float) d.x, (float) d.y, (float) d.z, 0.5f, 0.5f, cd);
+    }
+
+    /** Outward normal of the long face between two cross-section corners of a rod. */
+    private static Vec3d rodNormal(Vec3d dir, Vec3d c0, Vec3d c1) {
+        Vec3d n = dir.crossProduct(c1.subtract(c0));
+        if (n.lengthSquared() < 1e-12) return new Vec3d(0, 1, 0);
+        n = n.normalize();
+        // the cross-section is centred on the axis, so the corners' midpoint points away from it
+        return n.dotProduct(c0.add(c1)) < 0 ? n.multiply(-1) : n;
+    }
+
+    /**
+     * One long face of a rod: key-light shading, a fresnel lift towards the silhouette, and the soft end of
+     * the line texture on whichever corner is edge-on to the camera.
+     *
+     * @param front true for a face turned towards the camera; false draws the faint fill of the far side
+     */
+    private static void rodFace(VertexConsumer buffer, Matrix4f m, Vec3d a, Vec3d b, Vec3d c0, Vec3d c1,
+                                Vec3d normal, Vec3d toCam, int baseAlpha, boolean front) {
+        double shade;
+        float v0, v1;
+        if (front) {
+            double lit = Math.max(0.0, normal.dotProduct(ROD_LIGHT));
+            double facing = Math.abs(normal.dotProduct(toCam));
+            shade = Math.min(1.0, 0.78 + 0.22 * lit + 0.30 * Math.pow(1.0 - facing, 3));
+
+            // V runs across the face: the corner shared with the other visible face samples the opaque middle
+            // of the texture, the silhouette corner its soft end - a rounded bar, soft outline, no stair-step.
+            boolean c0Near = c0.dotProduct(toCam) >= c1.dotProduct(toCam);
+            v0 = c0Near ? 0.5f : 1.0f;
+            v1 = c0Near ? 1.0f : 0.5f;
+        } else {
+            // The far side, seen through the bar: a flat, fainter tint. Lighting it as well would just average
+            // the two sides back into the grey that made the bars flat. The level is what keeps their glow
+            // after the lit side was reduced to two faces.
+            shade = 0.60;
+            v0 = 0.5f;
+            v1 = 0.5f;
+        }
+        int argb = new Color(255, 255, 255, Math.clamp(Math.round(baseAlpha * shade), 1, 255)).getRGB();
+
+        Render3DUtil.vertexTex(buffer, m, (float) (a.x + c0.x), (float) (a.y + c0.y), (float) (a.z + c0.z), 0f, v0, argb);
+        Render3DUtil.vertexTex(buffer, m, (float) (b.x + c0.x), (float) (b.y + c0.y), (float) (b.z + c0.z), 1f, v0, argb);
+        Render3DUtil.vertexTex(buffer, m, (float) (b.x + c1.x), (float) (b.y + c1.y), (float) (b.z + c1.z), 1f, v1, argb);
+        Render3DUtil.vertexTex(buffer, m, (float) (a.x + c1.x), (float) (a.y + c1.y), (float) (a.z + c1.z), 0f, v1, argb);
     }
 
     public static void drawTexturedTrail3D(@NotNull Identifier texture, @NotNull List<Vec3d> points,

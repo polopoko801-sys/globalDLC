@@ -11,6 +11,7 @@ import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 import thunder.hack.bk.systems.modules.modules.bkmods.AutoMarket;
+import thunder.hack.bk.systems.modules.modules.bkmods.automarket.AutoSellController;
 import thunder.hack.bk.systems.modules.modules.bkmods.automarket.MarketSearch;
 import thunder.hack.bk.systems.setting.settings.SliderSetting;
 import thunder.hack.bk.systems.setting.settings.StringSetting;
@@ -168,6 +169,11 @@ final class BkMarketPage {
         return f.getFontHeight("Ag");
     }
 
+    /** The y to draw at so the text sits optically centred on midY (see FontRenderer.getCapCenter). */
+    private static float mid(FontRenderer f, float midY) {
+        return midY - f.getCapCenter();
+    }
+
     private static String trim(String value, FontRenderer font, float maxW) {
         if (value == null) return "";
         String clean = ItemStackExtractor.toReadablePlain(value);
@@ -208,9 +214,9 @@ final class BkMarketPage {
             ClickGUI.mattInnerPanel(context, p1, py, panelW, panelH, PANEL_RADIUS);
             ClickGUI.mattInnerPanel(context, p2, py, panelW, panelH, PANEL_RADIUS);
         } else {
-            BkLiquidGlass.panel(context, p0, py, panelW, panelH, PANEL_RADIUS, 1f);
-            BkLiquidGlass.panel(context, p1, py, panelW, panelH, PANEL_RADIUS, 1f);
-            BkLiquidGlass.panel(context, p2, py, panelW, panelH, PANEL_RADIUS, 1f);
+            if (!BkLiquidGlass.guiPanel(context, p0, py, panelW, panelH, PANEL_RADIUS, 1f, -1)) BkLiquidGlass.panel(context, p0, py, panelW, panelH, PANEL_RADIUS, 1f);
+            if (!BkLiquidGlass.guiPanel(context, p1, py, panelW, panelH, PANEL_RADIUS, 1f, -1)) BkLiquidGlass.panel(context, p1, py, panelW, panelH, PANEL_RADIUS, 1f);
+            if (!BkLiquidGlass.guiPanel(context, p2, py, panelW, panelH, PANEL_RADIUS, 1f, -1)) BkLiquidGlass.panel(context, p2, py, panelW, panelH, PANEL_RADIUS, 1f);
         }
 
         renderMarket(context, module, p0, py, panelW, panelH);
@@ -224,7 +230,7 @@ final class BkMarketPage {
         float lineH = Math.max(11f, fh(font));
         // BK's header icon: an accent dot (status for the market panel)
         Render2DEngine.drawRound(c, x + PAD + 2.5f, hy + (lineH - 6f) / 2f, 6f, 6f, 3f, on ? GREEN : accent(1f));
-        text(c, font, translate(title), x + PAD + 14f, hy + (lineH - fh(font)) / 2f, ink(1f));
+        text(c, font, translate(title), x + PAD + 14f, mid(font, hy + lineH / 2f), ink(1f));
         return hy + lineH + 6f;
     }
 
@@ -238,17 +244,30 @@ final class BkMarketPage {
 
     private void renderMarket(DrawContext c, AutoMarket module, float x, float y, float w, float h) {
         float cx = x + PAD, cw = w - PAD * 2f;
-        List<PriceEntry> entries = filteredEntries(module);
-        boolean running = module.autoMarketController.isActive();
-        float cy = header(c, x, y, "!", translate("Market") + " (" + entries.size() + ")", running);
+        boolean sellTab = this.sellTab;
+        List<PriceEntry> entries = sellTab ? sellEntries(module) : filteredEntries(module);
+        AutoSellController seller = module.getAutoSellController();
+        boolean running = sellTab ? seller.isSellOnlyActive() : module.autoMarketController.isActive();
+        float cy = header(c, x, y, "!", translate(sellTab ? "Auto Sell" : "Market") + " (" + entries.size() + ")", running);
 
         // BK: start / stop of the scanner sits in the market header
-        FontRenderer small = BkFonts.MEDIUM.get(6f);
+        FontRenderer small = BkFonts.SEMIBOLD.get(6.5f);
         String state = running ? "STOP" : "START";
         float bw = small.getStringWidth(state) + 12f, bx = x + w - PAD - bw, by = y + PAD - 1f;
         Render2DEngine.drawRound(c, bx, by, bw, 13f, 4f, running ? new Color(230, 60, 60, 200) : accent(hover(bx, by, bw, 13f) ? 0.85f : 0.65f));
-        text(c, small, state, bx + 6f, by + (13f - fh(small)) / 2f, ink(1f));
-        hit(bx, by, bw, 13f, () -> {
+        text(c, small, state, bx + 6f, mid(small, by + 13f / 2f), ink(1f));
+        if (sellTab) hit(bx, by, bw, 13f, () -> {
+            // Auto Sell: only lists inventory items that have a sell price - never buys
+            if (seller.isSellOnlyActive()) seller.stopSellOnly();
+            else {
+                if (!AutoMarketModule.marketOn()) AutoMarketModule.turnOn();
+                module.syncControllersConfig();
+                if (module.autoMarketController.isActive()) module.autoMarketController.cancel();
+                seller.startSellOnly();
+                if (mc.currentScreen != null && mc.player != null) mc.setScreen(null);
+            }
+        });
+        else hit(bx, by, bw, 13f, () -> {
             if (module.autoMarketController.isActive()) module.autoMarketController.cancel();
             else {
                 if (!AutoMarketModule.marketOn()) AutoMarketModule.turnOn();
@@ -263,12 +282,84 @@ final class BkMarketPage {
 
         divider(c, cx, cy, cw);
         cy += 7f;
+
+        // tabs: Rynek (buy + sell) | Auto Sell (only sell prices, only listing)
+        float tabH = 13f, tabGap = 4f, tabW = (cw - tabGap) / 2f;
+        segmented(c, tabPill, cx, cy, tabW, tabH, tabGap, "Rynek", "Auto Sell", sellTab ? 1 : 0);
+        hit(cx, cy, tabW, tabH, () -> switchTab(false));
+        hit(cx + tabW + tabGap, cy, tabW, tabH, () -> switchTab(true));
+        cy += tabH + 6f;
+
         searchField(c, marketSearch, cx, cy, cw);
         cy += 18f;
 
         float listY = cy, listH = Math.max(42f, y + h - PAD - cy);
         marketBox = new float[]{cx - 3f, listY - 3f, cw + 6f, listH + 3f};
-        renderMarketList(c, module, entries, cx, listY, cw, listH);
+        if (sellTab) renderSellList(c, module, entries, cx, listY, cw, listH);
+        else renderMarketList(c, module, entries, cx, listY, cw, listH);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Auto Sell tab                                                       */
+    /* ------------------------------------------------------------------ */
+
+    private boolean sellTab;
+
+    private void switchTab(boolean sell) {
+        if (sellTab == sell) return;
+        sellTab = sell;
+        marketScroll = 0f;
+        editMode = false;
+    }
+
+    /** Items with a sell price set (the search filter applies too). */
+    private List<PriceEntry> sellEntries(AutoMarket module) {
+        List<PriceEntry> out = new ArrayList<>();
+        for (PriceEntry entry : filteredEntries(module)) if (entry.getSellPrice() > 0) out.add(entry);
+        return out;
+    }
+
+    private void renderSellList(DrawContext c, AutoMarket module, List<PriceEntry> entries, float x, float y, float w, float h) {
+        float rowH = 14f;
+        Render2DEngine.addWindow(c, marketBox[0], marketBox[1], marketBox[0] + marketBox[2], marketBox[1] + marketBox[3], 1.0);
+        if (entries.isEmpty()) {
+            text(c, BkFonts.MEDIUM.get(6.5f), "Brak przedmiotow z cena sprzedazy", x + 2f, y + 1f, ink(0.25f));
+            text(c, BkFonts.MEDIUM.get(5.5f), "Ustaw \"Sell Price\" w edycji przedmiotu (✎) na Rynku", x + 2f, y + 12f, ink(0.2f));
+        }
+        float contentH = 0f;
+        for (PriceEntry entry : entries) {
+            float rowY = y + contentH + marketScroll;
+            if (rowY + rowH >= y && rowY <= y + h) sellRow(c, module, x, rowY, w, entry, y, y + h);
+            contentH += rowH;
+        }
+        Render2DEngine.popWindow();
+        marketScroll = clampScroll(marketScroll, h, contentH);
+    }
+
+    private void sellRow(DrawContext c, AutoMarket module, float x, float y, float w, PriceEntry entry, float top, float bottom) {
+        FontRenderer font = BkFonts.SEMIBOLD.get(6.5f), priceFont = BkFonts.SEMIBOLD.get(6f);
+        float centerY = y + 5f;
+        if (entry == selected) Render2DEngine.drawRound(c, x - 3f, y - 1f, w + 6f, 12f, 4f, accent(0.08f));
+        ItemStack icon = iconStack(entry);
+        if (icon != null && !icon.isEmpty()) drawItem(c, icon, x - 1.5f, centerY - 7f + 1f, 0.75f);
+
+        float tx = x + w - TOGGLE_WIDTH;
+        String priceText = price(entry.getSellPrice()) + " x" + Math.max(1, entry.getMinSellCount());
+        float pw = priceFont.getStringWidth(priceText);
+        textRight(c, priceFont, priceText, tx - 5f, mid(priceFont, centerY), entry.isSellEnabled() ? accent(1f) : ink(0.3f));
+        text(c, font, trim(displayName(entry), font, Math.max(10f, w - TOGGLE_WIDTH - pw - 24f)), x + 13f, mid(font, centerY),
+                ink(entry.isSellEnabled() ? 0.75f : 0.35f));
+        option(c, tx, centerY - 5f, entry.isSellEnabled() ? 1f : 0f);
+
+        if (y < top - 4f || y + 12f > bottom + 4f) return;
+        hit(tx - 2f, centerY - 6f, TOGGLE_WIDTH + 4f, 12f, () -> {
+            entry.setSellEnabled(!entry.isSellEnabled());
+            module.itemRegistry.notifyChanged();
+        });
+        hit(x - 3f, y - 1f, w + 6f, 12f, () -> {
+            selected = selected == entry && !editMode ? null : entry;
+            editMode = false;
+        });
     }
 
     private void renderMarketList(DrawContext c, AutoMarket module, List<PriceEntry> entries, float x, float y, float w, float h) {
@@ -302,14 +393,14 @@ final class BkMarketPage {
             Render2DEngine.drawRound(c, x - 3f, y - 1f, w + 6f, 12f, 4f, accent(0.08f));
         ItemStack icon = iconStack(entry);
         if (icon != null && !icon.isEmpty()) drawItem(c, icon, x - 1.5f, centerY - 7f + 1f, 0.75f);
-        text(c, font, trim(displayName(entry), font, w - 72f), x + 13f, centerY - fh(font) / 2f, ink(0.75f));
+        text(c, font, trim(displayName(entry), font, w - 72f), x + 13f, mid(font, centerY), ink(0.75f));
 
         float tx = x + w - 56f;
         option(c, tx, centerY - 5f, entry.isEnabled() ? 1f : 0f);
         // BK: pencil (edit) and cross (remove)
         FontRenderer glyph = BkFonts.MEDIUM.get(8f);
         boolean editHover = hover(x + w - 24f, centerY - 7f, 12f, 12f), delHover = hover(x + w - 11f, centerY - 7f, 12f, 12f);
-        text(c, glyph, "✎", x + w - 22f, centerY - fh(glyph) / 2f, ink(editHover ? 0.7f : 0.25f));
+        text(c, glyph, "✎", x + w - 22f, mid(glyph, centerY), ink(editHover ? 0.7f : 0.25f));
         if (delHover) Render2DEngine.drawRound(c, x + w - 11f, centerY - 6f, 12f, 12f, 3.5f, new Color(240, 85, 90, 40));
         crossGlyph(c, x + w - 5f, centerY, 4.5f, delHover ? new Color(240, 85, 90) : ink(0.3f), 1.1f);
 
@@ -525,11 +616,11 @@ final class BkMarketPage {
         String shown = empty ? translate(field.preview) : field.text;
         // long text scrolls so its end (where you type) stays visible
         while (!empty && shown.length() > 1 && font.getStringWidth(shown) > w - 3f) shown = shown.substring(1);
-        float ty = y + (h - fh(font)) / 2f;
+        float ty = mid(font, y + h / 2f);
         text(c, font, shown, x + 1f, ty, ink(empty ? 0.25f : 0.9f));
         if (field.focused && (System.currentTimeMillis() / 500) % 2 == 0) {
             float cx = x + 1f + (empty ? 0f : font.getStringWidth(shown)) + 0.5f;
-            Render2DEngine.drawRect(c, cx, ty - 0.5f, 0.6f, fh(font) + 1f, ink(0.8f));
+            Render2DEngine.drawRect(c, cx, y + h / 2f - 3.5f, 0.6f, 7f, ink(0.8f));
         }
     }
 
@@ -565,7 +656,7 @@ final class BkMarketPage {
             boolean on = banned ? entry.getBannedEnchantsList().contains(id) : entry.getEnchantments().containsKey(id);
             boolean hovered = hover(x, rowY - 2f, w, rowH);
             text(c, ef, trim(id, ef, w - 28f), x + 7f, rowY, ink((on || hovered ? 1f : 0.75f)));
-            if (on) checkGlyph(c, x + w - 11f, rowY + fh(ef) / 2f, 5.5f, ink(1f), 1.2f);
+            if (on) checkGlyph(c, x + w - 11f, rowY + ef.getCapCenter(), 5.5f, ink(1f), 1.2f);
             float hitTop = Math.max(y, rowY - 3f), hitBottom = Math.min(y + h, rowY - 3f + rowH);
             hit(x, hitTop, w, Math.max(0f, hitBottom - hitTop), () -> {
                 if (banned) {
@@ -601,10 +692,10 @@ final class BkMarketPage {
         FontRenderer f = BkFonts.SEMIBOLD.get(7f);
         float centerY = y + 5f;
         String label = translate(name);
-        text(c, f, label, x, centerY - fh(f) / 2f, ink(0.75f));
+        text(c, f, label, x, mid(f, centerY), ink(0.75f));
         if (hint != null) {
             FontRenderer hf = BkFonts.MEDIUM.get(6.5f);
-            text(c, hf, translate(hint), x + f.getStringWidth(label) + 3f, centerY - fh(hf) / 2f, ink(0.25f));
+            text(c, hf, translate(hint), x + f.getStringWidth(label) + 3f, mid(hf, centerY), ink(0.25f));
         }
         option(c, x + w - TOGGLE_WIDTH, centerY - 5f, on ? 1f : 0f);
     }
@@ -650,8 +741,7 @@ final class BkMarketPage {
         cy += 9f;
         float pmH = 14f, pmGap = 4f, pmW = (cw - pmGap) / 2f;
         boolean unit = module.unitModeVal.isSelected();
-        modeButton(c, cx, cy, pmW, pmH, "Unit", unit);
-        modeButton(c, cx + pmW + pmGap, cy, pmW, pmH, "Sum", !unit);
+        segmented(c, pricePill, cx, cy, pmW, pmH, pmGap, "Unit", "Sum", unit ? 0 : 1);
         hit(cx, cy, pmW, pmH, () -> module.unitModeGlobal.setValue(module.unitModeVal));
         hit(cx + pmW + pmGap, cy, pmW, pmH, () -> module.unitModeGlobal.setValue(module.sumModeVal));
         cy += pmH + 8f;
@@ -723,14 +813,30 @@ final class BkMarketPage {
     private void settingRowLabel(DrawContext c, String label, float x, float y, float w) {
         Render2DEngine.drawRound(c, x, y, w, 17f, 4f, hover(x, y, w, 17f) ? ink(0.05f) : ink(0.025f));
         FontRenderer f = BkFonts.MEDIUM.get(6.5f);
-        text(c, f, translate(label), x + 6f, y + (17f - fh(f)) / 2f, ink(0.8f));
+        text(c, f, translate(label), x + 6f, mid(f, y + 17f / 2f), ink(0.8f));
+    }
+
+    private final SegmentPill tabPill = new SegmentPill(), pricePill = new SegmentPill();
+
+    /** Two options side by side; the accent pill glides to the selected one and its label lights up as it arrives. */
+    private void segmented(DrawContext c, SegmentPill pill, float x, float y, float w, float h, float gap, String a, String b, int selected) {
+        float[] ox = {x, x + w + gap};
+        String[] labels = {translate(a), translate(b)};
+        for (float px : ox) Render2DEngine.drawRound(c, px, y, w, h, 6f, hover(px, y, w, h) ? bg(120f) : bg(85f));
+        float[] p = pill.step(x, ox[selected], w);
+        Render2DEngine.drawRound(c, p[0], y, p[1], h, 6f, accent(0.45f));
+        FontRenderer f = BkFonts.SEMIBOLD.get(6.5f);
+        for (int i = 0; i < 2; i++) {
+            float lit = pill.cover(x, ox[i], w);
+            text(c, f, labels[i], ox[i] + (w - f.getStringWidth(labels[i])) / 2f, mid(f, y + h / 2f), ink(0.65f + 0.3f * lit));
+        }
     }
 
     private void modeButton(DrawContext c, float x, float y, float w, float h, String label, boolean on) {
         Render2DEngine.drawRound(c, x, y, w, h, 6f, on ? accent(0.45f) : bg(85f));
-        FontRenderer f = BkFonts.MEDIUM.get(6f);
+        FontRenderer f = BkFonts.SEMIBOLD.get(6.5f);
         String s = translate(label);
-        text(c, f, s, x + (w - f.getStringWidth(s)) / 2f, y + (h - fh(f)) / 2f, on ? ink(0.95f) : ink(0.65f));
+        text(c, f, s, x + (w - f.getStringWidth(s)) / 2f, mid(f, y + h / 2f), on ? ink(0.95f) : ink(0.65f));
     }
 
     private float sliderRow(DrawContext c, Slider s, SliderSetting setting, float x, float y, float w) {
@@ -753,7 +859,7 @@ final class BkMarketPage {
         String value = s.format.apply(v);
         float vw = vf.getStringWidth(value) + 8f, vh = 9f, vx = x + w - 6f - vw, vy = y + 3.5f;
         Render2DEngine.drawRound(c, vx, vy, vw, vh, 3f, s.dragging ? accent(0.35f) : ink(0.06f));
-        text(c, vf, value, vx + 4f, vy + (vh - fh(vf)) / 2f, s.dragging ? ink(1f) : ink(0.7f));
+        text(c, vf, value, vx + 4f, mid(vf, vy + vh / 2f), s.dragging ? ink(1f) : ink(0.7f));
 
         // track: a thick rounded rail, accent fill, white knob with an accent halo on hover / drag
         float trackX = x + 8f, trackW = w - 16f, trackH = 3f, trackY = y + SLIDER_H - 7.5f;

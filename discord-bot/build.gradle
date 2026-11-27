@@ -1,0 +1,42 @@
+plugins {
+    id 'java'
+}
+
+group = 'pl.globaldlc'
+version = '1.0'
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // JDA - the Discord API (voice/opus left out: the bot never joins a voice channel)
+    implementation('net.dv8tion:JDA:5.2.1') {
+        exclude module: 'opus-java'
+    }
+    implementation 'org.slf4j:slf4j-simple:2.0.13'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+// One runnable jar with everything inside: java -jar GlobalDLC-Bot.jar
+tasks.register('botJar', Jar) {
+    archiveFileName = 'GlobalDLC-Bot.jar'
+    destinationDirectory = layout.projectDirectory
+    manifest { attributes 'Main-Class': 'pl.globaldlc.bot.Main' }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from sourceSets.main.output
+    from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', 'META-INF/versions/*/module-info.class', 'module-info.class'
+}
+
+build.dependsOn botJar

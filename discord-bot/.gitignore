@@ -1,0 +1,6 @@
+# token bota - nigdy do gita
+bot.properties
+build/
+.gradle/
+GlobalDLC-Bot.jar
+bot.log

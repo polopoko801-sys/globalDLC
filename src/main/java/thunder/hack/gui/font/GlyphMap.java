@@ -22,6 +22,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 class GlyphMap {
+    /** Fractional metrics, for advances (the atlas cells stay whole pixels). */
+    static final FontRenderContext FRACTIONAL = new FontRenderContext(new AffineTransform(), true, true);
+
     final char fromIncl, toExcl;
     final Font font;
     final Identifier bindToTexture;
@@ -98,6 +101,7 @@ class GlyphMap {
             char currentChar = (char) (fromIncl + generatedChars);
             Font font = getFontForGlyph(currentChar);
             Rectangle2D stringBounds = font.getStringBounds(String.valueOf(currentChar), frc);
+            float advance = (float) font.getStringBounds(String.valueOf(currentChar), FRACTIONAL).getWidth();
 
             int width = (int) Math.ceil(stringBounds.getWidth());
             int height = (int) Math.ceil(stringBounds.getHeight());
@@ -111,7 +115,7 @@ class GlyphMap {
                 currentRowMaxY = 0;
             }
             currentRowMaxY = Math.max(currentRowMaxY, height); // calculate the highest glyph in this row
-            glyphs1.add(new Glyph(currentX, currentY, width, height, currentChar, this));
+            glyphs1.add(new Glyph(currentX, currentY, width, height, currentChar, this, advance));
             currentX += width + pixelPadding;
             charNX++;
         }

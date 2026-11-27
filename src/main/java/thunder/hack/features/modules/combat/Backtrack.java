@@ -98,6 +98,12 @@ public final class Backtrack extends Module {
     private final Setting<Boolean> ghostRelease = new Setting<>("GhostRelease", true, v -> mode.getValue() == Mode.Freeze);
     /** Writes "ghost hit" in chat each time it happens, so you can see when and how often. */
     private final Setting<Boolean> ghostDebug = new Setting<>("GhostDebug", false, v -> mode.getValue() == Mode.Freeze && ghostRelease.getValue());
+    /**
+     * Freeze: learn how far this server lets the frozen body be from the real one. Every ghost hit shrinks the
+     * allowed gap (ReleaseDistance, and a little of ReleaseRange); every hit the server confirms gives some back -
+     * so it settles at what the anticheat accepts instead of ghosting at the same distance hit after hit.
+     */
+    private final Setting<Boolean> autoTune = new Setting<>("AutoTune", true, v -> mode.getValue() == Mode.Freeze && ghostRelease.getValue());
     private final Setting<Integer> delay = new Setting<>("Delay", 100, 0, 1000, v -> mode.getValue() != Mode.Freeze);
     private final Setting<Integer> maxDelay = new Setting<>("MaxDelay", 150, 0, 1000, v -> mode.getValue() == Mode.Modern);
     private final Setting<Float> minRange = new Setting<>("MinRange", 1.0f, 0.0f, 6.0f);
@@ -215,6 +221,8 @@ public final class Backtrack extends Module {
             targetHurtAt = System.currentTimeMillis();
             pendingHitAt = 0L;
             pendingHits = 0;
+            // a confirmed hit while frozen: the gap was fine - AutoTune gives a little of it back
+            if (holding) tune = Math.min(1f, tune + 0.08f);
         }
         // the feedback of YOUR hit (red flash, hurt sound, swing, totem pop) is shown at once - it moves nothing,
         // so it can safely overtake the held positions, and the hit no longer looks like it landed late
@@ -358,6 +366,16 @@ public final class Backtrack extends Module {
     /** Last time the server confirmed damage on the target - hits inside its invulnerability are not ghosts. */
     private volatile long targetHurtAt;
     private int ghostCount;
+    /** AutoTune: 1 = the settings as they are, lower = a tighter freeze after ghost hits. */
+    private volatile float tune = 1f;
+
+    private double effectiveReleaseDistance() {
+        return releaseDistance.getValue() * (autoTune.getValue() ? tune : 1f);
+    }
+
+    private double effectiveReleaseRange() {
+        return autoTune.getValue() ? Math.max(1.8, releaseRange.getValue() - (1f - tune) * 1.2) : releaseRange.getValue();
+    }
 
     /** No confirmation for a hit within ping + margin = a ghost hit: the freeze is dropped at once. */
     private void checkGhostHit() {
@@ -377,8 +395,10 @@ public final class Backtrack extends Module {
         if (System.currentTimeMillis() - pendingHitAt < wait) return;
 
         ghostCount++;
+        if (autoTune.getValue()) tune = Math.max(0.12f, tune * 0.6f);
         if (ghostDebug.getValue())
-            sendMessage("§c[Backtrack] ghost hit §7(" + ghostCount + ", ping " + ping + "ms, czekałem " + wait + "ms) - puszczam zamrożenie");
+            sendMessage("§c[Backtrack] ghost hit §7(" + ghostCount + ", ping " + ping + "ms, czekałem " + wait + "ms) - puszczam zamrożenie"
+                    + (autoTune.getValue() ? String.format(" §7| AutoTune: odległość %.2f, zasięg %.2f", effectiveReleaseDistance(), effectiveReleaseRange()) : ""));
         pendingHitAt = 0L;
         pendingHits = 0;
         release();
@@ -449,8 +469,8 @@ public final class Backtrack extends Module {
         double moved = Math.max(realPos.distanceTo(freezePos), ahead.distanceTo(freezePos));
         // A pinned target's position does not change, so only the clock and how far the REAL one got can end
         // it - not "it came closer" or "you paused your clicks", which ended every freeze mid-fight before.
-        if (moved >= releaseDistance.getValue()
-                || realDist > releaseRange.getValue()
+        if (moved >= effectiveReleaseDistance()
+                || realDist > effectiveReleaseRange()
                 || now - holdSince >= maxHold.getValue())
             release();
     }
@@ -602,7 +622,7 @@ public final class Backtrack extends Module {
             float x = (float) s.x - w / 2f, y = (float) s.y - h;
             Render2DEngine.drawRound(context, x, y, w, h, 3f, alpha(new Color(14, 14, 20), (int) (200 * fade)));
             // progress strip: how close it is to ReleaseDistance
-            float p = (float) MathHelper.clamp(realPos.distanceTo(freezePos) / releaseDistance.getValue(), 0, 1);
+            float p = (float) MathHelper.clamp(realPos.distanceTo(freezePos) / effectiveReleaseDistance(), 0, 1);
             Render2DEngine.drawRect(context, x + 2f, y + h - 2f, (w - 4f) * p, 1f, alpha(c, (int) (255 * fade)));
             font.drawCenteredString(context, text, s.x, y + 2.5f, alpha(Color.WHITE, (int) (255 * fade)).getRGB());
         }

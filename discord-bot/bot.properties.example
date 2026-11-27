@@ -1,0 +1,21 @@
+# Skopiuj ten plik jako bot.properties i uzupelnij.
+
+# Token bota z https://discord.com/developers/applications -> Bot -> Reset Token.
+# NIKOMU go nie pokazuj - kto ma token, ten steruje botem.
+token=WKLEJ_TUTAJ_TOKEN
+
+# ID serwera (prawy klik na serwer -> Kopiuj ID; wlacz Tryb dewelopera w ustawieniach Discorda).
+guildId=0
+
+# Rola administracji: tylko ona (i administratorzy) moze uzywac /stworz, /ban itd. i widzi tickety.
+staffRoleId=0
+
+# Kategoria, w ktorej powstaja kanaly ticketow.
+ticketCategoryId=0
+
+# Kanal na logi: nowe licencje, wygasniecia, zapisy zamknietych ticketow.
+logChannelId=0
+
+# Folder z plikami licencji panelu GlobalDLC (uid-store.txt, uid-ranks.txt ...).
+# Domyslnie panel obok: ../injector/data
+dataDir=../injector/data

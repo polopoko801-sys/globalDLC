@@ -244,11 +244,32 @@ public final class LinkServer {
             java.util.Set<String> targets = targets();
             int rel = targets.isEmpty() || targets.contains(n) ? release() : -1;
             String reason = banned ? String.valueOf(banReason.apply(n)) : "";
+            // HWID lock: the first computer a UID runs on is remembered; another one is told "mismatch" until the
+            // binding is reset (Discord bot: /resethwid) - then the next computer to run it is remembered instead
+            String hwid = query(ex, "hwid");
+            String hwidState = n.isEmpty() || hwid == null || hwid.isBlank() ? "none" : Hwid.check(n, hwid.trim());
             String body = "release=" + rel + "\n"
+                    + "hwid=" + hwidState + "\n"
                     + "banned=" + (banned ? 1 : 0) + "\n"
                     + "banReason=" + reason.replace("\r", "").replace("\n", " ") + "\n"
                     + "changelog=" + changelog().replace("\r", "").replace("\n", "\\n") + "\n";
             send(ex, 200, "text/plain; charset=utf-8", body.getBytes(StandardCharsets.UTF_8));
+        });
+        // a mod made for one licence by the Discord bot (/stworz): data/downloads/<token>.jar, served as GlobalDLC.jar.
+        // The token is a long random name the bot hands out in the link, so a jar is only found by whoever got it.
+        server.createContext("/dl/", ex -> {
+            count();
+            String path = ex.getRequestURI().getPath().substring("/dl/".length());
+            int slash = path.indexOf('/');
+            String token = slash >= 0 ? path.substring(0, slash) : path;
+            if (token.endsWith(".jar")) token = token.substring(0, token.length() - 4);
+            Path file = token.matches("[A-Za-z0-9]{16,64}") ? Paths.get("data", "downloads", token + ".jar") : null;
+            if (file == null || !Files.isRegularFile(file)) {
+                send(ex, 404, "text/plain; charset=utf-8", "Link wygasl albo jest bledny - popros o nowy na Discordzie.".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"GlobalDLC.jar\"");
+            send(ex, 200, "application/java-archive", Files.readAllBytes(file));
         });
         server.createContext("/api/avatar", ex -> {
             count();

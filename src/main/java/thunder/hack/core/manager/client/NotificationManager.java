@@ -31,7 +31,16 @@ public class NotificationManager implements IManager {
     }
 
     public void onRender2D(DrawContext context) {
-        if (!ModuleManager.notifications.isEnabled()) return;
+        onRender2D(context, -1f);
+    }
+
+    /**
+     * @param guiBottom with the click GUI open: the screen y of its window's bottom edge. The stack then sits at the
+     *                  bottom of the screen under the window, newest lowest, and toasts that would reach up into
+     *                  the window are left out instead of covering it. -1 for the normal HUD placement.
+     */
+    public void onRender2D(DrawContext context, float guiBottom) {
+        if (!enabled()) return;
 
         if (notifications.size() > 8)
             notifications.removeFirst();
@@ -48,6 +57,18 @@ public class NotificationManager implements IManager {
         }
         // drawn with no clip window open: a HUD element that forgot to close one would cut the toasts away
         thunder.hack.utility.render.Render2DEngine.restoreClip(0);
+        if (guiBottom >= 0f) {
+            centreX = mc.getWindow().getScaledWidth() / 2f;
+            baseY = mc.getWindow().getScaledHeight() - 32f;
+            float off = 0f;
+            for (Notification n : Lists.reverse(Lists.newArrayList(notifications))) {
+                // the newest always shows; older ones only while they stay below the window
+                if (off > 0f && baseY - off < guiBottom + 4f) break;
+                n.draw(context, centreX, baseY, off);
+                if (n.holdsPlace()) off += 30f;
+            }
+            return;
+        }
         float off = 0f;
         for (Notification n : Lists.newArrayList(notifications)) {
             n.draw(context, centreX, baseY, off);
@@ -56,8 +77,16 @@ public class NotificationManager implements IManager {
     }
 
     public void onUpdate() {
-        if (!ModuleManager.notifications.isEnabled()) return;
+        if (!enabled()) return;
         notifications.forEach(Notification::onUpdate);
+    }
+
+    /**
+     * Toasts show while either the Notifications module or its draggable NotifyHud anchor is on. They used to need
+     * the Notifications module alone, so with only NotifyHud enabled (its default) nothing ever appeared.
+     */
+    private static boolean enabled() {
+        return ModuleManager.notifications.isEnabled() || ModuleManager.notifyHud.isEnabled();
     }
 
     public static boolean isDefault() {

@@ -296,7 +296,6 @@ public class ModuleManager implements IManager {
     public static MusicWidget musicWidget = new MusicWidget();
     public static LyricsText lyricsText = new LyricsText();
     public static thunder.hack.features.modules.misc.LearnAI learnAI = new thunder.hack.features.modules.misc.LearnAI();
-    public static VoidRings voidRings = new VoidRings();
     public static GroundSigil groundSigil = new GroundSigil();
     public static CustomSky customSky = new CustomSky();
     public static ProjectileTrails projectileTrails = new ProjectileTrails();

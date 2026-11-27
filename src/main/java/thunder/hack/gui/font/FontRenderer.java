@@ -212,19 +212,48 @@ public class FontRenderer implements Closeable {
             return allGlyphs.computeIfAbsent(glyph, this::locate);
         }
 
+        /** Kerning font: the same face with the font's pair adjustments switched on. */
+        private Font kerningFont;
+        private final it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap kerning = new it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap();
+
+        /** The pair adjustment between two characters, in baked pixels (usually negative, e.g. "TA", "AV"). */
+        float kern(char a, char b) {
+            if (a == 0 || a == ' ' || b == ' ' || a == '\n' || b == '\n') return 0f;
+            int key = (a << 16) | b;
+            if (kerning.containsKey(key)) return kerning.get(key);
+            float k = 0f;
+            try {
+                if (kerningFont == null)
+                    kerningFont = font.deriveFont(java.util.Map.of(java.awt.font.TextAttribute.KERNING, java.awt.font.TextAttribute.KERNING_ON));
+                if (kerningFont.canDisplay(a) && kerningFont.canDisplay(b)) {
+                    var frc = GlyphMap.FRACTIONAL;
+                    k = (float) (kerningFont.getStringBounds(new String(new char[]{a, b}), frc).getWidth()
+                            - kerningFont.getStringBounds(String.valueOf(a), frc).getWidth()
+                            - kerningFont.getStringBounds(String.valueOf(b), frc).getWidth());
+                    if (Math.abs(k) < 0.01f) k = 0f;
+                }
+            } catch (Throwable ignored) {
+            }
+            kerning.put(key, k);
+            return k;
+        }
+
         /** Width in GUI units, so a supersampled draw measures exactly like the plain one. */
         float width(String text) {
             char[] c = stripControlCodes(displayable(text)).toCharArray();
             float currentLine = 0;
             float maxPreviousLines = 0;
+            char prev = 0;
             for (char c1 : c) {
                 if (c1 == '\n') {
                     maxPreviousLines = Math.max(currentLine, maxPreviousLines);
                     currentLine = 0;
+                    prev = 0;
                     continue;
                 }
                 Glyph glyph = glyph(c1);
-                currentLine += glyph == null ? 0 : (glyph.width() / units);
+                if (glyph != null) currentLine += (glyph.advance() + kern(prev, c1)) / units;
+                prev = c1;
             }
             return Math.max(currentLine, maxPreviousLines);
         }
@@ -402,7 +431,10 @@ public class FontRenderer implements Closeable {
         }
         Face face = face(supersample);
         float r2 = r, g2 = g, b2 = b;
-        y -= 3f;
+        // the glyph cell starts above the capitals; this lifts it so the caps begin near y. It was a flat 3 for
+        // every size, which pushed small text (6-8 px) well above its box - small sizes now lift only by the
+        // empty space their own cell really has above the caps
+        y -= topNudge();
         // Local 2D pose: base context pose * translate(x,y) * scale(1/units). The glyph coordinates are
         // baked pixels, so dividing by the face's density brings them back to the caller's units.
         Matrix3x2f pose = new Matrix3x2f(context.getMatrices())
@@ -419,6 +451,7 @@ public class FontRenderer implements Closeable {
         char[] chars = displayable(s).toCharArray();
         float xOffset = 0;
         float yOffset = 0;
+        char prevChar = 0;
         boolean inSel = false;
         int lineStart = 0;
         synchronized (GLYPH_PAGE_CACHE) {
@@ -455,17 +488,22 @@ public class FontRenderer implements Closeable {
                 } else if (c == '\n') {
                     yOffset += face.height(s.substring(lineStart, i)) * face.units;
                     xOffset = 0;
+                    prevChar = 0;
                     lineStart = i + 1;
                     continue;
                 }
                 Glyph glyph = face.glyph(c);
                 if (glyph != null) {
+                    // fractional advance + the font's kerning; each glyph still lands on a whole baked pixel so
+                    // it stays sharp, but the rounding no longer piles up into uneven gaps ("ST ART")
+                    xOffset += face.kern(prevChar, c);
                     if (glyph.value() != ' ') {
                         Identifier i1 = glyph.owner().bindToTexture;
-                        DrawEntry entry = new DrawEntry(xOffset, yOffset, r2, g2, b2, a, glyph);
+                        DrawEntry entry = new DrawEntry(Math.round(xOffset), yOffset, r2, g2, b2, a, glyph);
                         GLYPH_PAGE_CACHE.computeIfAbsent(i1, integer -> new ObjectArrayList<>()).add(entry);
                     }
-                    xOffset += glyph.width();
+                    xOffset += glyph.advance();
+                    prevChar = c;
                 }
             }
             for (Identifier identifier : GLYPH_PAGE_CACHE.keySet()) {
@@ -568,6 +606,41 @@ public class FontRenderer implements Closeable {
 
     public float getFontHeight(String str) {
         return getStringHeight(str);
+    }
+
+    private float capCenter = Float.NaN;
+
+    /**
+     * How far below the y handed to drawString the middle of a capital letter lands, in GUI units (drawString's
+     * own -3 nudge included). Draw at {@code midY - getCapCenter()} to sit text optically in the middle of a box -
+     * centring on the glyph cell left small text riding high, since the nudge does not scale with the size.
+     */
+    public float getCapCenter() {
+        if (Float.isNaN(capCenter)) measureCaps();
+        return capCenter;
+    }
+
+    private float topNudge = Float.NaN;
+
+    /** How far drawString lifts the glyph cell: the space above the capitals, never more than the old flat 3. */
+    private float topNudge() {
+        if (Float.isNaN(topNudge)) measureCaps();
+        return topNudge;
+    }
+
+    private void measureCaps() {
+        try {
+            java.awt.font.FontRenderContext frc = new java.awt.font.FontRenderContext(null, true, true);
+            Font f = baseFont.deriveFont(originalSize);
+            java.awt.geom.Rectangle2D cap = f.createGlyphVector(frc, "H").getVisualBounds();
+            float ascent = f.getLineMetrics("H", frc).getAscent();
+            float aboveCaps = ascent + (float) cap.getY(); // cap.getY() is negative: the cap top above the baseline
+            topNudge = Math.max(0f, Math.min(3f, aboveCaps));
+            capCenter = -topNudge + ascent + (float) (cap.getY() + cap.getHeight() / 2.0);
+        } catch (Throwable t) {
+            topNudge = 3f;
+            capCenter = getStringHeight("Ag") / 2f - 3f;
+        }
     }
 
     public void drawGradientString(DrawContext context, String s, float x, float y, int offset) {

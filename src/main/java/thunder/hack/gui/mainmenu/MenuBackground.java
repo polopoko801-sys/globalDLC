@@ -198,6 +198,10 @@ public final class MenuBackground {
     /** The second clean-out: every bundled wallpaper except the pink tree, replaced by BK's and 4K photos. */
     private static final Set<String> RETIRED_V2 = Set.of("city-neon-skyline.png", "dark-aurora-lines.png", "macos-aurora-mesh.png", "macos-cotton-mesh.png", "macos-dusk-mesh.png", "macos-forest-waves.png", "macos-lagoon-dunes.png", "macos-midnight-waves.png", "macos-night-dunes.png", "macos-ocean-waves.png", "macos-pastel-mesh.png", "macos-sunset-waves.png", "minecraft-blocky-sunset.png", "minimal-pastel-waves.png", "nature-forest-mist.png", "nature-mountain-sunset.png", "plasma-dark-geometry.png", "plasma-shards-blue.png", "plasma-shards-violet.png", "space-nebula.png", "space-planet-rise.png", "windows-aurora-glow.png", "windows-bloom-light.png", "windows-bloom-night.png", "windows-dark-ribbons.png", "windows-glass-ribbons.png", "windows-neon-ribbons.png", "windows-sunrise-ribbons.png");
 
+    /** The third clean-out: BK Cinematic, every space wallpaper (auroras, Earth, Orion) and the landscapes. */
+    private static final Set<String> RETIRED_V3 = Set.of("bk-cinematic.png", "aurora-colorful-veil.jpg", "aurora-over-antarctica.jpg",
+            "aurora-over-canada.jpg", "earth-sunrise-aurora.jpg", "orion-nebula.jpg", "national-park-valley.jpg", "sprague-lake-sunset.jpg");
+
     /** The bundled names already unpacked once, so one you deleted yourself is not put back. */
     private static final File INSTALLED = new File(FOLDER, "bundled.txt");
 
@@ -223,6 +227,14 @@ public final class MenuBackground {
                 for (String old : RETIRED_V2) new File(FOLDER, old).delete();
                 done.removeAll(RETIRED_V2);
                 done.add("<retired-v2>");
+            }
+            if (!done.contains("<retired-v3>")) {
+                for (String old : RETIRED_V3) new File(FOLDER, old).delete();
+                done.removeAll(RETIRED_V3);
+                done.add("<retired-v3>");
+                // a removed wallpaper that was the one in use: back to the pink tree
+                if (SELECTION.isFile() && RETIRED_V3.contains(Files.readString(SELECTION.toPath(), StandardCharsets.UTF_8).trim()))
+                    Files.writeString(SELECTION.toPath(), "sakura-breeze.gif", StandardCharsets.UTF_8);
             }
 
             String first = null;
@@ -296,8 +308,6 @@ public final class MenuBackground {
         if (lower.startsWith("macos-") || lower.startsWith("plasma-") || lower.startsWith("windows-")) return Category.Abstract;
         if (lower.startsWith("sakura")) return Category.Nature;
         if (lower.startsWith("bk-")) return Category.Featured;
-        if (lower.startsWith("aurora-") || lower.startsWith("earth-") || lower.startsWith("orion-")) return Category.Space;
-        if (lower.startsWith("national-park") || lower.startsWith("sprague-")) return Category.Nature;
         for (Category c : Category.values()) {
             if (c == Category.Other) continue;
             if (lower.startsWith(c.name().toLowerCase(Locale.ROOT))) return c;

@@ -416,7 +416,7 @@ public final class AutoMarketController {
 
     public void start() {
         reset();
-        if (autoSellController != null) autoSellController.reset();
+        if (autoSellController != null) { autoSellController.stopSellOnly(); autoSellController.reset(); }
         if (isSortingDisabledForMode()) {
             sortingConfirmed = true;
             sortingPauseUntil = 0;

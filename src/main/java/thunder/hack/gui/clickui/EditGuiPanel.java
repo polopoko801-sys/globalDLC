@@ -53,6 +53,7 @@ final class EditGuiPanel {
     /** What the cursor is over this frame: the preview shows it before it is clicked. */
     private Color hoverColor;
     private Boolean hoverMatt;
+    private final SegmentPill stylePill = new SegmentPill();
 
     void render(DrawContext ctx, int mouseX, int mouseY, float x, float y, float w, float h) {
         hots.clear();
@@ -66,10 +67,26 @@ final class EditGuiPanel {
         cy += 12f;
         float half = (CONTROLS_W - 4f) / 2f;
         boolean glass = !ClickGUI.matt();
-        choice(ctx, mouseX, mouseY, cx, cy, half, 22f, "Liquid Glass", glass,
-                () -> gui().guiStyle.setValue(ClickGui.GuiStyle.LiquidGlass));
-        choice(ctx, mouseX, mouseY, cx + half + 4f, cy, half, 22f, "Matt", !glass,
-                () -> gui().guiStyle.setValue(ClickGui.GuiStyle.Matt));
+        // segmented switch: the accent pill glides between the two styles
+        float[] optX = {cx, cx + half + 4f};
+        String[] optLabel = {"Liquid Glass", "Matt"};
+        Runnable[] optAction = {() -> gui().guiStyle.setValue(ClickGui.GuiStyle.LiquidGlass),
+                () -> gui().guiStyle.setValue(ClickGui.GuiStyle.Matt)};
+        for (int i = 0; i < 2; i++) {
+            boolean hov = Render2DEngine.isHovered(mouseX, mouseY, optX[i], cy, half, 22f);
+            Render2DEngine.drawRoundSmooth(ctx, optX[i], cy, half, 22f, 6f, hov ? FIELD_HOVER : FIELD);
+        }
+        Color pillAcc = ClickGUI.accent();
+        float[] pill = stylePill.step(cx, optX[glass ? 0 : 1], half);
+        Render2DEngine.drawRoundSmooth(ctx, pill[0], cy, pill[1], 22f, 6f, Render2DEngine.injectAlpha(pillAcc, 70));
+        Render2DEngine.drawRound(ctx, pill[0], cy + 5f, 2.5f, 12f, 1.25f, pillAcc);
+        for (int i = 0; i < 2; i++) {
+            float lit = stylePill.cover(cx, optX[i], half);
+            float tw = FontRenderers.sf_medium.getStringWidth(optLabel[i]);
+            FontRenderers.sf_medium.drawString(ctx, optLabel[i], optX[i] + (half - tw) / 2f, cy + 11f - 3.5f,
+                    Render2DEngine.interpolateColorC(TEXT_DIM, TEXT, lit).getRGB());
+            hots.add(new Hot(optX[i], cy, half, 22f, optAction[i]));
+        }
         if (Render2DEngine.isHovered(mouseX, mouseY, cx, cy, half, 22f)) hoverMatt = false;
         else if (Render2DEngine.isHovered(mouseX, mouseY, cx + half + 4f, cy, half, 22f)) hoverMatt = true;
         cy += 34f;

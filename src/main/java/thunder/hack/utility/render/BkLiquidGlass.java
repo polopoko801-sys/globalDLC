@@ -32,9 +32,11 @@ public final class BkLiquidGlass {
     /** BK's dark theme background colour, laid over the glass at 50% (0.8 - 0.3 * glass). */
     public static final Color BACKGROUND = new Color(12, 12, 12);
 
-    private static final RenderPipeline PIPELINE = build();
+    private static final RenderPipeline PIPELINE = build("bk_liquidglass");
+    /** The click GUI's glass: the same pane with BK's wide window blur (bk_liquidglass_gui.fsh). */
+    private static final RenderPipeline GUI_PIPELINE = build("bk_liquidglass_gui");
 
-    private static RenderPipeline build() {
+    private static RenderPipeline build(String shader) {
         RenderPipeline base = RenderPipelines.GUI_TEXTURED;
         RenderPipeline.Builder b = RenderPipeline.builder()
                 .withLocation(Identifier.of("gombal", "pipeline/bk_liquidglass"))
@@ -70,6 +72,21 @@ public final class BkLiquidGlass {
      * @return false when there is no frame snapshot to look through (caller should draw a plain fallback)
      */
     public static boolean glass(DrawContext ctx, float x, float y, float w, float h, float radius, float distortion, float alpha) {
+        return glass(ctx, PIPELINE, x, y, w, h, radius, distortion, alpha);
+    }
+
+    /**
+     * BK's click GUI window (ClickGuiBaseScreen): liquid glass with the wide window blur, then the theme background
+     * over it at 0.8 - 0.3 * glass = 50%. {@code veil} overrides that background's alpha (0..255), -1 for BK's.
+     */
+    public static boolean guiPanel(DrawContext ctx, float x, float y, float w, float h, float radius, float alpha, int veil) {
+        if (!glass(ctx, GUI_PIPELINE, x, y, w, h, radius, DISTORTION, alpha)) return false;
+        int a = veil < 0 ? Math.round(255 * 0.5f * alpha) : Math.round(veil * alpha);
+        Render2DEngine.drawRound(ctx, x, y, w, h, radius, new Color(BACKGROUND.getRed(), BACKGROUND.getGreen(), BACKGROUND.getBlue(), a));
+        return true;
+    }
+
+    private static boolean glass(DrawContext ctx, RenderPipeline pipeline, float x, float y, float w, float h, float radius, float distortion, float alpha) {
         ScreenCapture.capture();
         if (!ScreenCapture.available() || w <= 0.5f || h <= 0.5f || alpha <= 0.003f) return false;
 
@@ -91,7 +108,7 @@ public final class BkLiquidGlass {
         float pw = 4f * Math.round(rw * 4f), ph = 4f * Math.round(rh * 4f);
         // the local corner (0..1) rides in the fraction; 1.0 itself would carry over, so the far edge stops just short
         final float one = 0.9999f;
-        GuiRender.texturedView(ctx, PIPELINE, ScreenCapture.view(), ScreenCapture.sampler(), Render2DEngine.currentClip(), vc -> {
+        GuiRender.texturedView(ctx, pipeline, ScreenCapture.view(), ScreenCapture.sampler(), Render2DEngine.currentClip(), vc -> {
             GuiRender.vertexTex(vc, pose, x, y, pw, ph, argb);
             GuiRender.vertexTex(vc, pose, x, y + h, pw, ph + one, argb);
             GuiRender.vertexTex(vc, pose, x + w, y + h, pw + one, ph + one, argb);

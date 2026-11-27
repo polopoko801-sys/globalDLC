@@ -24,11 +24,15 @@ public class CustomSky extends Module {
 
     public enum SkyMode {Vanilla, Plasma, RainbowPlasma, Void, Nebula, Aurora, EnergyWaves, CyberSky, Galaxy,
         Sunset, Inferno, Storm, BlackHole, Synthwave, Crystal, Warp, Ocean, Daydream,
-        GlowOrbs, Fireflies, Moonlight, Snowfall, Bokeh, Custom}
+        GlowOrbs, Fireflies, Moonlight, Snowfall, Bokeh,
+        StarField, WhiteNebula, Pulsar, Comets, LightRings, LightWeb,
+        Contours, Zebra, Halftone, Spiral, InkNebula, MonoGalaxy, Grid, Mosaic, Rays, WhiteVoid, Custom}
 
     public enum Style {Plasma, Void, Nebula, Aurora, EnergyWaves, CyberSky, Galaxy,
         Sunset, Inferno, Storm, BlackHole, Synthwave, Crystal, Warp, Ocean, Daydream,
-        GlowOrbs, Fireflies, Moonlight, Snowfall, Bokeh}
+        GlowOrbs, Fireflies, Moonlight, Snowfall, Bokeh,
+        StarField, WhiteNebula, Pulsar, Comets, LightRings, LightWeb,
+        Contours, Zebra, Halftone, Spiral, InkNebula, MonoGalaxy, Grid, Mosaic, Rays, WhiteVoid}
 
     public enum ColorMode {Single, Dual, Gradient, Rainbow}
 
@@ -96,10 +100,48 @@ public class CustomSky extends Module {
         phase += dt * speed.getValue();
         if (phase > 10000f) phase -= 10000f;
 
+        CustomSkyRenderer.render(params(skyMode.getValue(), phase), proj, view);
+
+        if (CustomSkyRenderer.isBroken() && !warned) {
+            warned = true;
+            sendMessage("Shader nieba sie nie zaladowal (" + CustomSkyRenderer.error() + ") - zostaje zwykle niebo.");
+        }
+    }
+
+    /** How fast the mode list's thumbnails move: the sky's own speed. */
+    public float thumbnailSpeed() {
+        return speed.getValue();
+    }
+
+    /** The Custom mode's chosen style, as the sky mode of the same name (for its thumbnail). */
+    public SkyMode customAsSkyMode() {
+        return styleAsSkyMode(customStyle.getValue().name());
+    }
+
+    /** A Style (or SkyMode) name as the SkyMode it looks like; null when there is none. */
+    public static SkyMode styleAsSkyMode(String name) {
+        try {
+            return SkyMode.valueOf(name);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** True for the settings whose mode list shows sky thumbnails. */
+    public boolean isSkyList(thunder.hack.setting.Setting<?> setting) {
+        return setting == skyMode || setting == customStyle;
+    }
+
+    /**
+     * The shader's settings for one sky mode at a given time: its style number and colours, with this module's
+     * sliders. The sky itself and the thumbnails in the mode list (SkyThumbnails) both come from here, so a
+     * thumbnail is exactly the sky you get.
+     */
+    public CustomSkyRenderer.Params params(SkyMode mode, float phase) {
         int style;
         int cMode = colorMode.getValue().ordinal();
         Color p = primary.getValue().getColorObject(), s = secondary.getValue().getColorObject(), a = accent.getValue().getColorObject();
-        switch (skyMode.getValue()) {
+        switch (mode) {
             case RainbowPlasma -> { style = 1; cMode = 3; }
             case Void -> { style = 3; cMode = 2; p = new Color(70, 20, 160); s = new Color(30, 60, 220); a = new Color(170, 90, 255); }
             case Nebula -> { style = 4; cMode = 2; p = new Color(220, 50, 160); s = new Color(60, 70, 230); a = new Color(40, 210, 200); }
@@ -122,6 +164,24 @@ public class CustomSky extends Module {
             case Moonlight -> { style = 21; cMode = 2; p = new Color(200, 210, 240); s = new Color(150, 170, 230); a = new Color(255, 255, 255); }
             case Snowfall -> { style = 22; cMode = 2; p = new Color(255, 255, 255); s = new Color(200, 220, 255); a = new Color(255, 255, 255); }
             case Bokeh -> { style = 23; cMode = 2; p = new Color(120, 170, 255); s = new Color(255, 140, 210); a = new Color(255, 230, 160); }
+            // glowing white on pitch black
+            case StarField -> { style = 24; cMode = 2; }
+            case WhiteNebula -> { style = 25; cMode = 2; }
+            case Pulsar -> { style = 26; cMode = 2; }
+            case Comets -> { style = 27; cMode = 2; }
+            case LightRings -> { style = 28; cMode = 2; }
+            case LightWeb -> { style = 29; cMode = 2; }
+            // crisp white on matte black: patterns and nebulae
+            case Contours -> style = 30;
+            case Zebra -> style = 31;
+            case Halftone -> style = 32;
+            case Spiral -> style = 33;
+            case InkNebula -> style = 34;
+            case MonoGalaxy -> style = 35;
+            case Grid -> style = 36;
+            case Mosaic -> style = 37;
+            case Rays -> style = 38;
+            case WhiteVoid -> style = 39;
             case Custom -> style = switch (customStyle.getValue()) {
                 case Plasma -> 1;
                 case Void -> 3;
@@ -144,6 +204,22 @@ public class CustomSky extends Module {
                 case Moonlight -> 21;
                 case Snowfall -> 22;
                 case Bokeh -> 23;
+                case StarField -> 24;
+                case WhiteNebula -> 25;
+                case Pulsar -> 26;
+                case Comets -> 27;
+                case LightRings -> 28;
+                case LightWeb -> 29;
+                case Contours -> 30;
+                case Zebra -> 31;
+                case Halftone -> 32;
+                case Spiral -> 33;
+                case InkNebula -> 34;
+                case MonoGalaxy -> 35;
+                case Grid -> 36;
+                case Mosaic -> 37;
+                case Rays -> 38;
+                case WhiteVoid -> 39;
             };
             default -> style = 1;
         }
@@ -159,14 +235,9 @@ public class CustomSky extends Module {
             case Swirl -> fy = 0.25f;
         }
 
-        CustomSkyRenderer.render(new CustomSkyRenderer.Params(style, cMode, quality.getValue() == Quality.High,
+        return new CustomSkyRenderer.Params(style, cMode, quality.getValue() == Quality.High,
                 direction.getValue() == Direction.Swirl, phase, scale.getValue(), complexity.getValue(),
                 intensity.getValue(), distortion.getValue(), glow.getValue(), noiseDetail.getValue(),
-                opacity.getValue() / 255f, fx, fy, fz, stars.getValue(), p, s, a), proj, view);
-
-        if (CustomSkyRenderer.isBroken() && !warned) {
-            warned = true;
-            sendMessage("Shader nieba sie nie zaladowal (" + CustomSkyRenderer.error() + ") - zostaje zwykle niebo.");
-        }
+                opacity.getValue() / 255f, fx, fy, fz, stars.getValue(), p, s, a);
     }
 }

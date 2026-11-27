@@ -493,6 +493,22 @@ public class DynamicIsland extends HudElement {
         private String compactText = "";
         private String previousCompactText = "";
         private String compactTrack = "";
+        /** Karaoke never runs backwards: the furthest position reached on the current line (see litPosition). */
+        private String litLine = "";
+        private long litMax;
+
+        /**
+         * The position the karaoke and the scroll use. The player's position jitters - the media session and the
+         * title clock correct it a little backwards now and then - and the highlight followed it back. On one line
+         * it now only moves forward; a real jump back (a seek, over 1.5 s) or a new line starts over.
+         */
+        private long litPosition(String key, long positionMs) {
+            if (!key.equals(litLine) || positionMs < litMax - 1500L) {
+                litLine = key;
+                litMax = positionMs;
+            } else if (positionMs > litMax) litMax = positionMs;
+            return litMax;
+        }
         private long compactChangedAt;
         private MenuMusicPanel.View view;
 
@@ -583,11 +599,24 @@ public class DynamicIsland extends HudElement {
                         text(ctx, medium7, previousCompactText, lyricX, y + 4.5f - transition * 7f,
                                 alpha(textColor, 255f * visibility * (1f - transition)));
                     float textWidth = medium7.getStringWidth(compactText);
-                    float lineAge = hasActiveLyric ? Math.max(0L, positionMs - synced.lines().get(lyricIndex).atMs()) / 1000f : 0f;
-                    float scroll = hasActiveLyric ? Math.min(Math.max(0f, textWidth - lyricWidth), Math.max(0f, lineAge - 0.8f) * 24f) : 0f;
+                    long litPos = hasActiveLyric ? litPosition(compactTrack + "0000" + lyricIndex, positionMs) : positionMs;
+                    float lineAge = hasActiveLyric ? Math.max(0L, litPos - synced.lines().get(lyricIndex).atMs()) / 1000f : 0f;
+                    // a line too long for the island scrolls in step with how long it is actually sung: it holds
+                    // at the start, glides through the middle of the line's time and rests at the end before the
+                    // next line - a slow, drawn-out line scrolls slowly, a quick one quickly (it used to run at a
+                    // fixed 24 px/s, so a long-held line was done scrolling far too early)
+                    float scroll = 0f;
+                    float overflow = Math.max(0f, textWidth - lyricWidth);
+                    if (hasActiveLyric && overflow > 0f) {
+                        long at = synced.lines().get(lyricIndex).atMs();
+                        long next = lyricIndex + 1 < synced.lines().size() ? synced.lines().get(lyricIndex + 1).atMs() : at + 5000L;
+                        float lineDur = Math.max(0.6f, (next - at) / 1000f);
+                        float p = Math.clamp((lineAge - lineDur * 0.12f) / (lineDur * 0.72f), 0f, 1f);
+                        scroll = overflow * (p * p * (3f - 2f * p));
+                    }
                     float wordX = lyricX - scroll;
                     String[] words = compactText.split("\\s+");
-                    float[] lit = karaoke.getValue() && hasActiveLyric ? karaokeWeights(words, synced, lyricIndex, positionMs) : null;
+                    float[] lit = karaoke.getValue() && hasActiveLyric ? karaokeWeights(words, synced, lyricIndex, litPos) : null;
                     Color litColor = thunder.hack.gui.clickui.ClickGUI.accentColor();
                     for (int i = 0; i < words.length; i++) {
                         float progress = Math.max(0f, Math.min(1f, (elapsed - Math.min(i, 10) * 0.025f) / 0.30f));
@@ -739,7 +768,7 @@ public class DynamicIsland extends HudElement {
             float left = sw() / 2f - width / 2f;
             float cursor = left + padding;
             float centerY = height / 2f;
-            BkMusicUi.icon(ctx, TextureStorage.miniLogo, cursor - 1f, centerY - LOGO_SIZE / 2f - 0.2f, LOGO_SIZE, alpha(WHITE, 255f * a));
+            BkMusicUi.icon(ctx, thunder.hack.utility.render.GombalLogo.texture(ctx, LOGO_SIZE), cursor - 1f, centerY - LOGO_SIZE / 2f - 0.2f, LOGO_SIZE, alpha(WHITE, 255f * a));
             cursor += LOGO_SIZE + gap;
             Render2DEngine.drawRound(ctx, cursor, centerY - 2.5f, 1f, 5f, 0.5f, alpha(WHITE, 64f * a));
             cursor += 1f + gap;
@@ -842,7 +871,7 @@ public class DynamicIsland extends HudElement {
         // the logo shows up only once the bubble has cleared the capsule's text
         float logoAlpha = Math.clamp((bubbleProgress - 0.7f) / 0.3f, 0f, 1f);
         if (logoAlpha > 0f)
-            BkMusicUi.icon(ctx, TextureStorage.miniLogo, x + bubbleX - 6f + 0.5f, y + size.height / 2f - 5.7f, 11f,
+            BkMusicUi.icon(ctx, thunder.hack.utility.render.GombalLogo.texture(ctx, 11f), x + bubbleX - 6f + 0.5f, y + size.height / 2f - 5.7f, 11f,
                     alpha(WHITE, 255f * logoAlpha * alpha));
 
         for (Status s : statuses) s.animation.update(status == s ? 1f : 0f);

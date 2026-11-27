@@ -1,17 +1,9 @@
 Bundled wallpapers
 
 sakura-breeze.gif            - shipped with GlobalDLC before
-bk-cinematic.png, bk-dark.png, bk-light.png
+bk-dark.png, bk-light.png
                              - BKClient main menu backgrounds (BKClient, MIT License, (c) 2026 bkubiakdev)
 
-Public domain photographs from Wikimedia Commons (works of the U.S. federal government):
-aurora-colorful-veil.jpg     - "ISS-44 Aurora trailing a colorful veil", NASA
-aurora-over-antarctica.jpg   - "ISS-52 Aurora australis above Antarctica", NASA
-aurora-over-canada.jpg       - "ISS-46 Aurora over nocturnal Canada", NASA
-earth-sunrise-aurora.jpg     - "ISS-43 Earth sunrise, aurora and sparkling cities in northern Europe", NASA
-orion-nebula.jpg             - "Orion Nebula - Peering into the Orion Nebula (orion 4k)", NASA
-national-park-valley.jpg     - "National Park (44335716442)", U.S. National Park Service
-sprague-lake-sunset.jpg      - "Sprague Lake at Sunset (29560309357)", U.S. National Park Service
 
 bk-blue-waves.jpg, bk-midnight-waves.jpg, bk-indigo-waves.jpg, bk-ice-waves.jpg
                              - generated for GlobalDLC in the style of BKClient's backgrounds

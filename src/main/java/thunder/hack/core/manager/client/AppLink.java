@@ -51,6 +51,9 @@ public final class AppLink {
     private static final long POLL_MS = 20_000L;
 
     private static volatile boolean banned;
+    /** This UID is locked to another computer (the server said hwid=mismatch). Kept in hwid.flag like the ban. */
+    private static volatile boolean hwidLocked;
+    private static String hwid;
     private static volatile int remoteRelease = -1;
     private static volatile String changelog = "";
     private static volatile String banReason = "";
@@ -68,6 +71,40 @@ public final class AppLink {
     public static boolean banned() {
         ClientUid.Licence licence = ClientUid.licence();
         return banned || (licence != null && licence.banned());
+    }
+
+    public static boolean hwidLocked() {
+        return hwidLocked;
+    }
+
+    /**
+     * This computer's fingerprint for the HWID lock: a SHA-256 of the Windows install id (MachineGuid) and the
+     * processor - nothing readable leaves the machine. Stays the same across restarts and game updates.
+     */
+    static synchronized String hwid() {
+        if (hwid != null) return hwid;
+        StringBuilder src = new StringBuilder();
+        try {
+            src.append(com.sun.jna.platform.win32.Advapi32Util.registryGetStringValue(
+                    com.sun.jna.platform.win32.WinReg.HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid"));
+        } catch (Throwable t) {
+            try {
+                src.append(Files.readString(Path.of("/etc/machine-id")).trim());
+            } catch (Throwable ignored) {
+                src.append(System.getProperty("user.name", "")).append(System.getProperty("os.name", ""));
+            }
+        }
+        src.append('|').append(System.getenv().getOrDefault("PROCESSOR_IDENTIFIER", System.getProperty("os.arch", "")))
+                .append('|').append(Runtime.getRuntime().availableProcessors());
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(src.toString().getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (int i = 0; i < 16; i++) hex.append(String.format("%02x", d[i]));
+            hwid = hex.toString();
+        } catch (Exception e) {
+            hwid = Integer.toHexString(src.toString().hashCode());
+        }
+        return hwid;
     }
 
     public static boolean updateReady() {
@@ -167,6 +204,7 @@ public final class AppLink {
 
     public static void start() {
         banned = Files.exists(dir().resolve("ban.flag"));
+        hwidLocked = Files.exists(dir().resolve("hwid.flag"));
         Thread t = new Thread(() -> {
             boolean first = true;
             while (true) {
@@ -190,7 +228,7 @@ public final class AppLink {
     private static void check(boolean startup) throws Exception {
         String uid = ClientUid.get();
         String url = address() + "/api/check?uid=" + URLEncoder.encode(uid == null ? "none" : uid, StandardCharsets.UTF_8)
-                + "&rel=" + installedRelease();
+                + "&rel=" + installedRelease() + "&hwid=" + hwid();
         HttpResponse<String> res = HTTP.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(6)).GET().build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (res.statusCode() != 200) return;
@@ -198,6 +236,7 @@ public final class AppLink {
         int rel = -1;
         boolean ban = false;
         String notes = "";
+        String hwidState = "none";
         for (String line : res.body().split("\n")) {
             int i = line.indexOf('=');
             if (i < 0) continue;
@@ -207,9 +246,11 @@ public final class AppLink {
                 case "banned" -> ban = v.equals("1") || v.equalsIgnoreCase("true");
                 case "changelog" -> notes = v.replace("\\n", "\n");
                 case "banReason" -> banReason = v;
+                case "hwid" -> hwidState = v;
             }
         }
         setBanned(ban);
+        setHwidLocked("mismatch".equals(hwidState));
         remoteRelease = rel;
         changelog = notes;
 
@@ -238,6 +279,17 @@ public final class AppLink {
         } catch (Exception ignored) {
             // app unreachable - try again on the next poll
         }
+    }
+
+    private static void setHwidLocked(boolean locked) throws IOException {
+        Path flag = dir().resolve("hwid.flag");
+        if (locked && !hwidLocked) {
+            Files.createDirectories(flag.getParent());
+            Files.writeString(flag, "hwid\n");
+        } else if (!locked && hwidLocked) {
+            Files.deleteIfExists(flag);
+        }
+        hwidLocked = locked;
     }
 
     private static void setBanned(boolean ban) throws IOException {
@@ -348,6 +400,18 @@ public final class AppLink {
                 mc.setScreen(new thunder.hack.gui.misc.BanScreen());
             return;
         }
+        if (hwidLocked) {
+            if (mc.world != null) {
+                mc.world.disconnect(net.minecraft.text.Text.literal("GlobalDLC: HWID"));
+                mc.disconnect(new thunder.hack.gui.misc.HwidScreen(), false);
+                return;
+            }
+            if (!(mc.currentScreen instanceof thunder.hack.gui.misc.HwidScreen))
+                mc.setScreen(new thunder.hack.gui.misc.HwidScreen());
+            return;
+        }
+        if (mc.currentScreen instanceof thunder.hack.gui.misc.HwidScreen)
+            mc.setScreen(new net.minecraft.client.gui.screen.TitleScreen());
         // ban lifted while the screen was up
         if (mc.currentScreen instanceof thunder.hack.gui.misc.BanScreen)
             mc.setScreen(new net.minecraft.client.gui.screen.TitleScreen());

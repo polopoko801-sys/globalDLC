@@ -915,6 +915,10 @@ public class AutoMarket
         // 4. Main automation controller tick
         autoMarketController.onTick();
 
+        // 4.1 Auto Sell tab: sell-only mode (no buying) while the scanner is off
+        if (autoSellController.isSellOnlyActive() && !autoMarketController.isActive())
+            autoSellController.onSellOnlyTick(itemRegistry.getValue());
+
         // 5. Handle reconnect \u2192 lobby flow
         // Start movement as soon as the reconnected player exists. Waiting only for
         // the action bar caused a race when its prompt arrived before this tick.
@@ -1017,6 +1021,7 @@ public class AutoMarket
 
     public void prepareForAutoLeave() {
         autoMarketController.cancel();
+        autoSellController.stopSellOnly();
         autoSellController.reset();
         lobbyController.stopAll();
         reconnectController.cancel();
@@ -1054,6 +1059,7 @@ public class AutoMarket
         autoMarketController.cancel();
         lobbyController.reset();
         reconnectController.reset();
+        autoSellController.stopSellOnly();
         autoSellController.reset();
         resetAntiAfkState();
 

@@ -121,9 +121,12 @@ public class JumpCircles extends Module {
             return;
         }
         classicCircles.clear();
-        boolean jumping = !mc.player.isOnGround() && !mc.player.isClimbing() && !mc.player.isSubmergedInWater();
-        if (jumping && !wasJumping) circles.add(new Ring(mc.player.getEntityPos().add(0, 0.01, 0)));
-        wasJumping = jumping;
+        boolean airborne = !mc.player.isOnGround() && !mc.player.isClimbing() && !mc.player.isSubmergedInWater();
+        // only a real jump: the tick you leave the ground you are moving UP. Walking or falling off a block also
+        // leaves the ground, but with no upward speed - that used to put a circle under you too.
+        boolean rising = mc.player.getVelocity().y > 0.1 || mc.player.getY() - mc.player.lastY > 0.02;
+        if (airborne && !wasJumping && rising) circles.add(new Ring(mc.player.getEntityPos().add(0, 0.01, 0)));
+        wasJumping = airborne;
         circles.removeIf(Ring::isExpired);
     }
 

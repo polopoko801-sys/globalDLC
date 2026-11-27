@@ -48,7 +48,7 @@ public class ModeElement extends AbstractElement {
         matrixStack.getMatrices().translate((float)(-tx), (float)(-ty));
 
         matrixStack.getMatrices().translate((float)((x + width - 14)), (float)(y + 4.5f));
-        context.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, TextureStorage.guiArrow, 0, 0, 0, 0, 6, 6, 6, 6);
+        thunder.hack.utility.render.GuiRender.clippedIcon(context, TextureStorage.guiArrow, 6f);
         matrixStack.getMatrices().translate((float)(-(x + width - 14)), (float)(-y - 4.5f));
 
         matrixStack.getMatrices().popMatrix();
@@ -76,19 +76,33 @@ public class ModeElement extends AbstractElement {
             pillY = pillY < 0f ? chosen : pillY + (chosen - pillY) * 0.25f;
 
             float visible = listHeight();
-            float pillTop = (float) (y + wheight + pillY * 12f);
-            if (pillY * 12f + 11f <= visible + 1f)
-                Render2DEngine.drawRound(context, x + 6f, pillTop, width - 12f, 11f, 3f,
+            float rh = rowH();
+            boolean thumbs = skyList();
+            float pillTop = (float) (y + wheight + pillY * rh);
+            if (pillY * rh + rh - 1f <= visible + 1f)
+                Render2DEngine.drawRound(context, x + 6f, pillTop, width - 12f, rh - 1f, 3f,
                         Render2DEngine.injectAlpha(color, Math.round(55 * amount)));
 
             for (int i = 0; i < modes.length; i++) {
-                if (i * 12f + 10f > visible) break;
+                if (i * rh + rh - 2f > visible) break;
                 float item = Math.clamp((amount * (modes.length + 2f) - i) / 3f, 0f, 1f);
                 if (item <= 0.02f) continue;
                 int a = Math.round(255 * item);
                 int c = i == chosen ? Render2DEngine.injectAlpha(color, a).getRGB() : new Color(255, 255, 255, a).getRGB();
-                float tx2 = x + width / 2f - FontRenderers.sf_medium_mini.getStringWidth(modes[i]) / 2f - (1f - item) * 8f;
-                FontRenderers.sf_medium_mini.drawString(matrixStack, modes[i], tx2, (float) (y + wheight + 2 + i * 12), c);
+                float rowY = (float) (y + wheight + i * rh);
+                if (thumbs) {
+                    // Custom Sky: a live thumbnail of the sky (the shader itself), the name beside it
+                    float tw = 40f, th = rh - 4f, tx3 = x + 9f - (1f - item) * 8f, ty3 = rowY + 1.5f;
+                    thunder.hack.features.modules.render.CustomSky.SkyMode sm =
+                            thunder.hack.features.modules.render.CustomSky.styleAsSkyMode(modes[i]);
+                    Render2DEngine.drawRound(context, tx3 - 0.6f, ty3 - 0.6f, tw + 1.2f, th + 1.2f, 2f, new Color(255, 255, 255, Math.round(40 * item)));
+                    if (sm == null || !thunder.hack.utility.render.SkyThumbnails.draw(context, sm, tx3, ty3, tw, th))
+                        Render2DEngine.drawRound(context, tx3, ty3, tw, th, 2f, new Color(120, 170, 230, Math.round(200 * item)));
+                    FontRenderers.sf_medium_mini.drawString(matrixStack, modes[i], tx3 + tw + 6f, rowY + rh / 2f - 1f, c);
+                } else {
+                    float tx2 = x + width / 2f - FontRenderers.sf_medium_mini.getStringWidth(modes[i]) / 2f - (1f - item) * 8f;
+                    FontRenderers.sf_medium_mini.drawString(matrixStack, modes[i], tx2, rowY + 2, c);
+                }
             }
         }
     }
@@ -111,7 +125,7 @@ public class ModeElement extends AbstractElement {
 
     /** The height the unrolled part takes right now - the panel lays the row out with this. */
     public float listHeight() {
-        return setting2.getModes().length * 12f * openAmount();
+        return setting2.getModes().length * rowH() * openAmount();
     }
 
     @Override
@@ -136,17 +150,28 @@ public class ModeElement extends AbstractElement {
 
         if (open) {
             double offsetY = 0;
+            float rh = rowH();
             for (int i = 0; i <= setting2.getModes().length - 1; i++) {
-                if (Render2DEngine.isHovered(mouseX, mouseY, x, y + wheight + offsetY, width, 12) && button == 0) {
+                if (Render2DEngine.isHovered(mouseX, mouseY, x, y + wheight + offsetY, width, rh) && button == 0) {
                     prevMode = setting2.currentEnumName();
                     animation2 = 0;
                     setting2.setEnumByNumber(i);
                     Managers.SOUND.playBoolean();
                 }
-                offsetY += 12;
+                offsetY += rh;
             }
         }
         return;
+    }
+
+    /** Custom Sky's mode lists show sky thumbnails, so their rows are taller. */
+    private boolean skyList() {
+        var sky = thunder.hack.core.manager.client.ModuleManager.customSky;
+        return sky != null && sky.isSkyList(setting2);
+    }
+
+    private float rowH() {
+        return skyList() ? 26f : 12f;
     }
 
     public void setWHeight(double height) {

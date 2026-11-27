@@ -137,6 +137,39 @@ public final class GuiRender {
         submitTextured(ctx, RenderPipelines.GUI_TEXTURED, texture, scissor, builder);
     }
 
+    /** BK's glow blend, {@code glBlendFunc(SRC_ALPHA, ONE)}: light adds up, but still fades with the alpha. */
+    public static final RenderPipeline GUI_TEXTURED_GLOW =
+            blendOf(RenderPipelines.GUI_TEXTURED, "gui_textured_glow", BlendFunction.LIGHTNING);
+
+    /**
+     * A {@code size} x {@code size} texture at (0, 0) in the current pose, clipped to the open Render2DEngine
+     * window. Vanilla drawTexture ignores that window, so a settings arrow scrolled out of a panel used to keep
+     * drawing outside it.
+     */
+    public static void clippedIcon(DrawContext ctx, Identifier texture, float size) {
+        Matrix3x2f pose = pose(ctx);
+        textured(ctx, texture, Render2DEngine.currentClip(), vc -> {
+            vertexTex(vc, pose, 0f, 0f, 0f, 0f, -1);
+            vertexTex(vc, pose, 0f, size, 0f, 1f, -1);
+            vertexTex(vc, pose, size, size, 1f, 1f, -1);
+            vertexTex(vc, pose, size, 0f, 1f, 0f, -1);
+        });
+    }
+
+    /** Untextured twin of {@link #GUI_TEXTURED_GLOW}: colour adds up as light, scaled by its alpha. */
+    public static final RenderPipeline GUI_GLOW = blendOf(RenderPipelines.GUI, "gui_glow", BlendFunction.LIGHTNING);
+
+    /** Untextured colored geometry blended SRC_ALPHA / ONE, like the world's glowing colour layers. */
+    public static void quadsGlow(DrawContext ctx, ScreenRect scissor, Consumer<VertexConsumer> builder) {
+        ScreenRect bounds = new ScreenRect(0, 0, ctx.getScaledWindowWidth(), ctx.getScaledWindowHeight());
+        ctx.state.addSimpleElement(new Element(GUI_GLOW, TextureSetup.empty(), builder, bounds, scissor));
+    }
+
+    /** Same as {@link #textured}, blended SRC_ALPHA / ONE (see {@link #GUI_TEXTURED_GLOW}). */
+    public static void texturedGlow(DrawContext ctx, Identifier texture, ScreenRect scissor, Consumer<VertexConsumer> builder) {
+        submitTextured(ctx, GUI_TEXTURED_GLOW, texture, scissor, builder);
+    }
+
     /** Same as {@link #textured}, but additively blended — for sprites that carry a black backdrop. */
     public static void texturedAdditive(DrawContext ctx, Identifier texture, ScreenRect scissor, Consumer<VertexConsumer> builder) {
         submitTextured(ctx, GUI_TEXTURED_ADDITIVE, texture, scissor, builder);

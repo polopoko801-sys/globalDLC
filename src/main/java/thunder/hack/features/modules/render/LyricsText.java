@@ -8,6 +8,7 @@ import thunder.hack.utility.spotify.SpotifyCard;
 import thunder.hack.utility.render.Render3DEngine;
 
 import java.awt.Color;
+import java.awt.Font;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -99,7 +100,8 @@ public class LyricsText extends Module {
      * A line on screen: its words, how they are grouped (one group for Line, a few words each for Split, one word
      * each for Scatter), the spot in the world each group is pinned to, when it is sung, and the highlighted word.
      */
-    private record Line(List<Word> words, List<int[]> groups, List<Vec3d> anchors, long startMs, long endMs, int highlight) {
+    private record Line(List<Word> words, List<int[]> groups, List<Vec3d> anchors, long startMs, long endMs, int highlight,
+                        List<float[]> boxes) {
     }
 
     /** The groups of a line for a layout: [first, last) word indices. Split cuts into pieces of two or three words. */
@@ -360,9 +362,14 @@ public class LyricsText extends Module {
         // word by word: every word gets its own spot, spread over the whole view
         List<int[]> groups = groupsFor(wordByWord.getValue() ? Layout.Scatter : layout.getValue(), words.size(), random);
         List<Vec3d> anchors = new ArrayList<>(groups.size());
-        for (int g = 0; g < groups.size(); g++) anchors.add(onScreen ? pickScreenSpot(anchors) : pickWorldSpot(anchors));
+        List<float[]> boxes = new ArrayList<>(groups.size());
+        for (int[] range : groups) {
+            float[] box = onScreen ? placeOnScreen(words, range, boxes) : placeInWorld(words, range, boxes);
+            boxes.add(box);
+            anchors.add(onScreen ? new Vec3d(box[0], box[1], -1) : worldPoint(box[1], box[0]));
+        }
         int hl = highlight.getValue() ? random.nextInt(words.size()) : -1;
-        line = new Line(words, groups, anchors, 0L, end, hl);
+        line = new Line(words, groups, anchors, 0L, end, hl, boxes);
     }
 
     /** Shows the words whose moment has come. */
@@ -423,6 +430,99 @@ public class LyricsText extends Module {
      * A random point anywhere on the screen, as fractions of its width and height (z = -1 marks it as a screen
      * spot), kept clear of the edges and, where it can be, of the spots the line already uses.
      */
+    /** The on-screen size a group is drawn at (the same rule drawGroups uses), in scaled pixels: {width, height}. */
+    private float[] groupPixels(List<Word> words, int[] range) {
+        float sw = mc.getWindow().getScaledWidth();
+        float total = groupWidth(words, range);
+        float s = Math.min(scale.getValue(), sw * 0.92f / total);
+        return new float[]{total * s, LINE_H * s * groupHeight(range)};
+    }
+
+    /** True when two boxes {cx, cy, halfW, halfH} overlap; {@code wrapX} wraps the x difference round 360 (yaw). */
+    private static boolean overlaps(float[] a, float[] b, boolean wrapX) {
+        float dx = Math.abs(a[0] - b[0]);
+        if (wrapX) dx = Math.min(dx, 360f - dx);
+        return dx < a[2] + b[2] && Math.abs(a[1] - b[1]) < a[3] + b[3];
+    }
+
+    /** How far a box is from overlapping any of the others (negative while it overlaps): used to keep the best try. */
+    private static float clearance(float[] box, List<float[]> others, boolean wrapX) {
+        float best = Float.MAX_VALUE;
+        for (float[] o : others) {
+            float dx = Math.abs(box[0] - o[0]);
+            if (wrapX) dx = Math.min(dx, 360f - dx);
+            float gx = dx - box[2] - o[2], gy = Math.abs(box[1] - o[1]) - box[3] - o[3];
+            best = Math.min(best, Math.max(gx, gy));
+        }
+        return best;
+    }
+
+    private List<float[]> occupied(List<float[]> taken) {
+        List<float[]> all = new ArrayList<>(taken);
+        if (leaving != null && leaving.boxes() != null) all.addAll(leaving.boxes());
+        return all;
+    }
+
+    /**
+     * World anchor: a spot in a {@link #fieldOfView}-wide field round where you look (yaw / pitch, degrees) whose
+     * box - the group's real width and height turned into degrees - overlaps no other word of this line or of the
+     * line still leaving. Returns {yaw, pitch, halfW, halfH}.
+     */
+    private float[] placeInWorld(List<Word> words, int[] range, List<float[]> taken) {
+        float[] px = groupPixels(words, range);
+        float vfov = mc.options.getFov().getValue();
+        float sw = mc.getWindow().getScaledWidth(), sh = mc.getWindow().getScaledHeight();
+        double hfov = Math.toDegrees(2 * Math.atan(Math.tan(Math.toRadians(vfov) / 2) * sw / Math.max(1f, sh)));
+        float pxPerDeg = (float) (sw / hfov);
+        float hw = px[0] / 2f / pxPerDeg + 1.5f, hh = px[1] / 2f / pxPerDeg + 1.2f;
+        float field = fieldOfView.getValue() * spread.getValue();
+        float vField = Math.min(vfov * 0.85f, Math.max(20f, field * 0.4f));
+        float yaw0 = mc.player.getYaw(), pitch0 = mc.player.getPitch();
+        List<float[]> others = occupied(taken);
+        float[] best = null;
+        float bestClear = -Float.MAX_VALUE;
+        for (int tries = 0; tries < 80; tries++) {
+            float yaw = yaw0 + (random.nextFloat() * 2f - 1f) * Math.max(0f, field / 2f - hw);
+            float pitch = Math.clamp(pitch0 + (random.nextFloat() * 2f - 1f) * Math.max(0f, vField / 2f - hh), -80f, 80f);
+            float[] box = {yaw, pitch, hw, hh};
+            float clear = clearance(box, others, true);
+            if (clear >= 0f) return box;
+            if (clear > bestClear) {
+                bestClear = clear;
+                best = box;
+            }
+        }
+        return best;
+    }
+
+    /** A point {@link #distance} blocks out along yaw / pitch from the camera. */
+    private Vec3d worldPoint(float pitch, float yaw) {
+        Vec3d eye = mc.getEntityRenderDispatcher().camera.getCameraPos();
+        return eye.add(Vec3d.fromPolar(pitch, yaw).multiply(distance.getValue()));
+    }
+
+    /** Screen anchor: a spot (fractions of the screen) whose box overlaps no other word. Returns {x, y, halfW, halfH}. */
+    private float[] placeOnScreen(List<Word> words, int[] range, List<float[]> taken) {
+        float[] px = groupPixels(words, range);
+        float sw = mc.getWindow().getScaledWidth(), sh = mc.getWindow().getScaledHeight();
+        float hw = px[0] / 2f / sw + 0.012f, hh = px[1] / 2f / sh + 0.012f;
+        List<float[]> others = occupied(taken);
+        float[] best = null;
+        float bestClear = -Float.MAX_VALUE;
+        for (int tries = 0; tries < 80; tries++) {
+            float x = hw + 0.02f + random.nextFloat() * Math.max(0f, 1f - 2f * hw - 0.04f);
+            float y = hh + 0.04f + random.nextFloat() * Math.max(0f, 0.9f - 2f * hh);
+            float[] box = {x, y, hw, hh};
+            float clear = clearance(box, others, false);
+            if (clear >= 0f) return box;
+            if (clear > bestClear) {
+                bestClear = clear;
+                best = box;
+            }
+        }
+        return best;
+    }
+
     private Vec3d pickScreenSpot(List<Vec3d> taken) {
         Vec3d best = null;
         double bestGap = -1;
@@ -522,38 +622,62 @@ public class LyricsText extends Module {
      */
     public void drawGroups(DrawContext context, List<Word> words, List<int[]> groups, float[][] centres, long now,
                            long exitAt, float baseScale, int highlightIndex, float fade) {
-        var font = mc.textRenderer;
         float sw = mc.getWindow().getScaledWidth();
-        int space = font.getWidth(" ");
+        float space = textWidth(font.getValue(), " ");
         for (int g = 0; g < groups.size(); g++) {
             float[] c = centres[g];
             if (c == null) continue;
             int[] range = groups.get(g);
-            int total = -space;
-            for (int i = range[0]; i < range[1]; i++) total += font.getWidth(words.get(i).text) + space;
+            float total = groupWidth(words, range);
             // never wider than the screen: a long line shrinks instead of running off the sides
-            float s = Math.min(baseScale, sw * 0.92f / Math.max(1, total));
+            float s = Math.min(baseScale, sw * 0.92f / Math.max(1f, total));
             float x = c[0] - total * s / 2f;
-            float y = c[1] - font.fontHeight * s / 2f;
+            float y = c[1] - LINE_H * s / 2f;
             float cursor = 0f;
             for (int i = range[0]; i < range[1]; i++) {
                 Word w = words.get(i);
-                int width = font.getWidth(w.text);
+                boolean big = isBig(i);
+                float width = wordWidth(w.text, big);
                 // leaving: each word exits a beat after the previous one - it fades, shrinks a little and drops
                 float gone = exitAt == 0L ? 0f
                         : easeOutCubic(Math.clamp((now - exitAt - i * EXIT_STAGGER_MS) / OUT_MS, 0f, 1f));
                 if (gone < 0.99f && w.appearedAt != 0L)
-                    drawArriving(context, w, i, i == highlightIndex, x + (cursor + width / 2f) * s, y + font.fontHeight * s / 2f,
+                    drawArriving(context, w, i, i == highlightIndex, big, x + (cursor + width / 2f) * s, y + LINE_H * s / 2f,
                             s, now, gone, fade);
                 cursor += width + space;
             }
         }
     }
 
+    /** Every {@link #bigEvery}-th word of a line is the big one (in its own colour, font and size). */
+    private boolean isBig(int index) {
+        int n = bigEvery.getValue();
+        return bigWords.getValue() && n > 0 && index % n == n - 1;
+    }
+
+    /** A word's width in layout units, at its own size and in its own font. */
+    private float wordWidth(String text, boolean big) {
+        return big ? textWidth(bigFont.getValue(), text) * bigScale.getValue() : textWidth(font.getValue(), text);
+    }
+
+    /** The width a group of words takes, spaces included. */
+    private float groupWidth(List<Word> words, int[] range) {
+        float space = textWidth(font.getValue(), " ");
+        float total = -space;
+        for (int i = range[0]; i < range[1]; i++) total += wordWidth(words.get(i).text, isBig(i)) + space;
+        return Math.max(1f, total);
+    }
+
+    /** The tallest word of a group, in line heights (a big word makes its group taller). */
+    private float groupHeight(int[] range) {
+        float h = 1f;
+        for (int i = range[0]; i < range[1]; i++) if (isBig(i)) h = Math.max(h, bigScale.getValue());
+        return h;
+    }
+
     /** One word in its arrival animation, with its colour. */
-    private void drawArriving(DrawContext context, Word w, int index, boolean highlighted, float cx, float cy, float s,
+    private void drawArriving(DrawContext context, Word w, int index, boolean highlighted, boolean big, float cx, float cy, float s,
                               long now, float gone, float fade) {
-        var font = mc.textRenderer;
         float age = now - w.appearedAt;
         float t = easeOutCubic(Math.clamp(age / IN_MS, 0f, 1f));
         float alpha = t, scaleMul = 1f, dx = 0f, dy = 0f;
@@ -562,7 +686,7 @@ public class LyricsText extends Module {
             case Pop -> {
                 float raw = Math.clamp(age / (IN_MS * 1.6f), 0f, 1f);
                 scaleMul = 0.82f + 0.18f * easeOutBack(raw);
-                dy = (1f - t) * font.fontHeight * 0.45f * s;
+                dy = (1f - t) * LINE_H * 0.45f * s;
             }
             case Fade -> alpha = easeOutCubic(Math.clamp(age / (IN_MS * 1.8f), 0f, 1f));
             case Slide -> dx = -(1f - t) * 14f * s;
@@ -572,12 +696,14 @@ public class LyricsText extends Module {
             }
         }
         if (highlighted) scaleMul *= 1.15f;
+        if (big) scaleMul *= bigScale.getValue();
         float glowAmt = glow.getValue() ? 1f - Math.clamp(age / 520f, 0f, 1f) : 0f;
-        float drop = gone * font.fontHeight * 0.7f * s;
-        Color col = colorFor(index, highlighted, now);
+        float drop = gone * LINE_H * 0.7f * s;
+        Color col = big ? bigColor.getValue().getColorObject() : colorFor(index, highlighted, now);
         drawWord(context, w.text, chars, cx + dx, cy + dy + drop, s * scaleMul * (1f - 0.15f * gone),
                 alpha * fade * (1f - gone), glowAmt * glowAmt * fade * (1f - gone), col,
-                highlighted ? highlightColor.getValue().getColorObject() : glowColor(col));
+                highlighted ? highlightColor.getValue().getColorObject() : glowColor(col),
+                big ? bigFont.getValue() : font.getValue());
     }
 
     private static Color glowColor(Color text) {
@@ -605,10 +731,112 @@ public class LyricsText extends Module {
         };
     }
 
+    /* ------------------------------------------------------------------ */
+    /* Fonts                                                               */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * The typeface. Minecraft is the game's pixel font; the rest are smooth vector fonts - the client's own (SF Pro in
+     * four weights, Montserrat, Comfortaa, ...) and the ones every Windows has (Impact, Arial Black, Segoe UI Black,
+     * Bahnschrift, Georgia, Consolas, scripts). A system font that is missing falls back to a plain sans.
+     */
+    public enum TextFont {
+        Minecraft("Minecraft", null, null, 0),
+        SF("SF Pro", "assets/bkclient/fonts/regular.otf", null, 0),
+        SFMedium("SF Medium", "assets/bkclient/fonts/medium.otf", null, 0),
+        SFSemiBold("SF Semibold", "assets/bkclient/fonts/semi_bold.otf", null, 0),
+        SFBold("SF Bold", "assets/bkclient/fonts/bold.otf", null, 0),
+        Montserrat("Montserrat", "assets/gombal/fonts/monsterrat.ttf", null, 0),
+        MontserratBold("Montserrat Bold", "assets/gombal/fonts/mntsb.ttf", null, 0),
+        Comfortaa("Comfortaa", "assets/gombal/fonts/comfortaa.ttf", null, 0),
+        Neverlose("Neverlose", "assets/gombal/fonts/neverlose500.ttf", null, 0),
+        ProFont("ProFont", "assets/gombal/fonts/profont.ttf", null, 0),
+        Glitched("Glitched", "assets/gombal/fonts/glitched.ttf", null, 0),
+        Impact("Impact", null, "Impact", Font.PLAIN),
+        ArialBlack("Arial Black", null, "Arial Black", Font.PLAIN),
+        SegoeBlack("Segoe Black", null, "Segoe UI Black", Font.PLAIN),
+        SegoeBold("Segoe Bold", null, "Segoe UI", Font.BOLD),
+        Bahnschrift("Bahnschrift", null, "Bahnschrift", Font.BOLD),
+        Trebuchet("Trebuchet", null, "Trebuchet MS", Font.BOLD),
+        Verdana("Verdana", null, "Verdana", Font.BOLD),
+        Georgia("Georgia", null, "Georgia", Font.BOLD),
+        TimesBold("Times", null, "Times New Roman", Font.BOLD),
+        Consolas("Consolas", null, "Consolas", Font.BOLD),
+        Courier("Courier", null, "Courier New", Font.BOLD),
+        ComicSans("Comic Sans", null, "Comic Sans MS", Font.BOLD),
+        SegoeScript("Script", null, "Segoe Script", Font.BOLD),
+        SegoePrint("Print", null, "Segoe Print", Font.BOLD),
+        InkFree("Ink Free", null, "Ink Free", Font.BOLD),
+        Gabriola("Gabriola", null, "Gabriola", Font.PLAIN);
+
+        public final String label;
+        final String resource, system;
+        final int awtStyle;
+
+        TextFont(String label, String resource, String system, int awtStyle) {
+            this.label = label;
+            this.resource = resource;
+            this.system = system;
+            this.awtStyle = awtStyle;
+        }
+    }
+
+    public final Setting<TextFont> font = new Setting<>("Font", TextFont.SFBold);
+
+    /** Every few words one is drawn bigger, in its own colour and font. */
+    public final Setting<Boolean> bigWords = new Setting<>("BigWords", false);
+    public final Setting<Integer> bigEvery = new Setting<>("BigEvery", 4, 2, 10, v -> bigWords.getValue());
+    public final Setting<Float> bigScale = new Setting<>("BigScale", 1.6f, 1.1f, 3f, v -> bigWords.getValue());
+    public final Setting<thunder.hack.setting.impl.ColorSetting> bigColor =
+            new Setting<>("BigColor", new thunder.hack.setting.impl.ColorSetting(0xFFFF4FD8), v -> bigWords.getValue());
+    public final Setting<TextFont> bigFont = new Setting<>("BigFont", TextFont.Impact, v -> bigWords.getValue());
+
+    /** World anchor: how wide a field around where you look the words spread over, in degrees. */
+    public final Setting<Float> fieldOfView = new Setting<>("FieldOfView", 150f, 40f, 180f);
+
+    /** Line height the layout works in (the vanilla font's 9), so every typeface is placed and sized alike. */
+    private static final float LINE_H = 9f;
+    /** Smooth fonts are baked at this size; drawn scaled, FontRenderer re-bakes them at the size they appear. */
+    private static final float FONT_PX = 10f;
+    private static final java.util.Map<TextFont, thunder.hack.gui.font.FontRenderer> FONTS = new java.util.EnumMap<>(TextFont.class);
+
+    /** The smooth renderer for the chosen font, or null for the Minecraft font (or one that cannot be loaded). */
+    private static thunder.hack.gui.font.FontRenderer smooth(TextFont tf) {
+        if (tf == TextFont.Minecraft) return null;
+        return FONTS.computeIfAbsent(tf, LyricsText::loadFont);
+    }
+
+    private static thunder.hack.gui.font.FontRenderer loadFont(TextFont tf) {
+        try {
+            Font base;
+            if (tf.resource != null) {
+                try (java.io.InputStream in = LyricsText.class.getClassLoader().getResourceAsStream(tf.resource)) {
+                    if (in == null) return thunder.hack.gui.font.FontRenderers.sf_bold;
+                    base = Font.createFont(Font.TRUETYPE_FONT, in);
+                }
+            } else {
+                base = new Font(tf.system, tf.awtStyle, 1);
+            }
+            return new thunder.hack.gui.font.FontRenderer(base.deriveFont(tf.awtStyle, FONT_PX), FONT_PX);
+        } catch (Exception e) {
+            return thunder.hack.gui.font.FontRenderers.sf_bold;
+        }
+    }
+
+    private static float textWidth(TextFont tf, String s) {
+        var fr = smooth(tf);
+        return fr == null ? mc.textRenderer.getWidth(s) : fr.getStringWidth(s);
+    }
+
     private void drawWord(DrawContext context, String word, int chars, float cx, float cy, float s, float alpha, float glowAmt,
-                          Color color, Color glowCol) {
+                          Color color, Color glowCol, TextFont tf) {
         int a = Math.round(255 * Math.clamp(alpha, 0f, 1f));
         if (a <= 4) return;
+        var fr = smooth(tf);
+        if (fr != null) {
+            drawSmoothWord(context, fr, word, chars, cx, cy, s, a, glowAmt, color, glowCol, alpha);
+            return;
+        }
         var font = mc.textRenderer;
         int w = font.getWidth(word);
         String shown = chars >= word.length() ? word : word.substring(0, chars);
@@ -683,6 +911,92 @@ public class LyricsText extends Module {
                 thunder.hack.utility.render.Render2DEngine.drawRoundSmooth(context, bx, by, bw, bh, 4f, new Color(12, 12, 12, Math.round(a * 0.3f)));
                 context.drawText(font, shown, x, y, main, true);
             }
+        }
+    }
+
+    /**
+     * A word in a smooth font. Every style is built from copies offset by fractions of a pixel, so outlines are
+     * even all round and Neon is a soft, wide bloom fading out from the letters instead of a blocky pixel ring.
+     */
+    private void drawSmoothWord(DrawContext context, thunder.hack.gui.font.FontRenderer fr, String word, int chars,
+                                float cx, float cy, float s, int a, float glowAmt, Color color, Color glowCol, float alpha) {
+        String shown = chars >= word.length() ? word : word.substring(0, chars);
+        float w = fr.getStringWidth(word), sw = fr.getStringWidth(shown);
+        var m = context.getMatrices();
+        m.pushMatrix();
+        m.translate(cx, cy);
+        m.scale(s, s);
+        try {
+            float x = -w / 2f, y = -fr.getCapCenter();
+            int rgb = color.getRGB() & 0xFFFFFF;
+            int main = (a << 24) | rgb;
+            if (glowAmt > 0.02f) bloom(context, fr, shown, x, y, glowCol, Math.round(255 * glowAmt * Math.clamp(alpha, 0f, 1f)), 1f);
+            switch (style.getValue()) {
+                case Outline -> {
+                    ringF(context, fr, shown, x, y, 0.55f, 12, Math.round(a * 0.85f) << 24);
+                    fr.drawString(context, shown, x, y, main);
+                }
+                case Shadow -> {
+                    fr.drawString(context, shown, x + 0.7f, y + 0.7f, Math.round(a * 0.6f) << 24);
+                    fr.drawString(context, shown, x, y, main);
+                }
+                case Plain -> fr.drawString(context, shown, x, y, main);
+                case Neon -> {
+                    // a wide soft bloom in the word's colour, then a white-hot core with a thin coloured edge
+                    bloom(context, fr, shown, x, y, color, a, 1.4f);
+                    ringF(context, fr, shown, x, y, 0.35f, 12, (Math.round(a * 0.7f) << 24) | rgb);
+                    Color core = mixColor(color, Color.WHITE, 0.7f);
+                    fr.drawString(context, shown, x, y, (a << 24) | (core.getRGB() & 0xFFFFFF));
+                }
+                case Extrude -> {
+                    for (int d = 8; d >= 1; d--) {
+                        Color sh = mixColor(color, Color.BLACK, 0.45f + 0.05f * d);
+                        fr.drawString(context, shown, x + d * 0.3f, y + d * 0.3f, (a << 24) | (sh.getRGB() & 0xFFFFFF));
+                    }
+                    fr.drawString(context, shown, x, y, main);
+                }
+                case ColorOutline -> {
+                    Color edge = mixColor(color, Color.BLACK, 0.55f);
+                    ringF(context, fr, shown, x, y, 0.6f, 12, (Math.round(a * 0.95f) << 24) | (edge.getRGB() & 0xFFFFFF));
+                    fr.drawString(context, shown, x, y, main);
+                }
+                case Bubble -> {
+                    thunder.hack.utility.render.Render2DEngine.drawRoundSmooth(context, x - 4f, y - 3.5f, sw + 8f, LINE_H + 5f, 4.5f,
+                            new Color(10, 10, 14, Math.round(a * 0.7f)));
+                    fr.drawString(context, shown, x, y, main);
+                }
+                case Glass -> {
+                    float bx = x - 4f, by = y - 3.5f, bw = sw + 8f, bh = LINE_H + 5f, fa = a / 255f;
+                    if (!thunder.hack.utility.render.BkLiquidGlass.glass(context, bx, by, bw, bh, 4.5f,
+                            thunder.hack.utility.render.BkLiquidGlass.DISTORTION, fa))
+                        thunder.hack.utility.render.Render2DEngine.drawRoundSmooth(context, bx, by, bw, bh, 4.5f, new Color(20, 20, 26, Math.round(a * 0.6f)));
+                    thunder.hack.utility.render.Render2DEngine.drawRoundSmooth(context, bx, by, bw, bh, 4.5f, new Color(12, 12, 12, Math.round(a * 0.3f)));
+                    fr.drawString(context, shown, x + 0.5f, y + 0.5f, Math.round(a * 0.5f) << 24);
+                    fr.drawString(context, shown, x, y, main);
+                }
+            }
+        } finally {
+            m.popMatrix();
+        }
+    }
+
+    /** Copies of the text round a circle of {@code r}: an even outline. */
+    private static void ringF(DrawContext context, thunder.hack.gui.font.FontRenderer fr, String s, float x, float y, float r, int steps, int argb) {
+        for (int k = 0; k < steps; k++) {
+            double ang = Math.PI * 2 * k / steps;
+            fr.drawString(context, s, x + (float) Math.cos(ang) * r, y + (float) Math.sin(ang) * r, argb);
+        }
+    }
+
+    /** A soft glow: rings of faint copies growing outward, each fainter than the one inside it. */
+    private static void bloom(DrawContext context, thunder.hack.gui.font.FontRenderer fr, String s, float x, float y, Color c, int a, float reach) {
+        int rgb = c.getRGB() & 0xFFFFFF;
+        float[] radii = {0.6f, 1.1f, 1.7f, 2.4f};
+        float[] alphas = {0.22f, 0.13f, 0.08f, 0.045f};
+        for (int i = 0; i < radii.length; i++) {
+            int ga = Math.round(a * alphas[i]);
+            if (ga <= 1) continue;
+            ringF(context, fr, s, x, y, radii[i] * reach, 12, (ga << 24) | rgb);
         }
     }
 

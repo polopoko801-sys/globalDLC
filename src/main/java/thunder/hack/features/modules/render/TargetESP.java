@@ -66,7 +66,8 @@ public class TargetESP extends Module {
     private final Setting<Float> scanWidth = new Setting<>("ScanWidth", 30f, 5f, 80f, v -> mode.is(Mode.FragScan));
     private final Setting<Float> scanStrength = new Setting<>("ScanStrength", 1f, 0.1f, 2f, v -> mode.is(Mode.FragScan));
     private final Setting<Design> design =new Setting<>("Design", Design.Marker, v -> mode.is(Mode.Marker));
-    private final Setting<MarkerMotion> animationStyle = new Setting<>("AnimationStyle", MarkerMotion.Nursultan, v -> mode.is(Mode.Marker));
+    // Marker is always ONE marker on the middle of the target; the circling variants are no longer offered
+    private final Setting<MarkerMotion> animationStyle = new Setting<>("AnimationStyle", MarkerMotion.Nursultan, v -> false);
     private final Setting<Boolean> players = new Setting<>("Players", true, v -> targetSource.is(Source.Crosshair));
     private final Setting<Boolean> mobs = new Setting<>("Mobs", true, v -> targetSource.is(Source.Crosshair));
     private final Setting<Float> speed = new Setting<>("Speed", 0.5f, 0.1f, 1.0f);
@@ -119,9 +120,10 @@ public class TargetESP extends Module {
         return 3f * (1f - t) * (1f - t) * t * y1 + 3f * (1f - t) * t * t * y2 + t * t * t;
     }
 
-    private final Anim animation = new Anim(300L, TargetESP::figmaEaseInOut);
-    private final Anim moving = new Anim(70L, t -> t);
-    private final Anim markerRotation = new Anim(50L, t -> t);
+    // not final: the click GUI preview swaps in its own set while it draws, so it never speeds up the world's
+    private Anim animation = new Anim(300L, TargetESP::figmaEaseInOut);
+    private Anim moving = new Anim(70L, t -> t);
+    private Anim markerRotation = new Anim(50L, t -> t);
 
     private LivingEntity target;
     private LivingEntity prevTarget;
@@ -172,7 +174,25 @@ public class TargetESP extends Module {
                 RenderSetup.builder(colorPipeline("pipeline/bk_target_color_" + suffix(d), d)).build()));
     }
 
-    private static RenderLayer colorLayer(boolean depth) {
+    /** BK's cube edges: DEBUG_LINES (1 px), POSITION_COLOR, glBlendFunc(SRC_ALPHA, ONE), depth tested, no depth write. */
+    private static RenderLayer cubeLineLayer;
+
+    static RenderLayer cubeLines() {
+        if (cubeLineLayer == null) {
+            RenderPipeline p = RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
+                    .withLocation(Identifier.of("gombal", "pipeline/bk_target_cube_lines"))
+                    .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.DEBUG_LINES)
+                    .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                    .withDepthWrite(false)
+                    .withCull(false)
+                    .withBlend(BlendFunction.LIGHTNING)
+                    .build();
+            cubeLineLayer = RenderLayer.of("bk_target_cube_lines", RenderSetup.builder(p).build());
+        }
+        return cubeLineLayer;
+    }
+
+    static RenderLayer colorLayer(boolean depth) {
         return colorLayer(depth ? DepthTestFunction.LEQUAL_DEPTH_TEST : DepthTestFunction.NO_DEPTH_TEST);
     }
 
@@ -187,7 +207,7 @@ public class TargetESP extends Module {
         return sampler;
     }
 
-    private static RenderLayer spriteLayer(Identifier texture, DepthTestFunction depth) {
+    static RenderLayer spriteLayer(Identifier texture, DepthTestFunction depth) {
         RenderPipeline pipeline = SPRITE_PIPELINES.computeIfAbsent(depth, d -> spritePipeline("pipeline/bk_target_sprite_" + suffix(d), d));
         return SPRITE_LAYERS.computeIfAbsent(depth, d -> new HashMap<>()).computeIfAbsent(texture, id ->
                 RenderLayer.of("bk_target_sprite_" + suffix(depth) + "_" + id.getPath(),
@@ -200,6 +220,7 @@ public class TargetESP extends Module {
         final VertexConsumer buffer;
         final Matrix4f view;
         final Quaternionf rotation;
+        final Identifier texture;
         final Vector3f corner = new Vector3f();
 
         SpriteBatch(Identifier texture, boolean depth) {
@@ -207,16 +228,46 @@ public class TargetESP extends Module {
         }
 
         SpriteBatch(Identifier texture, DepthTestFunction depth) {
+            this.texture = texture;
+            if (previewing) {
+                // the click GUI preview: the same sprites, projected through the virtual camera (see previewQuad)
+                layer = null;
+                buffer = null;
+                view = null;
+                rotation = null;
+                return;
+            }
             layer = spriteLayer(texture, depth);
             buffer = Render3DUtil.buffer(layer);
             view = viewMatrix();
             rotation = mc.gameRenderer.getCamera().getRotation();
         }
 
+        /** Preview: a camera-facing square, its corners offset in the screen plane (the virtual camera is axis-aligned). */
+        private void previewSprite(double x, double y, double z, float h, float cos, float sin, boolean flip, int argb) {
+            if (z <= 0.05) return;
+            float[][] offsets = {{-h, -h}, {h, -h}, {h, h}, {-h, h}};
+            float[][] uvs = flip ? new float[][]{{0, 0}, {1, 0}, {1, 1}, {0, 1}} : new float[][]{{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+            float[] xy = new float[8], uv = new float[8];
+            for (int i = 0; i < 4; i++) {
+                float ox = offsets[i][0] * cos - offsets[i][1] * sin, oy = offsets[i][0] * sin + offsets[i][1] * cos;
+                // camera right is screen right, camera up is screen up
+                xy[i * 2] = previewX(x, z) + ox * previewScale(z);
+                xy[i * 2 + 1] = previewY(y, z) - oy * previewScale(z);
+                uv[i * 2] = uvs[i][0];
+                uv[i * 2 + 1] = uvs[i][1];
+            }
+            previewQuads.add(new PreviewQuad(texture, xy, uv, new int[]{argb, argb, argb, argb}, (float) z));
+        }
+
         /** A camera-facing square of side {@code size} centred on (x, y, z), camera-relative. */
         void billboard(double x, double y, double z, float size, int argb, boolean flip) {
             if (size <= 0f || (argb >>> 24) == 0) return;
             float h = size / 2f;
+            if (previewing) {
+                previewSprite(x, y, z, h, 1f, 0f, flip, argb);
+                return;
+            }
             float[][] offsets = {{-h, -h}, {h, -h}, {h, h}, {-h, h}};
             float[][] uvs = flip ? new float[][]{{0, 0}, {1, 0}, {1, 1}, {0, 1}} : new float[][]{{0, 1}, {1, 1}, {1, 0}, {0, 0}};
             for (int i = 0; i < 4; i++) {
@@ -231,6 +282,10 @@ public class TargetESP extends Module {
         void billboardRotated(double x, double y, double z, float size, float angle, int argb, boolean flip) {
             if (size <= 0f || (argb >>> 24) == 0) return;
             float h = size / 2f, cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
+            if (previewing) {
+                previewSprite(x, y, z, h, cos, sin, flip, argb);
+                return;
+            }
             float[][] offsets = {{-h, -h}, {h, -h}, {h, h}, {-h, h}};
             float[][] uvs = flip ? new float[][]{{0, 0}, {1, 0}, {1, 1}, {0, 1}} : new float[][]{{0, 1}, {1, 1}, {1, 0}, {0, 0}};
             for (int i = 0; i < 4; i++) {
@@ -243,11 +298,149 @@ public class TargetESP extends Module {
         }
 
         void flush() {
-            Render3DUtil.flush(layer);
+            if (layer != null) Render3DUtil.flush(layer);
         }
     }
 
-    private static Matrix4f viewMatrix() {
+    /* ------------------------------------------------------------------ */
+    /* Click GUI preview: the world effect, 1:1, through a virtual camera   */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * One quad of the effect as the preview draws it: screen corners, texture coordinates, a colour per corner and
+     * its depth (blocks from the virtual camera). {@code texture} null = a plain colour quad (Ring's band).
+     */
+    public record PreviewQuad(Identifier texture, float[] xy, float[] uv, int[] argb, float depth) {
+    }
+
+    /** How far the virtual camera stands from the target, in blocks. */
+    public static final double PREVIEW_DIST = 4.2;
+
+    private boolean previewing;
+    private final java.util.List<PreviewQuad> previewQuads = new java.util.ArrayList<>();
+    private float previewCx, previewCy, previewFocal;
+    private Anim pvAnimation = new Anim(300L, TargetESP::figmaEaseInOut);
+    private Anim pvMoving = new Anim(70L, t -> t);
+    private Anim pvMarkerRotation = new Anim(50L, t -> t);
+
+    private float previewScale(double z) {
+        return (float) (previewFocal / z);
+    }
+
+    /** Facing +z the way Minecraft does, +x is on your left - so screen x runs against it. */
+    private float previewX(double x, double z) {
+        return previewCx - (float) x * previewScale(z);
+    }
+
+    private float previewY(double y, double z) {
+        return previewCy - (float) y * previewScale(z);
+    }
+
+    /** True for the modes the preview draws with the world's own code (everything but Cubes and FragScan). */
+    public boolean previewExact() {
+        Mode m = mode.getValue();
+        return m != Mode.Cubes && m != Mode.FragScan;
+    }
+
+    /**
+     * A refracting lens of Crystals / Glass Ghosts on the preview: screen centre and radius, its depth, and how
+     * strongly it bends what is behind it. The world bends the scene in a post pass; the preview draws each lens
+     * as a round pane of liquid glass at the same spot and size.
+     */
+    public record PreviewLens(float x, float y, float radius, float depth, float strength) {
+    }
+
+    private final java.util.List<PreviewLens> previewLenses = new java.util.ArrayList<>();
+
+    public java.util.List<PreviewLens> previewLenses() {
+        return new java.util.ArrayList<>(previewLenses);
+    }
+
+    private void previewLens(Vec3d p, float radiusBlocks) {
+        if (!distortion.getValue() || p.z <= 0.05) return;
+        float strength = distortionStrength.getValue() * animation.value;
+        if (strength <= 0.001f) return;
+        previewLenses.add(new PreviewLens(previewX(p.x, p.z), previewY(p.y, p.z), radiusBlocks * previewScale(p.z), (float) p.z, strength));
+    }
+
+    /** Crystals and Glass Ghosts, the world's own code: sprites and crystals as quads, the lenses where the world puts them. */
+    private void previewRefractive(LivingEntity t) {
+        Vec3d origin = relative(t);
+        float fade = animation.value;
+        effectPassAlpha = 1;
+        if (mode.is(Mode.GlassGhosts)) {
+            java.util.List<GhostSample> samples = createGlassGhosts(t, origin);
+            drawGlassGhosts(samples, DepthTestFunction.LEQUAL_DEPTH_TEST);
+            for (GhostSample s : samples)
+                if (s.index() % 3 == 0) previewLens(s.position(), s.size() * (0.65F + s.opacity() * 0.5F));
+        } else {
+            drawCrystals(t, DepthTestFunction.LEQUAL_DEPTH_TEST);
+            float scale = size.getValue();
+            float radius = t.getWidth() * 1.5F * scale * (1.2F - 0.5F * fade);
+            for (int angle = 0; angle < 360; angle += 20) {
+                double phase = Math.toRadians(angle + moving.value * 0.3F);
+                previewLens(origin.add(Math.sin(phase) * radius, 0.1F + t.getHeight() * Math.abs(Math.sin(angle)),
+                        Math.cos(phase) * radius), 0.45F * scale);
+            }
+        }
+    }
+
+    /**
+     * Runs this frame of the effect on {@code fake} with the world's own drawing code and returns its quads, projected
+     * for a target whose middle sits at (cx, midY) and which is {@code pxPerBlock} pixels per block tall on screen.
+     * The preview's animation state is its own, so drawing it never changes the speed of the effect in the world.
+     */
+    public java.util.List<PreviewQuad> renderPreview(LivingEntity fake, float cx, float midY, float pxPerBlock) {
+        previewQuads.clear();
+        previewLenses.clear();
+        if (!previewExact()) return java.util.List.of();
+        Anim wa = animation, wm = moving, wr = markerRotation;
+        animation = pvAnimation;
+        moving = pvMoving;
+        markerRotation = pvMarkerRotation;
+        previewing = true;
+        try {
+            previewCx = cx;
+            previewCy = midY;
+            previewFocal = (float) (pxPerBlock * PREVIEW_DIST);
+            animation.update(1f);
+            float speedMul = speed.getValue();
+            if (mode.is(Mode.Crystals)) speedMul *= 2.0F;
+            moving.update(moving.value + 10.0f * speedMul + 50.0f * speedMul);
+            markerRotation.update(markerRotation.value + 5.0f * speedMul);
+            switch (mode.getValue()) {
+                case Crystals, GlassGhosts -> previewRefractive(fake);
+                case Circles -> drawCircles(fake, false);
+                case Ring -> drawRing(fake, false);
+                case Ring2 -> drawRing2(fake, false);
+                case Ghosts -> drawGhostsVurst(fake, false);
+                case Marker -> drawMarker(fake, false);
+                default -> drawGhosts(fake, false);
+            }
+        } finally {
+            previewing = false;
+            animation = wa;
+            moving = wm;
+            markerRotation = wr;
+        }
+        return new java.util.ArrayList<>(previewQuads);
+    }
+
+    /** Preview: one colour quad of a band (camera-relative corners). */
+    private void previewColorQuad(double[] p, int[] argb) {
+        float[] xy = new float[8];
+        double depth = 0;
+        for (int i = 0; i < 4; i++) {
+            double z = p[i * 3 + 2];
+            if (z <= 0.05) return;
+            xy[i * 2] = previewX(p[i * 3], z);
+            xy[i * 2 + 1] = previewY(p[i * 3 + 1], z);
+            depth += z / 4.0;
+        }
+        previewQuads.add(new PreviewQuad(null, xy, new float[8], argb, (float) depth));
+    }
+
+    static Matrix4f viewMatrix() {
         Camera camera = mc.gameRenderer.getCamera();
         MatrixStack matrices = new MatrixStack();
         matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(camera.getPitch()));
@@ -329,6 +522,8 @@ public class TargetESP extends Module {
     /* ------------------------------------------------------------------ */
 
     private Vec3d relative(LivingEntity t) {
+        // preview: the virtual camera stands PREVIEW_DIST in front of the target, level with its middle
+        if (previewing) return new Vec3d(0, -t.getHeight() / 2.0, PREVIEW_DIST);
         return getRenderPos(t).subtract(mc.gameRenderer.getCamera().getCameraPos());
     }
 
@@ -382,7 +577,7 @@ public class TargetESP extends Module {
         float width = t.getWidth() * 1.4f * getSizeMapped();
         int argb = withAlpha(color, (int) (255.0f * animation.value));
 
-        if (animationStyle.is(MarkerMotion.Nursultan)) {
+        if (true) {
             // one camera-facing marker on the target's centre, spinning, growing in and turning red on hits
             float hurt = changeColorOnDamage.getValue() ? MathHelper.clamp(t.hurtTime / 10.0F, 0.0F, 1.0F) : 0.0F;
             Color tinted = new Color(
@@ -499,6 +694,22 @@ public class TargetESP extends Module {
         int glowAlpha = clamp255(145.0f * alphaValue) << 24;
         int coreAlpha = clamp255(17.1f * alphaValue) << 24;
 
+        if (previewing) {
+            // the same band and lower-edge line, through the preview's camera
+            for (int i = 0; i < 360; i++) {
+                double a0 = Math.toRadians(i), a1 = Math.toRadians(i + 1);
+                double x0 = rel.x + Math.cos(a0) * radius, z0 = rel.z + Math.sin(a0) * radius;
+                double x1 = rel.x + Math.cos(a1) * radius, z1 = rel.z + Math.sin(a1) * radius;
+                int rgb0 = getModeColor(i) & 0xFFFFFF, rgb1 = getModeColor(i + 1) & 0xFFFFFF;
+                previewColorQuad(new double[]{x0, y0, z0, x0, y1, z0, x1, y1, z1, x1, y0, z1},
+                        new int[]{glowAlpha | rgb0, coreAlpha | rgb0, coreAlpha | rgb1, glowAlpha | rgb1});
+                // the 1 px outline: a hairline band just under the ring's lower edge
+                double lh = 0.6 / previewScale(z0);
+                previewColorQuad(new double[]{x0, y0, z0, x0, y0 - lh, z0, x1, y0 - lh, z1, x1, y0, z1},
+                        new int[]{coreAlpha | rgb0, coreAlpha | rgb0, coreAlpha | rgb1, coreAlpha | rgb1});
+            }
+            return;
+        }
         RenderLayer layer = colorLayer(depth);
         VertexConsumer vc = Render3DUtil.buffer(layer);
         Matrix4f view = viewMatrix();
@@ -680,9 +891,9 @@ public class TargetESP extends Module {
         Vec3d targetPos = t.getEntityPos().add(0.0, t.getHeight() / 2.0, 0.0);
         int crystalArgb = withAlpha(color, (int) (255.0f * animation.value * effectPassAlpha));
         float sz = 0.1f * size.getValue();
-        RenderLayer layer = colorLayer(depth);
-        VertexConsumer vc = Render3DUtil.buffer(layer);
-        Matrix4f view = viewMatrix();
+        RenderLayer layer = previewing ? null : colorLayer(depth);
+        VertexConsumer vc = previewing ? null : Render3DUtil.buffer(layer);
+        Matrix4f view = previewing ? null : viewMatrix();
         Vector3f p = new Vector3f();
         for (int i = 0; i < 360; i += 20) {
             float val = 1.2f - 0.5f * animation.value;
@@ -705,13 +916,18 @@ public class TargetESP extends Module {
                     pts[k] = new float[]{ox + p.x, oy + p.y, oz + p.z};
                 }
                 // a triangle as a degenerate quad
+                if (previewing) {
+                    previewColorQuad(new double[]{pts[0][0], pts[0][1], pts[0][2], pts[1][0], pts[1][1], pts[1][2],
+                            pts[2][0], pts[2][1], pts[2][2], pts[2][0], pts[2][1], pts[2][2]}, new int[]{shaded, shaded, shaded, shaded});
+                    continue;
+                }
                 Render3DUtil.vertex(vc, view, pts[0][0], pts[0][1], pts[0][2], shaded);
                 Render3DUtil.vertex(vc, view, pts[1][0], pts[1][1], pts[1][2], shaded);
                 Render3DUtil.vertex(vc, view, pts[2][0], pts[2][1], pts[2][2], shaded);
                 Render3DUtil.vertex(vc, view, pts[2][0], pts[2][1], pts[2][2], shaded);
             }
         }
-        Render3DUtil.flush(layer);
+        if (layer != null) Render3DUtil.flush(layer);
 
         SpriteBatch glow = new SpriteBatch(BLOOM_TEXTURE, depth);
         float bigSize = size.getValue();
@@ -760,7 +976,7 @@ public class TargetESP extends Module {
         SpriteBatch batch = new SpriteBatch(BLOOM_TEXTURE, depth);
         float fade = MathHelper.clamp(animation.value, 0, 1) * effectPassAlpha;
         Color tint = effectColor();
-        Vec3d cam = mc.gameRenderer.getCamera().getCameraPos();
+        Vec3d cam = previewing ? Vec3d.ZERO : mc.gameRenderer.getCamera().getCameraPos();
         for (GhostSample sample : samples) {
             Color color = tint;
             if (colorSource.is(ColorSource.Rainbow)) {
@@ -781,7 +997,7 @@ public class TargetESP extends Module {
     /* Cubes (BK's TargetCubesRenderer)                                     */
     /* ------------------------------------------------------------------ */
 
-    private static final Identifier CUBE_BLOOM = Identifier.of("bkclient", "textures/target_cubes/bloom.png");
+    static final Identifier CUBE_BLOOM = Identifier.of("bkclient", "textures/target_cubes/bloom.png");
     private static final byte[][] CUBE_EDGES = {
             {-1, -1, -1, 1, -1, -1}, {1, -1, -1, 1, -1, 1}, {1, -1, 1, -1, -1, 1}, {-1, -1, 1, -1, -1, -1},
             {-1, 1, -1, 1, 1, -1}, {1, 1, -1, 1, 1, 1}, {1, 1, 1, -1, 1, 1}, {-1, 1, 1, -1, 1, -1},
@@ -955,16 +1171,20 @@ public class TargetESP extends Module {
         Render3DUtil.flush(faces);
 
         // edges
-        VertexConsumer lines = Render3DUtil.buffer(Render3DUtil.LINES);
+        RenderLayer edgeLayer = cubeLines();
+        VertexConsumer lines = Render3DUtil.buffer(edgeLayer);
         for (Cube c : cubes) {
             int col = c.color(base, hurt, now);
             if ((col >>> 24) == 0) continue;
             int lineCol = replAlpha(col, Math.max(1, (int) ((col >>> 24) * 0.7F)));
             m.set(view).mul(c.model(pt, now));
             for (byte[] e : CUBE_EDGES)
-                Render3DUtil.line(lines, m, e[0] * 0.5F, e[1] * 0.5F, e[2] * 0.5F, e[3] * 0.5F, e[4] * 0.5F, e[5] * 0.5F, lineCol);
+            {
+                Render3DUtil.vertex(lines, m, e[0] * 0.5F, e[1] * 0.5F, e[2] * 0.5F, lineCol);
+                Render3DUtil.vertex(lines, m, e[3] * 0.5F, e[4] * 0.5F, e[5] * 0.5F, lineCol);
+            }
         }
-        Render3DUtil.flush(Render3DUtil.LINES);
+        Render3DUtil.flush(edgeLayer);
 
         // bloom
         SpriteBatch bloom = new SpriteBatch(CUBE_BLOOM, DepthTestFunction.LEQUAL_DEPTH_TEST);
@@ -1050,6 +1270,43 @@ public class TargetESP extends Module {
 
     private Color baseColor() {
         return colorSource.is(ColorSource.Theme) ? HudEditor.getColor(0) : colorTarget.getValue().getColorObject();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Click GUI preview (TargetEspPreview reads the current setup)        */
+    /* ------------------------------------------------------------------ */
+
+    public Mode previewMode() { return mode.getValue(); }
+    public Design previewDesign() { return design.getValue(); }
+    public MarkerMotion previewMarkerMotion() { return animationStyle.getValue(); }
+    public float previewSpeed() { return speed.getValue(); }
+    public float previewSize() { return getSizeMapped(); }
+    public float previewParticleThickness() { return particleThickness.getValue(); }
+    public float previewScanDuration() { return scanDuration.getValue(); }
+
+    /** The effect colour at an angle (rainbow runs round the effect like in the world). */
+    public Color previewColor(int angleDeg) {
+        if (colorSource.is(ColorSource.Rainbow)) {
+            float hue = ((System.currentTimeMillis() % 3000L) / 3000.0f + angleDeg / 360.0f) % 1.0f;
+            return Color.getHSBColor(hue, 1, 1);
+        }
+        return baseColor();
+    }
+
+    public Identifier previewMarkerTexture() {
+        String texName = switch (design.getValue()) {
+            case AmongUs -> "amongus";
+            case Skull -> "skull";
+            case Vegas -> "vegas";
+            case SciFi -> "scifi";
+            case Simple -> "simple";
+            case Bo -> "bo";
+            case Jeka -> "jeka";
+            case Legacy -> "legacy";
+            case Nova -> "markernowy";
+            default -> "marker";
+        };
+        return Identifier.of("bkclient", "textures/target_render/" + texName + ".png");
     }
 
     private int getModeColor(int angleDeg) {

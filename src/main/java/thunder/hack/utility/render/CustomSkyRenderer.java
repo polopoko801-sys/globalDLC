@@ -87,6 +87,17 @@ public final class CustomSkyRenderer {
      * @param view the camera rotation (no translation - the sky is infinitely far)
      */
     public static void render(Params p, Matrix4f proj, Matrix4f view) {
+        Framebuffer fb = MinecraftClient.getInstance().getFramebuffer();
+        if (fb.getDepthAttachmentView() == null) return;
+        renderTo(p, proj, view, fb.getColorAttachmentView(), fb.getDepthAttachmentView());
+    }
+
+    /**
+     * The same pass into any colour target. {@code depth} is read only for "is this sky": a texture whose red is
+     * 1.0 everywhere (SkyThumbnails passes a white one) makes every pixel sky.
+     */
+    public static void renderTo(Params p, Matrix4f proj, Matrix4f view,
+                                com.mojang.blaze3d.textures.GpuTextureView color, com.mojang.blaze3d.textures.GpuTextureView depth) {
         if (broken) return;
         try {
             var device = RenderSystem.getDevice();
@@ -98,9 +109,6 @@ public final class CustomSkyRenderer {
             if (sampler == null)
                 sampler = device.createSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
                         FilterMode.NEAREST, FilterMode.NEAREST, 1, OptionalDouble.empty());
-
-            Framebuffer fb = MinecraftClient.getInstance().getFramebuffer();
-            if (fb.getDepthAttachmentView() == null) return;
 
             Matrix4f inv = new Matrix4f(proj).mul(view).invert();
 
@@ -120,9 +128,9 @@ public final class CustomSkyRenderer {
             }
 
             try (RenderPass pass = device.createCommandEncoder()
-                    .createRenderPass(() -> "gombal custom sky", fb.getColorAttachmentView(), OptionalInt.empty())) {
+                    .createRenderPass(() -> "gombal custom sky", color, OptionalInt.empty())) {
                 pass.setPipeline(PIPELINE);
-                pass.bindTexture("DepthSampler", fb.getDepthAttachmentView(), sampler);
+                pass.bindTexture("DepthSampler", depth, sampler);
                 pass.setUniform("SkyConfig", ubo);
                 pass.draw(0, 3);
             } finally {

@@ -45,7 +45,7 @@ public class BooleanParentElement extends AbstractElement {
         matrixStack.getMatrices().rotate((float) Math.toRadians(-180f * arrowAnimation));
         matrixStack.getMatrices().translate((float)(-tx), (float)(-ty));
         matrixStack.getMatrices().translate((float)((x + width - 14)), (float)((y + 4.5f)));
-        context.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, TextureStorage.guiArrow, 0, 0, 0, 0, 6, 6, 6, 6);
+        thunder.hack.utility.render.GuiRender.clippedIcon(context, TextureStorage.guiArrow, 6f);
         matrixStack.getMatrices().translate((float)(-(x + width - 14)), (float)(-(y + 4.5f)));
         matrixStack.getMatrices().popMatrix();
 

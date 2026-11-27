@@ -73,20 +73,20 @@ public final class IntroAnimation {
             // accent glow behind it
             float gs = size * 1.6f * grow;
             Color glow = alpha(ACCENT, 90, logoA);
-            Render2DEngine.renderGradientTexture(ctx, TextureStorage.miniLogo, lx - gs / 2f, ly - gs / 2f, gs, gs,
-                    0, 0, 128, 128, 128, 128, glow, glow, glow, glow, true);
+            Render2DEngine.renderGradientTexture(ctx, thunder.hack.utility.render.GombalLogo.texture(ctx, gs), lx - gs / 2f, ly - gs / 2f, gs, gs,
+                    0, 0, 1, 1, 1, 1, glow, glow, glow, glow, true);
 
             ctx.getMatrices().pushMatrix();
             ctx.getMatrices().translate(lx, ly);
             ctx.getMatrices().scale(grow * turn, grow);
             ctx.getMatrices().translate(-lx, -ly);
-            Render2DEngine.renderTexture(ctx, TextureStorage.miniLogo, lx - size / 2f, ly - size / 2f, size, size,
-                    0, 0, 128, 128, 128, 128, new Color(255, 255, 255, (int) (255 * logoA)));
+            Render2DEngine.renderTexture(ctx, thunder.hack.utility.render.GombalLogo.texture(ctx, size), lx - size / 2f, ly - size / 2f, size, size,
+                    0, 0, 1, 1, 1, 1, new Color(255, 255, 255, (int) (255 * logoA)));
             float glint = (float) Math.sin(clamp((t - LETTERS) / 700f) * Math.PI);
             if (glint > 0.01f) {
                 Color shine = new Color(255, 255, 255, (int) (140 * glint * logoA));
-                Render2DEngine.renderGradientTexture(ctx, TextureStorage.miniLogo, lx - size / 2f, ly - size / 2f, size, size,
-                        0, 0, 128, 128, 128, 128, shine, shine, shine, shine, true);
+                Render2DEngine.renderGradientTexture(ctx, thunder.hack.utility.render.GombalLogo.texture(ctx, size), lx - size / 2f, ly - size / 2f, size, size,
+                        0, 0, 1, 1, 1, 1, shine, shine, shine, shine, true);
             }
             ctx.getMatrices().popMatrix();
         }

@@ -185,6 +185,17 @@ public final class AutoSellController {
         if (client.player == null)
             return false;
 
+        if (tickPending(client, now))
+            return true;
+
+        return tickAfterPending(client, now, entries);
+    }
+
+    /**
+     * Steps shared by the buy+sell loop and the sell-only mode: the Minestar split state machine
+     * and the queued sell command. Returns true when one of them consumed this tick.
+     */
+    private boolean tickPending(MinecraftClient client, long now) {
         // 0. Minestar split state machine (opens inventory GUI, splits, verifies, then queues sell)
         if (splitState != SplitState.IDLE) {
             tickSplitStateMachine(client, now);
@@ -231,7 +242,10 @@ public final class AutoSellController {
             }
             return true;
         }
+        return false;
+    }
 
+    private boolean tickAfterPending(MinecraftClient client, long now, List<PriceEntry> entries) {
         // 2. Handle active pause (market closed for selling)
         if (pauseActive) {
             if (marketLimitReached) {
@@ -295,6 +309,45 @@ public final class AutoSellController {
         return false;
     }
 
+
+    /* ------------------------------------------------------------------ */
+    /* Sell-only mode (Auto Rynek -> Auto Sell tab)                        */
+    /* ------------------------------------------------------------------ */
+
+    /** Sell-only mode: no buying, only listing inventory items that have a sell price. */
+    private boolean sellOnlyActive = false;
+
+    public boolean isSellOnlyActive() {
+        return sellOnlyActive;
+    }
+
+    public void startSellOnly() {
+        reset();
+        sellOnlyActive = true;
+        sendFeedback("Auto Sell (tylko sprzedaz) uruchomiony");
+    }
+
+    public void stopSellOnly() {
+        if (!sellOnlyActive) return;
+        sellOnlyActive = false;
+        reset();
+        sendFeedback("Auto Sell (tylko sprzedaz) zatrzymany");
+    }
+
+    /** Ticked by AutoMarket while sell-only mode runs and the buying scanner is off. */
+    public void onSellOnlyTick(List<PriceEntry> entries) {
+        if (!sellOnlyActive || entries == null) return;
+        this.lastKnownEntries = entries;
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return;
+        long now = System.currentTimeMillis();
+        if (tickPending(client, now)) return;
+        if (client.currentScreen == null && !marketLimitReached
+                && now >= lastInventoryScanMs + sellIntervalMs) {
+            lastInventoryScanMs = now;
+            scanInventoryAndSell(entries);
+        }
+    }
 
     /**
      * Request a sell pause \u2014 close market to list items.

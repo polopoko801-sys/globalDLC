@@ -613,6 +613,262 @@ vec3 bokeh(vec3 d, float t, int oct, float detail) {
     return col;
 }
 
+// ---------------------------------------------------------------- style 24..29: świecąca biel na smoliście czarnym
+
+// jedna gwiazda w komórce: ostry środek, miękka poświata, przy jasnych - promienie w krzyż
+float sharpStar(vec3 d, float cells, float keep, float t, float spikes) {
+    vec3 p = d * cells;
+    vec3 i = floor(p);
+    float h = hash(i);
+    if (h > keep) return 0.0;
+    vec3 c = i + 0.5 + (hash33(i) - 0.5) * 0.6;
+    vec3 r = p - c;
+    float dist = length(r);
+    float tw = 0.6 + 0.4 * sin(t * (1.0 + h * 4.0) + h * 60.0);
+    float bright = 0.35 + 0.65 * fract(h * 37.3);
+    float s = exp(-dist * dist * 260.0) * 1.6 + exp(-dist * 9.0) * 0.18;
+    if (spikes > 0.0 && bright > 0.85) {
+        vec3 u, v;
+        basis(normalize(c), u, v);
+        float a = abs(dot(r, u)), b = abs(dot(r, v));
+        s += (exp(-a * 60.0) * exp(-b * 4.0) + exp(-b * 60.0) * exp(-a * 4.0)) * 0.6 * spikes;
+    }
+    return s * tw * bright;
+}
+
+// 24: StarField - gęste, ostre białe gwiazdy na czystej czerni, trzy warstwy głębi, najjaśniejsze z promieniami
+vec3 starField(vec3 d, float t, int oct, float detail) {
+    vec3 col = vec3(0.0);
+    float dens = 0.35 + Flow.w * 0.25;
+    col += vec3(sharpStar(d, 55.0 * P0.y, 0.10 * dens, t, 1.0)) * 1.2;
+    col += vec3(0.9, 0.93, 1.0) * sharpStar(d, 120.0 * P0.y, 0.18 * dens, t * 1.3, 0.0) * 0.8;
+    col += vec3(0.85, 0.9, 1.0) * sharpStar(d, 260.0 * P0.y, 0.25 * dens, t * 1.7, 0.0) * 0.45;
+    return col * (0.8 + P1.y * 0.5);
+}
+
+// 25: WhiteNebula - miękkie, świecące białe obłoki i smugi dymu powoli płynące po czerni
+vec3 whiteNebula(vec3 d, float t, int oct, float detail) {
+    vec3 q = swirl(d, t) * (1.6 * P0.y) + flowOffset(t) * 0.4;
+    float n = fbm(q + fbm(q * 1.7 + t * 0.03, oct, detail) * P1.x, oct, detail);
+    float wisp = 1.0 - abs(n * 2.0 - 1.0);           // grzbiety - cienkie jasne smugi
+    float cloud = smoothstep(0.45, 0.95, n);
+    vec3 col = vec3(1.0) * (pow(wisp, 5.0) * 1.3 + cloud * 1.2) * (0.8 + P1.y * 0.7);
+    col += vec3(0.95, 0.97, 1.0) * pow(wisp, 18.0) * 2.2;
+    col += vec3(sharpStar(d, 140.0, 0.1 * Flow.w, t, 1.0)) * 1.4;
+    return col;
+}
+
+// 26: Pulsar - jasny biały punkt, obracające się wiązki światła i pierścienie, które od niego uciekają
+vec3 pulsar(vec3 d, float t, int oct, float detail) {
+    vec3 m = normalize(vec3(-0.3, 0.45, 0.85));
+    float ang = acos(clamp(dot(d, m), -1.0, 1.0));
+    vec3 u, v;
+    basis(m, u, v);
+    float phi = atan(dot(d, v), dot(d, u));
+    vec3 col = vec3(0.0);
+    col += vec3(1.0) * (exp(-ang * 60.0) * 3.0 + exp(-ang * 10.0) * 0.5);
+    float beams = pow(abs(cos(phi * 2.0 - t * 0.7)), 60.0) + pow(abs(cos(phi * 3.0 + t * 0.4)), 120.0) * 0.6;
+    col += vec3(0.95, 0.97, 1.0) * beams * exp(-ang * 1.6) * (0.5 + P1.y * 0.6);
+    float ring = fract(ang * 2.2 - t * 0.35);
+    col += vec3(1.0) * exp(-pow((ring - 0.5) * 18.0, 2.0)) * exp(-ang * 1.2) * 0.35;
+    col += vec3(sharpStar(d, 120.0, 0.07 * Flow.w, t, 0.0)) * 0.5;
+    return col;
+}
+
+// 27: Comets - białe komety z długimi świecącymi ogonami przecinające czarne niebo
+vec3 comets(vec3 d, float t, int oct, float detail) {
+    vec3 col = vec3(0.0);
+    for (int i = 0; i < 6; i++) {
+        float fi = float(i);
+        vec3 h = hash33(vec3(fi, 3.1, 7.7));
+        vec3 axis = normalize(h - 0.5 + vec3(0.0, 0.0, 0.001));
+        vec3 u, v;
+        basis(axis, u, v);
+        // kometa krąży po wielkim kole wokół osi; ogon ciągnie się za nią wzdłuż koła
+        float spd = 0.15 + h.y * 0.25;
+        float head = t * spd + h.z * 6.2831;
+        float a = atan(dot(d, v), dot(d, u));
+        float off = abs(dot(d, axis));
+        float behind = mod(head - a, 6.2831);
+        float tail = exp(-behind * 2.2) * step(behind, 3.0);
+        float width = exp(-off * off * 9000.0 / (1.0 + behind * 6.0));
+        col += vec3(1.0) * width * tail * 1.3;
+        col += vec3(1.0) * width * exp(-behind * 60.0) * 2.0;   // jasna głowa
+    }
+    col += vec3(sharpStar(d, 110.0, 0.09 * Flow.w, t, 0.0)) * 0.7;
+    return col * (0.7 + P1.y * 0.5);
+}
+
+// 28: LightRings - koncentryczne białe pierścienie światła, które pulsują od horyzontu w górę jak fale
+vec3 lightRings(vec3 d, float t, int oct, float detail) {
+    float el = acos(clamp(d.y, -1.0, 1.0));            // 0 = zenit
+    float w = fract(el * 3.0 * P0.y + t * 0.25);
+    float ring = exp(-pow((w - 0.5) * 22.0, 2.0));
+    float flicker = 0.75 + 0.25 * noise(vec3(atan(d.z, d.x) * 3.0, el * 5.0, t * 0.6));
+    vec3 col = vec3(1.0) * ring * flicker * (0.4 + P1.y * 0.5);
+    col += vec3(1.0) * exp(-el * 7.0) * 0.5;           // świecący zenit
+    col += vec3(sharpStar(d, 120.0, 0.08 * Flow.w, t, 0.0)) * 0.6;
+    return col;
+}
+
+// 29: LightWeb - cienka świecąca biała sieć (krawędzie komórek) powoli falująca na czerni
+vec3 lightWeb(vec3 d, float t, int oct, float detail) {
+    vec3 q = swirl(d, t) * (4.0 * P0.y) + flowOffset(t) * 0.3;
+    vec3 v = voronoiId(q, t * 0.3);
+    float edge = v.y - v.x;
+    float line = exp(-edge * edge * 900.0);
+    float node = exp(-v.x * v.x * 120.0);
+    vec3 col = vec3(1.0) * (line * 1.6 + node * 2.2) * (0.8 + P1.y * 0.6);
+    col += vec3(1.0) * exp(-edge * 18.0) * 0.22;          // glow along the threads
+    return col;
+}
+
+// ---------------------------------------------------------------- style 30..39: ostra biel na matowej czerni
+// Wzory czysto czarno-białe: krawędzie wygładzane fwidth (ostre, bez schodków), a w main() te style omijają
+// zmiękczanie jasności - biel jest bielą, czerń czernią.
+
+// 1 na linii (co 1.0 w x), 0 obok; width = grubość w jednostkach x, krawędź wygładzona o piksel
+float lineAA(float x, float width) {
+    float f = abs(fract(x) - 0.5);
+    float w = fwidth(x);
+    return 1.0 - smoothstep(width * 0.5 - w, width * 0.5 + w, 0.5 - f);
+}
+
+float stepAA(float edge, float x) {
+    float w = fwidth(x);
+    return smoothstep(edge - w, edge + w, x);
+}
+
+// 30: Contours - białe poziomice (jak mapa topograficzna) płynące po czerni
+vec3 contours(vec3 d, float t, int oct, float detail) {
+    vec3 q = swirl(d, t) * (1.4 * P0.y) + flowOffset(t) * 0.25;
+    float h = fbm(q, max(oct, 3), detail) * 9.0 + t * 0.15;
+    // black ground, glowing white contour lines: a crisp core one pixel wide and a soft glow around it,
+    // every fifth line brighter and wider
+    float w = max(fwidth(h), 1e-4);
+    float e = abs(fract(h + 0.5) - 0.5);
+    float core = 1.0 - smoothstep(0.6 * w, 1.6 * w, e);
+    float glowL = exp(-e / (w * 5.0)) * 0.45;
+    float h5 = h / 5.0;
+    float w5 = max(fwidth(h5), 1e-4);
+    float e5 = abs(fract(h5 + 0.5) - 0.5);
+    float coreM = 1.0 - smoothstep(1.2 * w5, 2.4 * w5, e5);
+    float glowM = exp(-e5 / (w5 * 9.0)) * 0.6;
+    return vec3(max(core, coreM) + (glowL + glowM) * (0.7 + P1.y * 0.5));
+}
+
+// 31: Zebra - płynne, ostre biało-czarne pasy wygięte szumem
+vec3 zebra(vec3 d, float t, int oct, float detail) {
+    vec3 q = swirl(d, t) * (1.2 * P0.y) + flowOffset(t) * 0.3;
+    float warp = fbm(q * 1.3, max(oct, 2), detail) * 3.0 * (0.4 + P1.x);
+    float v = sin((q.x + q.y * 0.6 + warp) * 9.0);
+    return vec3(stepAA(0.0, v));
+}
+
+// 32: Halftone - siatka białych kropek, których wielkość faluje jak druk rastrowy
+vec3 halftone(vec3 d, float t, int oct, float detail) {
+    float lon = atan(d.z, d.x), lat = asin(clamp(d.y, -1.0, 1.0));
+    float n = 28.0 * P0.y;
+    vec2 g = vec2(lon * n / 3.14159, lat * n / 3.14159 * 1.6);
+    vec2 cell = fract(g) - 0.5;
+    vec2 id = floor(g);
+    float shade = fbm(vec3(id * 0.08, t * 0.12) + flowOffset(t), max(oct, 2), detail);
+    float r = 0.06 + 0.42 * smoothstep(0.3, 0.75, shade);
+    float dist = length(cell);
+    float w = fwidth(dist);
+    return vec3(1.0 - smoothstep(r - w, r + w, dist));
+}
+
+// 33: Spiral - hipnotyczna biało-czarna spirala wokół zenitu, powoli się kręcąca
+vec3 spiral(vec3 d, float t, int oct, float detail) {
+    float el = acos(clamp(d.y, -1.0, 1.0));
+    float ang = atan(d.z, d.x);
+    float v = sin(ang * 4.0 + log(el + 0.02) * 9.0 * P0.y - t * 1.2);
+    return vec3(stepAA(0.0, v));
+}
+
+// 34: InkNebula - biała mgławica o ostrych krawędziach, jak tusz w wodzie, ze świecącym brzegiem i gwiazdami
+vec3 inkNebula(vec3 d, float t, int oct, float detail) {
+    vec3 q = swirl(d, t) * (1.5 * P0.y) + flowOffset(t) * 0.35;
+    float n = fbm(q + fbm(q * 1.9 - t * 0.02, oct, detail) * (0.6 + P1.x), oct, detail);
+    float body = stepAA(0.58, n);
+    float edgeD = abs(n - 0.58);
+    float rim = 1.0 - smoothstep(0.0, 0.045, edgeD);
+    float halo = exp(-edgeD * 18.0) * (1.0 - body);       // light spilling out past the edge
+    float inner = smoothstep(0.6, 0.8, n);
+    vec3 col = vec3(body * (0.8 + 0.2 * inner));
+    col = max(col, vec3(rim));
+    col += vec3(halo * (0.55 + P1.y * 0.35));
+    col += vec3(sharpStar(d, 120.0, 0.14 * Flow.w, t, 1.0)) * 1.6 * (1.0 - body);
+    return col;
+}
+
+// 35: MonoGalaxy - biała galaktyka spiralna z jasnym jądrem i ramionami na czystej czerni
+vec3 monoGalaxy(vec3 d, float t, int oct, float detail) {
+    vec3 axis = normalize(vec3(0.2, 0.75, 0.4));
+    vec3 u, v;
+    basis(axis, u, v);
+    float off = dot(d, axis);
+    vec2 p = vec2(dot(d, u), dot(d, v)) * 2.2 / P0.y;
+    float r = length(p), a = atan(p.y, p.x);
+    float arms = 0.5 + 0.5 * cos(a * 2.0 - log(r + 0.05) * 5.0 + t * 0.15);
+    arms = pow(arms, 3.0);
+    float dust = fbm(vec3(p * 4.0, t * 0.05), max(oct, 3), detail);
+    float disk = exp(-r * 1.4) * exp(-off * off * 40.0);
+    float g = arms * disk * (0.6 + 0.6 * dust) * 2.2 + exp(-r * 9.0) * 1.5 * exp(-off * off * 25.0);
+    vec3 col = vec3(clamp(g, 0.0, 1.0));
+    col += vec3(sharpStar(d, 130.0, 0.10 * Flow.w, t, 1.0)) * 0.9;
+    return col;
+}
+
+// 36: Grid - białe linie siatki (południki i równoleżniki) płynące po czerni, jak w starym wektorowym monitorze
+vec3 gridSky(vec3 d, float t, int oct, float detail) {
+    float lon = atan(d.z, d.x) / 6.28318 * 24.0 * P0.y + t * 0.08;
+    float lat = asin(clamp(d.y, -1.0, 1.0)) / 3.14159 * 12.0 * P0.y + t * 0.05;
+    float l = max(1.0 - lineAA(lon, 0.06), 1.0 - lineAA(lat, 0.06));
+    return vec3(l);
+}
+
+// 37: Mosaic - białe komórki oddzielone cienkimi czarnymi szczelinami, część zgaszona, powoli się przestawiają
+vec3 mosaic(vec3 d, float t, int oct, float detail) {
+    vec3 q = swirl(d, t) * (3.5 * P0.y) + flowOffset(t) * 0.25;
+    vec3 v = voronoiId(q, t * 0.2);
+    float edge = v.y - v.x;
+    float gap = stepAA(0.06, edge);
+    float lit = step(0.45, fract(v.z * 7.13 + floor(t * 0.25 + v.z * 3.0) * 0.37));
+    return vec3(gap * lit);
+}
+
+// 38: Rays - ostre białe promienie rozchodzące się od jednego punktu nad horyzontem
+vec3 rays(vec3 d, float t, int oct, float detail) {
+    vec3 m = normalize(vec3(0.0, 0.35, 1.0));
+    vec3 u, v;
+    basis(m, u, v);
+    float a = atan(dot(d, v), dot(d, u));
+    float ang = acos(clamp(dot(d, m), -1.0, 1.0));
+    float s = sin(a * 18.0 * P0.y + t * 0.3);
+    float beam = stepAA(0.35, s);
+    vec3 col = vec3(beam * smoothstep(0.02, 0.12, ang));
+    col = max(col, vec3(1.0 - smoothstep(0.07, 0.08, ang)));
+    return col;
+}
+
+// 39: WhiteVoid - smolista czerń z ostrymi białymi gwiazdami i rzadkimi, wyraźnymi pasmami białej mgławicy
+vec3 whiteVoid(vec3 d, float t, int oct, float detail) {
+    vec3 q = d * (1.2 * P0.y) + flowOffset(t) * 0.2;
+    float n = fbm(q, oct, detail);
+    float dist = abs(n - 0.52);
+    // a solid white core to each band, a bright glow around it, and a second, finer set of bands
+    float band = 1.0 - smoothstep(0.035, 0.06, dist);
+    float glowB = exp(-dist * 22.0) * 0.55;
+    float n2 = fbm(q * 2.3 + 11.0, oct, detail);
+    float fine = 1.0 - smoothstep(0.012, 0.025, abs(n2 - 0.5));
+    vec3 col = vec3(max(band, glowB) + fine * 0.8 * (0.6 + P1.y * 0.4));
+    col += vec3(sharpStar(d, 70.0, 0.16 * (0.5 + Flow.w), t, 1.5)) * 2.4;
+    col += vec3(sharpStar(d, 160.0, 0.26 * (0.5 + Flow.w), t * 1.4, 0.0)) * 1.4;
+    return col;
+}
+
 void main() {
     // tylko niebo: tam, gdzie świat nic nie narysował, głębia została wyczyszczona do 1.0
     if (texture(DepthSampler, texCoord).r < 0.99999) discard;
@@ -650,15 +906,37 @@ void main() {
     else if (style == 21) col = moonlight(d, t, oct, detail);
     else if (style == 22) col = snowfall(d, t, oct, detail);
     else if (style == 23) col = bokeh(d, t, oct, detail);
+    else if (style == 24) col = starField(d, t, oct, detail);
+    else if (style == 25) col = whiteNebula(d, t, oct, detail);
+    else if (style == 26) col = pulsar(d, t, oct, detail);
+    else if (style == 27) col = comets(d, t, oct, detail);
+    else if (style == 28) col = lightRings(d, t, oct, detail);
+    else if (style == 29) col = lightWeb(d, t, oct, detail);
+    else if (style == 30) col = contours(d, t, oct, detail);
+    else if (style == 31) col = zebra(d, t, oct, detail);
+    else if (style == 32) col = halftone(d, t, oct, detail);
+    else if (style == 33) col = spiral(d, t, oct, detail);
+    else if (style == 34) col = inkNebula(d, t, oct, detail);
+    else if (style == 35) col = monoGalaxy(d, t, oct, detail);
+    else if (style == 36) col = gridSky(d, t, oct, detail);
+    else if (style == 37) col = mosaic(d, t, oct, detail);
+    else if (style == 38) col = rays(d, t, oct, detail);
+    else if (style == 39) col = whiteVoid(d, t, oct, detail);
     else col = plasma(d, t, oct, detail, hq) + vec3(stars(d, Flow.w * 0.4, t)) * 0.5;
 
     col *= P0.w;
     // pod horyzontem lekko przygaszone - nie świeci spod ziemi przy niskim terenie
     col *= mix(1.0, 0.55, smoothstep(0.0, 0.35, -d.y));
-    // kontrolowana jasność: miękkie nasycenie zamiast przepalania
-    col = col / (1.0 + col * 0.55);
-    // delikatny dithering - gradienty na 8 bitach bez schodków
-    col += (hash(vec3(gl_FragCoord.xy, t)) - 0.5) / 255.0;
+    if (style >= 30) {
+        // czarno-białe: bez zmiękczania (biel zostaje czystą bielą, nie szarością 65%) i bez ditheringu
+        // (czerń zostaje matowa, bez szumu)
+        col = clamp(col, 0.0, 1.0);
+    } else {
+        // kontrolowana jasność: miękkie nasycenie zamiast przepalania
+        col = col / (1.0 + col * 0.55);
+        // delikatny dithering - gradienty na 8 bitach bez schodków
+        col += (hash(vec3(gl_FragCoord.xy, t)) - 0.5) / 255.0;
+    }
 
     fragColor = vec4(col, P1.w);
 }

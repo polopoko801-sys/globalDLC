@@ -134,6 +134,18 @@ public final class ChatHudPopup {
         return true;
     }
 
+    /** True while the popup is up (not counting its closing animation). */
+    public static boolean isActive() {
+        return open;
+    }
+
+    /** The element on the row under the cursor, or null (the Edit HUD opens its settings on a right-click). */
+    public static HudElement elementAt(double mx, double my) {
+        if (!open || mx < x || mx > x + W || my < y + HEAD || my > y + h) return null;
+        int index = (int) ((my - y - HEAD - scroll) / ROW);
+        return index >= 0 && index < elements.size() ? elements.get(index) : null;
+    }
+
     /** @return true when the scroll was over the popup */
     public static boolean scroll(double mx, double my, double amount) {
         if (!open || mx < x || mx > x + W || my < y || my > y + h) return false;
