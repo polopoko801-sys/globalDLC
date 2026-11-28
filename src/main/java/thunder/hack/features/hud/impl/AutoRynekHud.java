@@ -4,37 +4,35 @@ import net.minecraft.client.gui.DrawContext;
 import thunder.hack.bk.systems.modules.modules.bkmods.AutoMarketHistoryManager;
 import thunder.hack.features.hud.HudElement;
 import thunder.hack.features.modules.client.HudEditor;
-import thunder.hack.gui.font.FontRenderers;
+import thunder.hack.gui.font.BkFonts;
+import thunder.hack.gui.font.FontRenderer;
 import thunder.hack.setting.Setting;
 import thunder.hack.utility.render.BkLiquidGlass;
+import thunder.hack.utility.render.GombalLogo;
 import thunder.hack.utility.render.Render2DEngine;
 
 import java.awt.Color;
 import java.util.List;
 
 /**
- * BK Client's Auto Rynek panel: how much this session spent, how many items it bought, the sale profit, how long it
- * has been running, and the purchases with their icon and price.
- *
- * <p>The purchase list stretches downward with every buy \u2014 nothing that happened earlier gets cut off \u2014 and
- * only stops at the bottom edge of the screen; whatever no longer fits is counted in a footer line.
+ * The Auto Rynek panel: a header with the logo, the title and a live state pill (pulsing green while it scans),
+ * four tiles - bought, spent, profit, time - and the purchases below, each with its item in a small square and the
+ * price in a pill. The list grows with every buy and stops at the bottom of the screen ("+N wcześniej").
  */
 public class AutoRynekHud extends HudElement {
     public AutoRynekHud() {
-        super("AutoRynekHud", 160, 90, 0.01f, 0.12f);
-        // on out of the box, top-left - like BK's panel; can be switched off / moved in the HUD editor
+        super("AutoRynekHud", 172, 90, 0.01f, 0.12f);
         setEnabled(true);
     }
 
     private final Setting<Boolean> liquidGlass = new Setting<>("LiquidGlass", true);
     private final Setting<Boolean> onlyWhenRunning = new Setting<>("OnlyWhenRunning", false);
-    /** Grow with every purchase, so the whole session stays visible. */
     private final Setting<Boolean> showAll = new Setting<>("ShowAll", true);
-    /** With ShowAll off: how many of the newest purchases to draw. */
     private final Setting<Integer> rows = new Setting<>("Rows", 8, 1, 40, v -> !showAll.getValue());
 
-    private static final float W = 160f, PAD = 6f, RADIUS = 6f, LINE = 10f, ROW = 13f;
+    private static final float W = 172f, PAD = 7f, RADIUS = 8f, HEAD = 24f, TILE_H = 24f, GAP = 4f, ROW = 15f;
     private static final java.util.regex.Pattern COLOR = java.util.regex.Pattern.compile("§.");
+    private static final Color GREEN = new Color(76, 217, 100), RED = new Color(255, 105, 97), MUTED = new Color(150, 153, 170);
 
     public void onRender2D(DrawContext context) {
         super.onRender2D(context);
@@ -54,87 +52,91 @@ public class AutoRynekHud extends HudElement {
         int wanted = showAll.getValue() ? history.size() : Math.min(rows.getValue(), history.size());
 
         float x = getPosX(), y = getPosY();
-        float statsH = LINE * (sold > 0 ? 4 : 3);
-        // The list grows downward; rows that would run past the bottom of the screen are left out (and counted).
-        float listTop = y + PAD + 11f + statsH + 4f;
-        int fits = Math.max(0, (int) ((mc.getWindow().getScaledHeight() - listTop - PAD - 3f) / ROW));
-        int shownRows = Math.min(wanted, fits);
-        int hiddenRows = wanted - shownRows;
-        float H = PAD + 11f + statsH + (wanted > 0 ? 4f : 0f) + shownRows * ROW
-                + (hiddenRows > 0 ? LINE : 0f) + PAD;
+        float tilesTop = y + HEAD + 4f;
+        float listTop = tilesTop + TILE_H * 2f + GAP + 8f + (wanted > 0 ? 11f : 0f);
+        int fits = Math.max(0, (int) ((mc.getWindow().getScaledHeight() - listTop - PAD - 10f) / ROW));
+        int shown = Math.min(wanted, fits);
+        int hidden = wanted - shown;
+        float H = (listTop - y) + shown * ROW + (hidden > 0 ? 10f : 0f) + PAD - (wanted > 0 ? 0f : 4f);
 
-        if (liquidGlass.getValue()) {
-            BkLiquidGlass.panel(context, x, y, W, H, RADIUS, 1f);
-        } else {
-            Render2DEngine.drawRoundSmooth(context, x - 0.5f, y - 0.5f, W + 1f, H + 1f, RADIUS + 0.5f, new Color(32, 32, 32));
-            Render2DEngine.drawRoundSmooth(context, x, y, W, H, RADIUS, new Color(12, 12, 12, 217));
+        if (liquidGlass.getValue()) BkLiquidGlass.panel(context, x, y, W, H, RADIUS, 1f);
+        else {
+            Render2DEngine.drawRoundSmooth(context, x - 0.6f, y - 0.6f, W + 1.2f, H + 1.2f, RADIUS + 0.6f, new Color(60, 60, 72));
+            Render2DEngine.drawRoundSmooth(context, x, y, W, H, RADIUS, new Color(14, 14, 17, 235));
         }
 
-        var font = FontRenderers.sf_medium_mini;
         Color acc = HudEditor.getColor(0);
-        Color label = new Color(172, 175, 192);
-        int white = Color.WHITE.getRGB();
+        FontRenderer title = BkFonts.SEMIBOLD.get(8f), small = BkFonts.MEDIUM.get(5.5f), value = BkFonts.SEMIBOLD.get(7.5f),
+                rowFont = BkFonts.MEDIUM.get(6.5f), priceFont = BkFonts.SEMIBOLD.get(6f);
 
-        // header: title left, scanner state right
-        font.drawString(context, "Auto Rynek", x + PAD, y + PAD, acc.getRGB());
+        // header: logo chip, title, state pill
+        Render2DEngine.drawRound(context, x + PAD, y + PAD, 14f, 14f, 4f, Render2DEngine.injectAlpha(acc, 70));
+        GombalLogo.draw(context, x + PAD + 2f, y + PAD + 2f, 10f, 1f);
+        title.drawString(context, "Auto Rynek", x + PAD + 19f, y + PAD + 7f - title.getCapCenter(), Color.WHITE.getRGB());
         String state = running ? "SKANUJE" : "STOP";
-        font.drawString(context, state, x + W - PAD - font.getStringWidth(state), y + PAD,
-                (running ? new Color(80, 220, 120) : new Color(150, 150, 160)).getRGB());
+        float pw = small.getStringWidth(state) + 16f, px = x + W - PAD - pw, py = y + PAD + 1.5f;
+        Color stateCol = running ? GREEN : MUTED;
+        Render2DEngine.drawRound(context, px, py, pw, 11f, 5.5f, Render2DEngine.injectAlpha(stateCol, 40));
+        float pulse = running ? 0.55f + 0.45f * (float) Math.abs(Math.sin(System.currentTimeMillis() / 400.0)) : 1f;
+        Render2DEngine.drawRound(context, px + 4.5f, py + 3.5f, 4f, 4f, 2f, Render2DEngine.injectAlpha(stateCol, Math.round(255 * pulse)));
+        small.drawString(context, state, px + 11f, py + 5.5f - small.getCapCenter(), stateCol.getRGB());
+        Render2DEngine.drawRect(context, x + PAD, y + HEAD, W - PAD * 2f, 0.6f, new Color(255, 255, 255, 22));
 
-        float ly = y + PAD + 11f;
-        row(context, font, x, ly, "Kupiono", bought + " szt.", label.getRGB(), white);
-        ly += LINE;
-        row(context, font, x, ly, "Wydano", AutoMarketHistoryManager.formatPrice(spent) + "$", label.getRGB(),
-                new Color(255, 120, 110).getRGB());
-        ly += LINE;
-        if (sold > 0) {
-            row(context, font, x, ly, "Zysk (" + sold + " sprz.)", (profit >= 0 ? "+" : "") + AutoMarketHistoryManager.formatPrice(profit) + "$",
-                    label.getRGB(), (profit >= 0 ? new Color(80, 220, 120) : new Color(255, 120, 110)).getRGB());
-            ly += LINE;
-        }
+        // tiles
+        float tw = (W - PAD * 2f - GAP) / 2f;
         long secs = Math.max(0, runMs / 1000);
         String time = secs >= 3600 ? String.format("%d:%02d:%02d", secs / 3600, secs / 60 % 60, secs % 60)
                 : String.format("%02d:%02d", secs / 60, secs % 60);
-        row(context, font, x, ly, "Czas", time, label.getRGB(), white);
-        ly += LINE;
+        tile(context, x + PAD, tilesTop, tw, "KUPIONO", bought + " szt.", Color.WHITE, small, value);
+        tile(context, x + PAD + tw + GAP, tilesTop, tw, "WYDANO", AutoMarketHistoryManager.formatPrice(spent) + "$", RED, small, value);
+        tile(context, x + PAD, tilesTop + TILE_H + GAP, tw, sold > 0 ? "ZYSK (" + sold + ")" : "ZYSK",
+                (profit > 0 ? "+" : "") + AutoMarketHistoryManager.formatPrice(profit) + "$", profit >= 0 ? GREEN : RED, small, value);
+        tile(context, x + PAD + tw + GAP, tilesTop + TILE_H + GAP, tw, "CZAS", time, Color.WHITE, small, value);
 
+        // purchases
         if (wanted > 0) {
-            Render2DEngine.drawRect(context, x + PAD, ly + 1f, W - PAD * 2f, 0.5f, new Color(255, 255, 255, 25));
-            ly += 4f;
-            for (int i = 0; i < shownRows; i++) {
+            float ly = tilesTop + TILE_H * 2f + GAP + 8f;
+            small.drawString(context, "OSTATNIE ZAKUPY", x + PAD + 1f, ly + 3f - small.getCapCenter(), MUTED.getRGB());
+            ly += 11f;
+            for (int i = 0; i < shown; i++) {
                 AutoMarketHistoryManager.HistoryEntry e = history.get(i);
                 float iy = ly + i * ROW;
+                if (i % 2 == 0) Render2DEngine.drawRound(context, x + PAD - 2f, iy, W - PAD * 2f + 4f, ROW - 1f, 4f, new Color(255, 255, 255, 9));
+                Render2DEngine.drawRound(context, x + PAD, iy + 1.5f, 11f, 11f, 3f, new Color(255, 255, 255, 18));
                 if (e.stack() != null && !e.stack().isEmpty()) {
                     var m = context.getMatrices();
                     m.pushMatrix();
-                    m.translate(x + PAD, iy);
-                    m.scale(0.75f, 0.75f);
+                    m.translate(x + PAD + 0.5f, iy + 2f);
+                    m.scale(0.625f, 0.625f);
                     context.drawItem(e.stack(), 0, 0);
                     m.popMatrix();
                 }
                 String price = AutoMarketHistoryManager.formatPrice(e.price()) + "$";
-                float priceW = font.getStringWidth(price);
-                float nameX = x + PAD + 15f;
+                float priceW = priceFont.getStringWidth(price) + 8f;
+                float pX = x + W - PAD - priceW;
+                Render2DEngine.drawRound(context, pX, iy + 2.5f, priceW, 9f, 4.5f, Render2DEngine.injectAlpha(acc, 45));
+                priceFont.drawString(context, price, pX + 4f, iy + 7f - priceFont.getCapCenter(), acc.getRGB());
                 String name = COLOR.matcher(e.name() == null ? "?" : e.name()).replaceAll("");
-                if (e.count() > 1) name = e.count() + "x " + name;
-                float maxName = x + W - PAD - priceW - 4f - nameX;
-                while (name.length() > 1 && font.getStringWidth(name) > maxName) name = name.substring(0, name.length() - 2) + "…";
-                font.drawString(context, name, nameX, iy + 3f, white);
-                font.drawString(context, price, x + W - PAD - priceW, iy + 3f, new Color(255, 200, 90).getRGB());
+                if (e.count() > 1) name = e.count() + "× " + name;
+                float nameX = x + PAD + 15f, maxName = pX - 4f - nameX;
+                while (name.length() > 1 && rowFont.getStringWidth(name) > maxName) name = name.substring(0, name.length() - 2) + "…";
+                rowFont.drawString(context, name, nameX, iy + 7f - rowFont.getCapCenter(), Color.WHITE.getRGB());
             }
-            if (hiddenRows > 0) {
-                String more = "+" + hiddenRows + " wcze\u015bniej";
-                font.drawString(context, more, x + W - PAD - font.getStringWidth(more),
-                        ly + shownRows * ROW + 2f, new Color(140, 143, 158).getRGB());
+            if (hidden > 0) {
+                String more = "+" + hidden + " wcześniej";
+                small.drawString(context, more, x + W - PAD - small.getStringWidth(more), ly + shown * ROW + 4f - small.getCapCenter(), MUTED.getRGB());
             }
         }
 
         setBounds(x, y, W, H);
     }
 
-    private static void row(DrawContext context, thunder.hack.gui.font.FontRenderer font, float x, float y,
-                            String key, String value, int keyColor, int valueColor) {
-        font.drawString(context, key, x + PAD, y, keyColor);
-        font.drawString(context, value, x + W - PAD - font.getStringWidth(value), y, valueColor);
+    private static void tile(DrawContext context, float x, float y, float w, String label, String value, Color valueColor,
+                             FontRenderer small, FontRenderer big) {
+        Render2DEngine.drawRound(context, x, y, w, TILE_H, 5f, new Color(255, 255, 255, 14));
+        small.drawString(context, label, x + 6f, y + 6f - small.getCapCenter(), MUTED.getRGB());
+        String v = value;
+        while (v.length() > 1 && big.getStringWidth(v) > w - 12f) v = v.substring(0, v.length() - 1);
+        big.drawString(context, v, x + 6f, y + 16f - big.getCapCenter(), valueColor.getRGB());
     }
 }

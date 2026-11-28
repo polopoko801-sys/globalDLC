@@ -178,6 +178,19 @@ public final class LicenseStore {
     /* ------------------------------------------------------------------ HWID */
 
     /** The panel's HWID locks (LinkServer / Hwid.java): {@code data/uid-hwid.txt}, keyed by the UID without "CLOUDAN-" and dashes. */
+    /** The licence a Minecraft nick last played on (the panel writes uid-nicks.txt when the client starts), or null. */
+    public synchronized String uidByNick(String nick) {
+        if (nick == null || nick.isBlank()) return null;
+        for (var en : map(store.resolveSibling("uid-nicks.txt")).entrySet())
+            if (en.getValue().equalsIgnoreCase(nick.trim())) return normalize(en.getKey());
+        return null;
+    }
+
+    /** The Minecraft nick a licence last played as, or null. */
+    public synchronized String nickOf(String uid) {
+        return map(store.resolveSibling("uid-nicks.txt")).get(hwidKey(uid));
+    }
+
     private Path hwidFile() {
         return store.resolveSibling("uid-hwid.txt");
     }
@@ -185,7 +198,13 @@ public final class LicenseStore {
     private static String hwidKey(String uid) {
         String s = normalize(uid);
         if (s.startsWith(PREFIX + "-")) s = s.substring(PREFIX.length() + 1);
-        return s.replace("-", "");
+        s = s.replace("-", "");
+        // the panel (LinkServer.norm) keys files by the number without leading zeros: CLOUDAN-0000-0012 -> 12
+        if (!s.isEmpty() && s.chars().allMatch(Character::isDigit)) {
+            s = s.replaceFirst("^0+", "");
+            if (s.isEmpty()) s = "0";
+        }
+        return s;
     }
 
     /** Whether this UID is locked to a computer yet (it locks the first time the client runs). */

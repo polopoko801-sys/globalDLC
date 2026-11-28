@@ -64,13 +64,15 @@ public abstract class MixinSplashOverlay {
         float g = reloadStartTime > -1L ? (float) (l - reloadStartTime) / 500.0F : -1.0F;
         float h;
         int k;
-        if (f >= 1.0F) {
+        // held one second longer than vanilla (fade from 2 s, gone at 3 s) so the menu wallpaper has finished
+        // loading by the time the loading screen fades away
+        if (f >= 2.0F) {
             if (mc.currentScreen != null)
                 mc.currentScreen.render(context, 0, 0, delta);
 
-            k = MathHelper.ceil((1.0F - MathHelper.clamp(f - 1.0F, 0.0F, 1.0F)) * 255.0F);
+            k = MathHelper.ceil((1.0F - MathHelper.clamp(f - 2.0F, 0.0F, 1.0F)) * 255.0F);
             context.fill(0, 0, i, j, withAlpha(new Color(0x070015).getRGB(), k));
-            h = 1.0F - MathHelper.clamp(f - 1.0F, 0.0F, 1.0F);
+            h = 1.0F - MathHelper.clamp(f - 2.0F, 0.0F, 1.0F);
         } else if (reloading) {
             if (mc.currentScreen != null && g < 1.0F)
                 mc.currentScreen.render(context, mouseX, mouseY, delta);
@@ -103,7 +105,7 @@ public abstract class MixinSplashOverlay {
         thunder.hack.utility.render.RSCompat.defaultBlendFunc();
         thunder.hack.utility.render.RSCompat.disableBlend();
 
-        if (f >= 2.0F) {
+        if (f >= 3.0F) {
             mc.setOverlay(null);
         }
 

@@ -66,7 +66,7 @@ public class LyricsText extends Module {
     /** How far from the centre of the view a line may land: 0 = dead centre, 1 = the edges of the view. */
     public final Setting<Float> spread = new Setting<>("Spread", 0.9f, 0f, 1f, v -> placement.getValue() == Placement.World);
     /** How long before its moment a word shows up. */
-    public final Setting<Integer> lead = new Setting<>("Lead", 350, 0, 1500);
+    public final Setting<Integer> lead = new Setting<>("Lead", 350, 0, 3000);
     /** Shifts everything against Spotify's clock, for a recording that runs early or late. */
     public final Setting<Integer> offset = new Setting<>("Offset", 0, -1000, 1000);
     /** Reveal the words one by one, or the whole line at once. */

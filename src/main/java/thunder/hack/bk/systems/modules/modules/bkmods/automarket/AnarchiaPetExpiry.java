@@ -22,6 +22,16 @@ public final class AnarchiaPetExpiry {
         return BK_RE_1.matcher(Normalizer.normalize(BK_RE_0.matcher(line).replaceAll(""),Normalizer.Form.NFD)).replaceAll("").toLowerCase(Locale.ROOT).replace('\u00a0',' ').trim();
     }
     public static boolean isExpiryLine(String line) { return HEADER.matcher(normalize(line)).find(); }
+
+    private static final Pattern PET_OR_COSTUME = Pattern.compile("(?:^|\\W)(?:pet|kostium|zwierzak|zwierzatko)(?:\\W|$)");
+
+    /**
+     * Whether this text names a pet or a costume. Only those expire - plenty of other items carry a "Pozostało: 5d"
+     * or "Ważny przez: 3d" line, and the minimum-days field must not show up for them.
+     */
+    public static boolean isPetOrCostume(String text) {
+        return PET_OR_COSTUME.matcher(normalize(text)).find();
+    }
     public static boolean meetsMinimum(Integer days,Integer minimum) {
         return minimum==null || minimum<=0 || days!=null && days>=minimum;
     }

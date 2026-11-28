@@ -28,17 +28,25 @@ public final class Main {
         Tickets tickets = new Tickets(config);
         LicenseCommands commands = new LicenseCommands(config, store);
 
-        JDA jda;
-        try {
-            jda = connect(config, tickets, commands, true);
-        } catch (IllegalStateException e) {
-            // "Message Content Intent" is off in the Developer Portal: run without it - everything works, only the
-            // ticket transcripts lose the text of the messages
-            System.err.println("[Bot] UWAGA: Message Content Intent jest wyłączony w Developer Portal (Bot -> Privileged Gateway Intents).");
-            System.err.println("[Bot] Bot działa bez niego, ale zapisy zamkniętych ticketów nie będą zawierać treści wiadomości.");
-            jda = connect(config, tickets, commands, false);
+        // Privileged intents (Developer Portal -> Bot -> Privileged Gateway Intents) are tried from "all" down to
+        // "none": Server Members = greeting people when they join (#powitania), Message Content = ticket transcripts
+        // with the text. Whatever is switched off there, the bot still runs.
+        JDA jda = null;
+        boolean[][] tries = {{true, true}, {true, false}, {false, true}, {false, false}};
+        for (boolean[] t : tries) {
+            try {
+                jda = connect(config, tickets, commands, t[1], t[0]);
+                Welcome.onJoin = t[0];
+                if (!t[0]) System.err.println("[Bot] UWAGA: Server Members Intent jest wyłączony - bot wita nowe osoby dopiero po weryfikacji.");
+                if (!t[1]) System.err.println("[Bot] UWAGA: Message Content Intent jest wyłączony - zapisy ticketów bez treści wiadomości.");
+                break;
+            } catch (IllegalStateException e) {
+                // that intent is off in the Developer Portal - try with fewer
+            }
         }
+        if (jda == null) throw new IllegalStateException("Nie udało się połączyć z Discordem");
 
+        Brand.logo = jda.getSelfUser().getEffectiveAvatarUrl();
         Guild guild = jda.getGuildById(config.guildId());
         if (guild == null) {
             System.err.println("[Bot] Bot nie jest na serwerze o ID " + config.guildId() + " - zaproś go (README.md).");
@@ -59,22 +67,41 @@ public final class Main {
         });
         final JDA live = jda;
         timer.scheduleAtFixedRate(() -> commands.checkExpired(live), 10, 60, TimeUnit.SECONDS);
+        // the panel (GlobalDLC App) answers the client about bans / HWID and serves the download links - if it is down,
+        // start it again (Windows scheduled task "GlobalDLC Panel")
+        timer.scheduleAtFixedRate(Main::keepPanelUp, 30, 60, TimeUnit.SECONDS);
 
         System.out.println("[Bot] Działa jako " + jda.getSelfUser().getAsTag() + " na " + guild.getName());
     }
 
-    private static JDA connect(Config config, Tickets tickets, LicenseCommands commands, boolean messageContent)
+    private static JDA connect(Config config, Tickets tickets, LicenseCommands commands, boolean messageContent, boolean members)
             throws InterruptedException {
-        JDABuilder b = messageContent
-                ? JDABuilder.createDefault(config.token(), GatewayIntent.GUILD_MESSAGES, GatewayIntent.MESSAGE_CONTENT)
-                : JDABuilder.createDefault(config.token(), GatewayIntent.GUILD_MESSAGES);
+        java.util.List<GatewayIntent> intents = new java.util.ArrayList<>(java.util.List.of(GatewayIntent.GUILD_MESSAGES));
+        if (messageContent) intents.add(GatewayIntent.MESSAGE_CONTENT);
+        if (members) intents.add(GatewayIntent.GUILD_MEMBERS);
+        JDABuilder b = JDABuilder.createDefault(config.token(), intents);
         return b.setMemberCachePolicy(MemberCachePolicy.NONE)
                 .disableCache(net.dv8tion.jda.api.utils.cache.CacheFlag.VOICE_STATE, net.dv8tion.jda.api.utils.cache.CacheFlag.EMOJI,
                         net.dv8tion.jda.api.utils.cache.CacheFlag.STICKER, net.dv8tion.jda.api.utils.cache.CacheFlag.SCHEDULED_EVENTS)
                 .setActivity(Activity.watching("tickety | /pomoc"))
-                .addEventListeners(tickets, commands)
+                .addEventListeners(tickets, commands, new Verification(), new Cleanup(config), new Announce(config), Opinions.INSTANCE, new Suggestions(config), new Welcome())
                 .setAutoReconnect(true)
                 .build()
                 .awaitReady();
+    }
+
+    private static void keepPanelUp() {
+        try (java.net.Socket s = new java.net.Socket()) {
+            s.connect(new java.net.InetSocketAddress("127.0.0.1", 7332), 1500);
+            return;
+        } catch (Exception down) {
+            // not listening - start it below
+        }
+        try {
+            System.out.println("[Bot] Panel nie odpowiada - uruchamiam go ponownie");
+            new ProcessBuilder("schtasks", "/run", "/tn", "GlobalDLC Panel").inheritIO().start();
+        } catch (Exception e) {
+            System.out.println("[Bot] Nie moge uruchomic panelu: " + e);
+        }
     }
 }

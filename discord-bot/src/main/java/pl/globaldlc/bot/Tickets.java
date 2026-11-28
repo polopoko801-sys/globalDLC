@@ -45,6 +45,7 @@ public final class Tickets extends ListenerAdapter {
 
     Tickets(Config config) {
         this.config = config;
+        categoryId = config.ticketCategoryId();
     }
 
     /** What a ticket can be about: id, label, emoji, description in the menu. */
@@ -74,13 +75,13 @@ public final class Tickets extends ListenerAdapter {
     /* ------------------------------------------------------------------ panel */
 
     static void postPanel(SlashCommandInteractionEvent e) {
-        e.getChannel().sendMessageEmbeds(new EmbedBuilder()
+        e.getChannel().sendMessageEmbeds(Brand.embed()
                         .setColor(LicenseCommands.INFO)
                         .setTitle("🎫 Tickety - GlobalDLC")
                         .setDescription("Potrzebujesz pomocy, chcesz kupić licencję albo coś zgłosić?\n"
                                 + "Kliknij **Stwórz ticket**, wybierz, w jakiej sprawie, i krótko ją opisz.\n\n"
                                 + "Powstanie prywatny kanał tylko dla Ciebie i administracji.")
-                        .setFooter("Jeden otwarty ticket na osobę")
+                        .setFooter("Jeden otwarty ticket na osobę", Brand.logo)
                         .build())
                 .setActionRow(Button.primary("ticket:create", "Stwórz ticket").withEmoji(Emoji.fromUnicode("🎫")))
                 .queue();
@@ -144,30 +145,32 @@ public final class Tickets extends ListenerAdapter {
             e.reply("Masz już otwarty ticket.").setEphemeral(true).queue();
             return;
         }
-        Category category = g.getCategoryById(config.ticketCategoryId());
+        Category category = category(g);
         if (category == null) {
-            e.reply("Kategoria ticketów nie jest ustawiona - napisz do administracji.").setEphemeral(true).queue();
+            e.reply("Nie mogę utworzyć kategorii ticketów - bot potrzebuje uprawnienia Zarządzanie kanałami.").setEphemeral(true).queue();
             return;
         }
         e.deferReply(true).queue();
         String name = ("ticket-" + e.getUser().getName()).toLowerCase().replaceAll("[^a-z0-9-]", "");
         EnumSet<Permission> member = EnumSet.of(Permission.VIEW_CHANNEL, Permission.MESSAGE_SEND, Permission.MESSAGE_HISTORY,
                 Permission.MESSAGE_ATTACH_FILES, Permission.MESSAGE_EMBED_LINKS);
-        category.createTextChannel(name)
+        var create = category.createTextChannel(name)
                 .setTopic("ticket:" + userId + ":" + r.name())
                 .addPermissionOverride(g.getPublicRole(), null, EnumSet.of(Permission.VIEW_CHANNEL))
-                .addMemberPermissionOverride(userId, member, null)
-                .addRolePermissionOverride(config.staffRoleId(), member, null)
+                .addMemberPermissionOverride(userId, member, null);
+        // the staff role from bot.properties - skipped if it was deleted, so a ticket still opens
+        if (g.getRoleById(config.staffRoleId()) != null) create = create.addRolePermissionOverride(config.staffRoleId(), member, null);
+        create
                 .addMemberPermissionOverride(g.getSelfMember().getIdLong(),
                         EnumSet.of(Permission.VIEW_CHANNEL, Permission.MESSAGE_SEND, Permission.MANAGE_CHANNEL, Permission.MESSAGE_HISTORY), null)
                 .queue(ch -> {
                     ch.sendMessage(e.getUser().getAsMention() + " <@&" + config.staffRoleId() + ">")
-                            .addEmbeds(new EmbedBuilder()
+                            .addEmbeds(Brand.embed()
                                     .setColor(LicenseCommands.INFO)
                                     .setTitle(r.emoji + " " + r.label)
                                     .setDescription(details)
                                     .addField("Autor", e.getUser().getAsMention(), true)
-                                    .setFooter("Administracja zaraz odpowie. Kiedy sprawa jest załatwiona, kliknij Zamknij.")
+                                    .setFooter("Administracja zaraz odpowie. Kiedy sprawa jest załatwiona, kliknij Zamknij.", Brand.logo)
                                     .build())
                             .setActionRow(
                                     Button.success("ticket:claim", "Przejmij").withEmoji(Emoji.fromUnicode("✋")),
@@ -195,7 +198,7 @@ public final class Tickets extends ListenerAdapter {
             TextChannel log = ch.getGuild().getTextChannelById(config.logChannelId());
             String reason = ch.getTopic().split(":").length > 2 ? Reason.of(ch.getTopic().split(":")[2]).label : "?";
             if (log != null) {
-                log.sendMessageEmbeds(new EmbedBuilder()
+                log.sendMessageEmbeds(Brand.embed()
                                 .setColor(LicenseCommands.WARN)
                                 .setTitle("Ticket zamknięty: #" + ch.getName())
                                 .addField("Autor", "<@" + owner + ">", true)
@@ -229,8 +232,57 @@ public final class Tickets extends ListenerAdapter {
 
     /* ------------------------------------------------------------------ helpers */
 
+    /** The ticket category in use (bot.properties, or the one the bot made when that one was gone). */
+    static volatile long categoryId;
+
+    /**
+     * The category new tickets go to. When the configured one was deleted (/clean-kanaly, by hand...) it is found by
+     * name or made again - "🎫 TICKETY", hidden from everyone but the staff - and its ID written to bot.properties.
+     */
+    private Category category(Guild g) {
+        Category c = g.getCategoryById(categoryId);
+        if (c != null) return c;
+        try {
+            List<Category> byName = g.getCategoriesByName("🎫 TICKETY", true);
+            if (!byName.isEmpty()) c = byName.getFirst();
+            else {
+                var action = g.createCategory("🎫 TICKETY")
+                        .addPermissionOverride(g.getPublicRole(), null, EnumSet.of(Permission.VIEW_CHANNEL))
+                        .addMemberPermissionOverride(g.getSelfMember().getIdLong(),
+                                EnumSet.of(Permission.VIEW_CHANNEL, Permission.MANAGE_CHANNEL), null);
+                if (g.getRoleById(config.staffRoleId()) != null)
+                    action = action.addRolePermissionOverride(config.staffRoleId(), EnumSet.of(Permission.VIEW_CHANNEL), null);
+                c = action.complete();
+            }
+            categoryId = c.getIdLong();
+            saveCategoryId(categoryId);
+            return c;
+        } catch (Exception ex) {
+            System.out.println("[Bot] Nie moge utworzyc kategorii ticketow: " + ex);
+            return null;
+        }
+    }
+
+    /** Rewrites only the ticketCategoryId line of bot.properties (nothing else in it is touched or printed). */
+    private static void saveCategoryId(long id) {
+        try {
+            java.nio.file.Path f = java.nio.file.Paths.get("bot.properties");
+            if (!java.nio.file.Files.isRegularFile(f)) return;
+            List<String> lines = new java.util.ArrayList<>(java.nio.file.Files.readAllLines(f, java.nio.charset.StandardCharsets.UTF_8));
+            boolean found = false;
+            for (int i = 0; i < lines.size(); i++)
+                if (lines.get(i).trim().startsWith("ticketCategoryId=")) {
+                    lines.set(i, "ticketCategoryId=" + id);
+                    found = true;
+                }
+            if (!found) lines.add("ticketCategoryId=" + id);
+            java.nio.file.Files.write(f, lines, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+        }
+    }
+
     private TextChannel openTicketOf(Guild g, long userId) {
-        Category c = g.getCategoryById(config.ticketCategoryId());
+        Category c = g.getCategoryById(categoryId);
         if (c == null) return null;
         for (TextChannel ch : c.getTextChannels())
             if (ch.getTopic() != null && ch.getTopic().startsWith("ticket:" + userId + ":")) return ch;

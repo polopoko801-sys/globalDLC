@@ -195,6 +195,16 @@ public final class AutoSellController {
      * Steps shared by the buy+sell loop and the sell-only mode: the Minestar split state machine
      * and the queued sell command. Returns true when one of them consumed this tick.
      */
+    /**
+     * No screen, or one that doesn't get in the way of selling: the chat and the Escape menu. Selling goes on
+     * while you type or sit in the pause menu (commands are sent over the network, not through the screen).
+     */
+    static boolean freeScreen(MinecraftClient client) {
+        var s = client.currentScreen;
+        return s == null || s instanceof net.minecraft.client.gui.screen.ChatScreen
+                || s instanceof net.minecraft.client.gui.screen.GameMenuScreen;
+    }
+
     private boolean tickPending(MinecraftClient client, long now) {
         // 0. Minestar split state machine (opens inventory GUI, splits, verifies, then queues sell)
         if (splitState != SplitState.IDLE) {
@@ -205,8 +215,8 @@ public final class AutoSellController {
         // 1. Execute pending sell command after delay
         if (pendingSellCommand != null) {
             if (now - lastActionMs > pendingSellDelay) {
-                // PROTECTION: Do NOT send command if a GUI is open
-                if (client.currentScreen != null) {
+                // PROTECTION: Do NOT send command if a GUI is open (chat and the Escape menu don't count)
+                if (!freeScreen(client)) {
                     return true;
                 }
 
@@ -260,7 +270,7 @@ public final class AutoSellController {
             long pauseElapsed = now - lastPauseMs;
 
             // Wait for screen to close
-            if (client.currentScreen != null) {
+            if (!freeScreen(client)) {
                 if (pauseElapsed > 500 && pauseElapsed % 500 < 50) {
                     // Force close retry every 500ms
                     client.execute(() -> {
@@ -297,7 +307,7 @@ public final class AutoSellController {
         }
 
         // 3. Background inventory scan (every X ms while no GUI open)
-        if (client.currentScreen == null) {
+        if (freeScreen(client)) {
             if (now >= lastInventoryScanMs + sellIntervalMs) {
                 // Only scan if not market-limited
                 if (!marketLimitReached) {
@@ -342,7 +352,7 @@ public final class AutoSellController {
         if (client.player == null) return;
         long now = System.currentTimeMillis();
         if (tickPending(client, now)) return;
-        if (client.currentScreen == null && !marketLimitReached
+        if (freeScreen(client) && !marketLimitReached
                 && now >= lastInventoryScanMs + sellIntervalMs) {
             lastInventoryScanMs = now;
             scanInventoryAndSell(entries);

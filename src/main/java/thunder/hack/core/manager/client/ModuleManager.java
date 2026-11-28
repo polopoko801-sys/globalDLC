@@ -564,6 +564,7 @@ public class ModuleManager implements IManager {
     }
 
     public void onKeyPressed(int eventKey) {
+        if (thunder.hack.features.modules.client.SelfDestruct.panic) return;
         if (eventKey == -1 || eventKey == 0 || mc.currentScreen instanceof ClickGUI) {
             return;
         }
@@ -574,6 +575,7 @@ public class ModuleManager implements IManager {
     }
 
     public void onKeyReleased(int eventKey) {
+        if (thunder.hack.features.modules.client.SelfDestruct.panic) return;
         if (eventKey == -1 || eventKey == 0 || mc.currentScreen instanceof ClickGUI)
             return;
 
@@ -584,6 +586,7 @@ public class ModuleManager implements IManager {
     }
 
     public void onMoseKeyPressed(int eventKey) {
+        if (thunder.hack.features.modules.client.SelfDestruct.panic) return;
         if (eventKey == -1 || mc.currentScreen instanceof ClickGUI) {
             return;
         }
@@ -596,6 +599,7 @@ public class ModuleManager implements IManager {
     }
 
     public void onMoseKeyReleased(int eventKey) {
+        if (thunder.hack.features.modules.client.SelfDestruct.panic) return;
         if (eventKey == -1 || mc.currentScreen instanceof ClickGUI)
             return;
 

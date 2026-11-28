@@ -58,6 +58,29 @@ public class WindowBase {
         this.icon = icon;
     }
 
+    /**
+     * Drawn inside the click GUI (the Configs & Friends tab) instead of as a floating window: the GUI draws the pane,
+     * so no shadow, no own glass, no dragging, resizing or close button - only the window's content and scrollbar.
+     */
+    public boolean embedded;
+
+    /** Puts an embedded window in the GUI's rectangle (the last 10 px are its scrollbar strip). */
+    public void embed(float x, float y, float w, float h) {
+        embedded = true;
+        setX(x);
+        setY(y);
+        setWidth(w - 10f);
+        setHeight(h);
+    }
+
+    public void scrollBy(int amount) {
+        mouseScrolled(amount);
+    }
+
+    public boolean typing() {
+        return isTyping();
+    }
+
     protected void render(DrawContext context, int mouseX, int mouseY) {
         prevScrollOffset = AnimationUtility.fast(prevScrollOffset, scrollOffset, 12);
 
@@ -67,12 +90,14 @@ public class WindowBase {
         Color acc = accent();
 
         // deep, soft shadow lifts the pane off the world, with a faint accent bloom under it
-        Render2DEngine.drawBlurredShadow(context, x, y + 3, width + 10, height, 20, new Color(0, 0, 0, 140));
-        Render2DEngine.drawBlurredShadow(context, x + 6, y + height - 6, width - 2, 8, 14, Render2DEngine.injectAlpha(acc, 36));
+        if (!embedded) {
+            Render2DEngine.drawBlurredShadow(context, x, y + 3, width + 10, height, 20, new Color(0, 0, 0, 140));
+            Render2DEngine.drawBlurredShadow(context, x + 6, y + height - 6, width - 2, 8, 14, Render2DEngine.injectAlpha(acc, 36));
+        }
 
         // the pane itself: blurred + slightly magnified backdrop, translucent veil, top sheen and a rim
         // whose specular hot spot follows the cursor (that is what makes it read as liquid glass)
-        boolean glass = glassPanel(context, x, y, width + 10, height, 9f, mouseX, mouseY);
+        boolean glass = embedded || glassPanel(context, x, y, width + 10, height, 9f, mouseX, mouseY);
 
         // header: no slab - a soft top sheen, the window's icon in an accent chip, the title, and a hairline
         // that fades out at both ends
@@ -92,8 +117,10 @@ public class WindowBase {
         // close button: a bare cross that reddens under the cursor (hitbox kept at x+width-4,y+3,10x10
         // to match mouseClicked). No chip at rest - a disc behind every x is what made the headers look
         // like a row of little boxes.
-        boolean hover1 = Render2DEngine.isHovered(mouseX, mouseY, x + width - 4, y + 3, 10, 10);
-        cross(context, x + width + 1f, y + 8f, 7.5f, hover1);
+        if (!embedded) {
+            boolean hover1 = Render2DEngine.isHovered(mouseX, mouseY, x + width - 4, y + 3, 10, 10);
+            cross(context, x + width + 1f, y + 8f, 7.5f, hover1);
+        }
 
         float ratio = (getHeight() - 35) / maxElementsHeight;
 
@@ -105,7 +132,7 @@ public class WindowBase {
         Render2DEngine.drawRound(context, sbX, Math.max(y + 19 - (scrollOffset * ratio), y + 19), sbW, Math.min((getHeight() - 34) * ratio, getHeight() - 34), sbW / 2f, Render2DEngine.injectAlpha(acc, hover2 ? 230 : 170));
         thunder.hack.utility.render.RSCompat.disableBlend();
 
-        if (dragging) {
+        if (dragging && !embedded) {
             setX(thunder.hack.utility.render.animation.AnimationUtility.fast(getX(), (normaliseX() - dragX), 9.75f));
             setY(thunder.hack.utility.render.animation.AnimationUtility.fast(getY(), (normaliseY() - dragY), 9.75f));
             if (position != null) {
@@ -114,7 +141,7 @@ public class WindowBase {
             }
         }
 
-        if (scaling) {
+        if (scaling && !embedded) {
             setWidth(Math.max(thunder.hack.utility.render.animation.AnimationUtility.fast(getWidth(), (normaliseX() - dragX), 9.75f), getMinWidth()));
             setHeight(Math.max(thunder.hack.utility.render.animation.AnimationUtility.fast(getHeight(), (normaliseY() - dragY), 9.75f), getMinHeight()));
         }
@@ -127,8 +154,10 @@ public class WindowBase {
 
         hoveringWindow = Render2DEngine.isHovered(mouseX, mouseY, getX(), getY(), getWidth(), getHeight());
 
-        Render2DEngine.drawLine(context, getX() + getWidth(), getY() + getHeight() - 3, getX() + getWidth() + 7, getY() + getHeight() - 10, TH_DIM.getRGB());
-        Render2DEngine.drawLine(context, getX() + getWidth() + 5, getY() + getHeight() - 3, getX() + getWidth() + 7, getY() + getHeight() - 5, TH_DIM.getRGB());
+        if (!embedded) {
+            Render2DEngine.drawLine(context, getX() + getWidth(), getY() + getHeight() - 3, getX() + getWidth() + 7, getY() + getHeight() - 10, TH_DIM.getRGB());
+            Render2DEngine.drawLine(context, getX() + getWidth() + 5, getY() + getHeight() - 3, getX() + getWidth() + 7, getY() + getHeight() - 5, TH_DIM.getRGB());
+        }
     }
 
     // ------------------------------------------------------------- liquid glass
@@ -346,6 +375,11 @@ public class WindowBase {
     }
 
     protected void mouseClicked(double mouseX, double mouseY, int button) {
+        if (embedded) {
+            // inside the GUI only the scrollbar is the window's own - no close, drag or resize
+            if (Render2DEngine.isHovered(mouseX, mouseY, x + width, y + 19, 6, getHeight() - 34)) scrolling = true;
+            return;
+        }
 
         if (Render2DEngine.isHovered(mouseX, mouseY, x + width - 4, y + 3, 10, 10)) {
             setVisible(false);

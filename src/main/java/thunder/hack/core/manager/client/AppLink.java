@@ -146,7 +146,19 @@ public final class AppLink {
      * address the GlobalDLC App stamped into this jar ({@code gombal_app_address.txt}) - so players set nothing
      * up - else this machine.
      */
+    /**
+     * The panel on this very computer. A home router does not route a PC to its own public IP (no NAT loopback),
+     * so on the machine that runs the panel the public address never answers - and bans / HWID were never seen
+     * there. When the configured address fails, this one is tried, and kept while it works.
+     */
+    private static final String LOCAL = "http://127.0.0.1:7332";
+    private static volatile boolean useLocal;
+
     static String address() {
+        return useLocal ? LOCAL : configuredAddress();
+    }
+
+    static String configuredAddress() {
         Path f = dir().resolve("app.txt");
         try {
             if (Files.exists(f))
@@ -225,12 +237,37 @@ public final class AppLink {
         t.start();
     }
 
+    /** The Minecraft nick of this session (the panel remembers it, so a licence can be found by it). */
+    private static String nick() {
+        try {
+            return net.minecraft.client.MinecraftClient.getInstance().getSession().getUsername();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     private static void check(boolean startup) throws Exception {
         String uid = ClientUid.get();
         String url = address() + "/api/check?uid=" + URLEncoder.encode(uid == null ? "none" : uid, StandardCharsets.UTF_8)
-                + "&rel=" + installedRelease() + "&hwid=" + hwid();
-        HttpResponse<String> res = HTTP.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(6)).GET().build(),
-                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                + "&rel=" + installedRelease() + "&hwid=" + hwid()
+                + "&nick=" + URLEncoder.encode(nick(), StandardCharsets.UTF_8);
+        HttpResponse<String> res;
+        try {
+            res = HTTP.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(6)).GET().build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            // the other address: the local panel when the public one failed, the public one when local failed
+            boolean wasLocal = useLocal;
+            useLocal = !wasLocal;
+            String alt = address() + url.substring((wasLocal ? LOCAL : configuredAddress()).length());
+            try {
+                res = HTTP.send(HttpRequest.newBuilder(URI.create(alt)).timeout(Duration.ofSeconds(3)).GET().build(),
+                        HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            } catch (Exception e2) {
+                useLocal = wasLocal;
+                throw e;
+            }
+        }
         if (res.statusCode() != 200) return;
 
         int rel = -1;

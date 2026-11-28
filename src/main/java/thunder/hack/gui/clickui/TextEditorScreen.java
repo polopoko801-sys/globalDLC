@@ -174,6 +174,8 @@ public class TextEditorScreen extends Screen {
             cy = slider(ctx, mouseX, mouseY, cx, cy, "Rozmiar", module.scale, 1f, 6f, "%.1f");
             cy = slider(ctx, mouseX, mouseY, cx, cy, "Rozrzut", module.spread, 0f, 1f, "%.2f");
             cy = slider(ctx, mouseX, mouseY, cx, cy, "Odległość", module.distance, 3f, 30f, "%.0f");
+            cy = intSlider(ctx, mouseX, mouseY, cx, cy, "Słowa wcześniej o (ms)", module.lead, 0, 3000);
+            cy = intSlider(ctx, mouseX, mouseY, cx, cy, "Przesunięcie tekstu (ms)", module.offset, -1000, 1000);
             cy = toggle(ctx, mouseX, mouseY, cx, cy, "Status u góry", module.showStatus);
         } finally {
             Render2DEngine.popWindow();
@@ -290,7 +292,10 @@ public class TextEditorScreen extends Screen {
     private void setSlider(double mx) {
         if (intDragging != null) {
             float t = (float) Math.clamp((mx - dragX) / dragW, 0.0, 1.0);
-            intDragging.setValue(Math.round(dragMin + (dragMax - dragMin) * t));
+            int v = Math.round(dragMin + (dragMax - dragMin) * t);
+            // wide ranges (milliseconds) move in steps of 50, so 500 ms is easy to hit
+            if (dragMax - dragMin > 200) v = Math.round(v / 50f) * 50;
+            intDragging.setValue(v);
             return;
         }
         float t = (float) Math.clamp((mx - dragX) / dragW, 0.0, 1.0);

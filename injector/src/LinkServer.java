@@ -248,6 +248,7 @@ public final class LinkServer {
             // binding is reset (Discord bot: /resethwid) - then the next computer to run it is remembered instead
             String hwid = query(ex, "hwid");
             String hwidState = n.isEmpty() || hwid == null || hwid.isBlank() ? "none" : Hwid.check(n, hwid.trim());
+            if (!n.isEmpty()) Hwid.nick(n, query(ex, "nick"));
             String body = "release=" + rel + "\n"
                     + "hwid=" + hwidState + "\n"
                     + "banned=" + (banned ? 1 : 0) + "\n"

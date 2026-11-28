@@ -5,3 +5,13 @@ bk-indigo-waves.jpg
 bk-ice-waves.jpg
 bk-dark.png
 bk-light.png
+silk-waves.jpg
+silver-flow.jpg
+aurora-ribbon.jpg
+neon-twin.jpg
+crimson-flow.jpg
+emerald-flow.jpg
+golden-silk.jpg
+violet-mesh.jpg
+ocean-mesh.jpg
+deep-nebula.jpg

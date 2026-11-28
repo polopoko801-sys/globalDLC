@@ -486,13 +486,11 @@ public class WallpaperGallery extends Screen {
         String hint = "Drop images into " + ConfigManager.CONFIG_FOLDER_NAME + "/misc/backgrounds";
         FontRenderers.sf_medium_mini.drawString(context, hint, 20f, y + 4f, FAINT.getRGB());
 
-        float folderW = FontRenderers.sf_medium.getStringWidth("Open folder") + 24f;
+        // no "Open folder" button any more - only Back
         float backW = FontRenderers.sf_medium.getStringWidth("Back") + 24f;
+        folderRect = new float[]{-1, -1, 0, 0};
+        backRect = new float[]{width - 20f - backW, y, backW, 18f};
 
-        folderRect = new float[]{width - 20f - folderW, y, folderW, 18f};
-        backRect = new float[]{width - 26f - folderW - backW, y, backW, 18f};
-
-        pill(context, folderRect, "Open folder", mouseX, mouseY);
         pill(context, backRect, "Back", mouseX, mouseY);
     }
 
@@ -613,9 +611,18 @@ public class WallpaperGallery extends Screen {
     /* Helpers                                                             */
     /* ------------------------------------------------------------------ */
 
+    /** The name shown under a wallpaper: no extension, no "bk-" prefix, words capitalised ("bk-midnight-waves.jpg" -> "Midnight Waves"). */
     private static String stripExtension(String name) {
         int dot = name.lastIndexOf('.');
-        return dot <= 0 ? name : name.substring(0, dot);
+        String base = dot <= 0 ? name : name.substring(0, dot);
+        if (base.toLowerCase(java.util.Locale.ROOT).startsWith("bk-")) base = base.substring(3);
+        StringBuilder sb = new StringBuilder();
+        for (String w : base.replace('_', '-').split("-")) {
+            if (w.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+        }
+        return sb.length() == 0 ? base : sb.toString();
     }
 
     private static String clip(String text, float maxWidth) {

@@ -54,26 +54,37 @@ public final class LicenseCommands extends ListenerAdapter {
         for (String r : LicenseStore.RANKS) filter.addChoice(r, r);
 
         List<CommandData> out = new ArrayList<>();
-        out.add(Commands.slash("stworz", "Tworzy licencję (UID, ranga, czas trwania)")
+        out.add(Commands.slash("stworz", "Tworzy licencję - UID nadaje się sam, po kolei")
                 .addOption(OptionType.USER, "uzytkownik", "Komu - dostanie UID w wiadomości prywatnej", true)
-                .addOptions(rank, time)
-                .addOption(OptionType.STRING, "uid", "UID (puste = następny wolny)", false));
+                .addOptions(rank, time));
         // every other command: pick the member; the UID is only needed when they have several licences (or none is theirs)
         out.add(Commands.slash("przedluz", "Przedłuża licencję członka").addOptions(time2).addOptions(member(), uid()));
         out.add(Commands.slash("licencja", "Pokazuje licencje członka").addOptions(member(), uid()));
         out.add(Commands.slash("lista", "Lista licencji").addOptions(filter));
-        out.add(Commands.slash("ban", "Blokuje licencję członka")
-                .addOptions(member())
-                .addOption(OptionType.STRING, "powod", "Powód (widzi go gracz)", false)
-                .addOptions(uid()));
-        out.add(Commands.slash("unban", "Odblokowuje licencję członka").addOptions(member(), uid()));
+        out.add(Commands.slash("ban", "Blokuje licencję - wpisz UID albo nick gracza z Minecrafta")
+                .addOption(OptionType.STRING, "gracz", "UID (np. 12) albo nick z Minecrafta", true)
+                .addOption(OptionType.STRING, "powod", "Powód (widzi go gracz)", false));
+        out.add(Commands.slash("unban", "Odblokowuje licencję - wpisz UID albo nick gracza z Minecrafta")
+                .addOption(OptionType.STRING, "gracz", "UID (np. 12) albo nick z Minecrafta", true));
         out.add(Commands.slash("usun", "Usuwa licencję członka całkowicie").addOptions(member(), uid()));
         out.add(Commands.slash("mod", "Nowy link do pobrania moda dla licencji członka (wysyła mu też w DM)").addOptions(member(), uid()));
         out.add(Commands.slash("resethwid", "Resetuje HWID - licencja przypisze się do następnego komputera, na którym ją odpali")
                 .addOptions(member(), uid()));
+        out.add(Commands.slash("stworz-rangi", "Tworzy rangi serwera (Właściciel, Moderator, Support, Seller, Klient, Partner, Media, Zweryfikowany)"));
+        out.add(Announce.definition());
+        out.add(Announce.editDefinition());
+        out.add(Commands.slash("clean-kanaly", "Usuwa wszystkie kanały serwera (z potwierdzeniem; zostają logi bota i tickety)"));
+        out.add(Commands.slash("stworz-kanaly", "Tworzy kategorie i kanały serwera (np. ticket・🎟️, czat・💬) - istniejące pomija"));
         out.add(Commands.slash("panel-ticketow", "Wysyła na ten kanał panel z przyciskiem do ticketów"));
         out.add(Commands.slash("download", "Pobierz moda GlobalDLC ze swoją licencją"));
+        out.add(Opinions.definition());
+        out.add(Suggestions.definition());
         out.add(Commands.slash("pomoc", "Wszystkie komendy bota"));
+        // only /download, /opinie and /propozycje are for everyone; every other command is hidden from anyone who is
+        // not an administrator (the server owner can still allow a role in Server Settings -> Integrations -> GlobalDLC)
+        for (CommandData c : out)
+            if (!List.of("download", "opinie", "propozycje").contains(c.getName()))
+                c.setDefaultPermissions(net.dv8tion.jda.api.interactions.commands.DefaultMemberPermissions.enabledFor(Permission.ADMINISTRATOR));
         return out;
     }
 
@@ -90,6 +101,17 @@ public final class LicenseCommands extends ListenerAdapter {
      * what is wrong (no member, no licence, several - pick the UID) and returns null when it cannot tell.
      */
     private LicenseStore.License target(SlashCommandInteractionEvent e) {
+        // /ban and /unban: one text field - a UID ("12", "CLOUDAN-...") or the Minecraft nick the licence plays as
+        String who = opt(e, "gracz");
+        if (!who.isEmpty()) {
+            LicenseStore.License l = store.get(who);
+            if (l == null) {
+                String byNick = store.uidByNick(who);
+                if (byNick != null) l = store.get(byNick);
+            }
+            if (l == null) e.replyEmbeds(embed(BAD, "Nie znaleziono", "Nie ma licencji z UID ani nickiem **" + who + "**.\nNick zna bot dopiero, gdy gracz choć raz odpalił moda.")).setEphemeral(true).queue();
+            return l;
+        }
         String uid = opt(e, "uid");
         if (!uid.isEmpty()) {
             LicenseStore.License l = store.get(uid);
@@ -129,8 +151,12 @@ public final class LicenseCommands extends ListenerAdapter {
             download(e);
             return;
         }
-        if (name.equals("pomoc")) {
-            e.replyEmbeds(help(isStaff(e.getMember(), config))).setEphemeral(true).queue();
+        if (name.equals("opinie")) {
+            Opinions.open(e, isStaff(e.getMember(), config));
+            return;
+        }
+        if (name.equals("propozycje")) {
+            Suggestions.open(e, isStaff(e.getMember(), config));
             return;
         }
         if (!isStaff(e.getMember(), config)) {
@@ -149,6 +175,11 @@ public final class LicenseCommands extends ListenerAdapter {
                 case "resethwid" -> resetHwid(e);
                 case "mod" -> mod(e);
                 case "panel-ticketow" -> Tickets.postPanel(e);
+                case "stworz-kanaly" -> ServerSetup.run(e, config);
+                case "stworz-rangi" -> Roles.run(e);
+                case "clean-kanaly" -> Cleanup.ask(e);
+                case "write" -> Announce.open(e);
+                case "pomoc" -> e.replyEmbeds(help(true)).setEphemeral(true).queue();
                 default -> { }
             }
         } catch (IOException ex) {
@@ -160,8 +191,8 @@ public final class LicenseCommands extends ListenerAdapter {
     /* ------------------------------------------------------------------ commands */
 
     private void create(SlashCommandInteractionEvent e) throws IOException {
-        String uid = LicenseStore.normalize(opt(e, "uid"));
-        if (uid.isEmpty()) uid = store.nextUid();
+        // UIDs are handed out in order - the next free number, never typed by hand
+        String uid = store.nextUid();
         if (!LicenseStore.isValid(uid)) {
             e.replyEmbeds(embed(BAD, "Zły UID", "UID to liczba, np. `12`.")).setEphemeral(true).queue();
             return;
@@ -173,12 +204,18 @@ public final class LicenseCommands extends ListenerAdapter {
         User user = e.getOption("uzytkownik", null, OptionMapping::getAsUser);
         long expires = d.expiryFrom(System.currentTimeMillis());
         store.put(uid, rank, expires, user == null ? 0L : user.getIdLong());
+        if (user != null && e.getGuild() != null) {
+            // a licence comes with its rank: every buyer is a Klient, a SELLER also gets Seller
+            Roles.give(e.getGuild(), user.getIdLong(), Roles.CUSTOMER);
+            if ("SELLER".equals(rank)) Roles.give(e.getGuild(), user.getIdLong(), Roles.SELLER);
+            Roles.give(e.getGuild(), user.getIdLong(), Roles.VERIFIED);
+        }
 
         // the mod made for this licence takes a few seconds - Discord wants an answer within 3
         e.deferReply(true).queue();
         String link = buildLink(uid, rank, false);
 
-        MessageEmbed card = new EmbedBuilder()
+        MessageEmbed card = Brand.embed()
                 .setColor(OK)
                 .setTitle(existed ? "Licencja zaktualizowana" : "Licencja utworzona")
                 .addField("UID", "`" + LicenseStore.display(uid) + "`", true)
@@ -206,7 +243,7 @@ public final class LicenseCommands extends ListenerAdapter {
         }
         e.deferReply(true).queue();
         long now = System.currentTimeMillis();
-        EmbedBuilder b = new EmbedBuilder().setColor(OK).setTitle("Pobierz GlobalDLC")
+        EmbedBuilder b = Brand.embed().setColor(OK).setTitle("Pobierz GlobalDLC")
                 .setDescription("Wrzuć **GlobalDLC.jar** do folderu `mods` (Fabric 1.21.11). Link jest tylko dla Ciebie i działa 7 dni.");
         List<Button> buttons = new ArrayList<>();
         for (LicenseStore.License l : owned) {
@@ -253,7 +290,7 @@ public final class LicenseCommands extends ListenerAdapter {
     }
 
     private void sendModDm(SlashCommandInteractionEvent e, User user, String uid, String rank, long expires, String link) {
-        EmbedBuilder dm = new EmbedBuilder()
+        EmbedBuilder dm = Brand.embed()
                 .setColor(OK)
                 .setTitle("Twoja licencja GlobalDLC")
                 .setDescription("Dziękujemy! Oto Twoja licencja - zachowaj UID i link dla siebie.\n"
@@ -292,7 +329,7 @@ public final class LicenseCommands extends ListenerAdapter {
         long now = System.currentTimeMillis();
         String status = l.banned() ? "Zablokowana" + (l.banReason().isEmpty() ? "" : " - " + l.banReason())
                 : l.expired(now) ? "Wygasła" : "Aktywna";
-        e.replyEmbeds(new EmbedBuilder()
+        e.replyEmbeds(Brand.embed()
                 .setColor(l.banned() || l.expired(now) ? BAD : OK)
                 .setTitle("Licencja UID `" + LicenseStore.display(l.uid()) + "`")
                 .addField("Ranga", l.rank(), true)
@@ -320,7 +357,7 @@ public final class LicenseCommands extends ListenerAdapter {
         }
         if (count == 0) sb.append("Brak licencji.");
         else if (shown < count) sb.append("… i ").append(count - shown).append(" więcej");
-        e.replyEmbeds(new EmbedBuilder().setColor(INFO)
+        e.replyEmbeds(Brand.embed().setColor(INFO)
                 .setTitle("Licencje" + (filter.isEmpty() ? "" : " - " + filter) + " (" + count + ")")
                 .setDescription(sb.toString()).build()).setEphemeral(true).queue();
     }
@@ -330,7 +367,8 @@ public final class LicenseCommands extends ListenerAdapter {
         if (l == null) return;
         String reason = opt(e, "powod");
         store.ban(l.uid(), reason);
-        MessageEmbed card = embed(BAD, "Licencja zablokowana", "`" + LicenseStore.display(l.uid()) + "`" + (reason.isEmpty() ? "" : " - " + reason)
+        String nick = store.nickOf(l.uid());
+        MessageEmbed card = embed(BAD, "Licencja zablokowana", "`" + LicenseStore.display(l.uid()) + "`" + (nick == null ? "" : " (" + nick + ")") + (reason.isEmpty() ? "" : " - " + reason)
                 + "\nZablokował: " + e.getUser().getAsMention());
         e.replyEmbeds(card).setEphemeral(true).queue();
         log(e.getJDA(), card);
@@ -401,26 +439,33 @@ public final class LicenseCommands extends ListenerAdapter {
     /* ------------------------------------------------------------------ helpers */
 
     private MessageEmbed help(boolean staff) {
-        EmbedBuilder b = new EmbedBuilder().setColor(INFO).setTitle("Pomoc - bot GlobalDLC")
+        EmbedBuilder b = Brand.embed().setColor(INFO).setTitle("Pomoc - bot GlobalDLC")
                 .addField("Tickety", "Kliknij **Stwórz ticket** na kanale z panelem, wybierz, w jakiej sprawie, i opisz ją. "
                         + "Powstanie prywatny kanał tylko dla Ciebie i administracji.", false)
                 .addField("/download", "Pobierasz moda ze swoją licencją (link widzisz tylko Ty).", false)
+                .addField("/opinie `gwiazdki`", "Na kanale opinii (dla ⭐ Klient): wybierasz 1-5 gwiazdek i wpisujesz opinię w okienku.", false)
+                .addField("/propozycje", "Na kanale propozycji (dla ⭐ Klient): piszesz, co dodać, i opisujesz - inni głosują 👍 / 👎, administracja przyjmuje albo odrzuca.", false)
                 .addField("/pomoc", "Ta wiadomość.", false);
         if (staff) {
             b.addField("Jak wskazać licencję", "Wybierasz **członka serwera** (opcja `uzytkownik`). UID wpisujesz tylko, "
                     + "gdy ktoś ma kilka licencji albo licencja nie ma właściciela.", false);
-            b.addField("/stworz `uzytkownik` `ranga` `czas` [uid]",
-                    "Tworzy licencję. Bez UID bierze następny wolny. Czas: 1 dzień, 7 dni, 30 dni, 90 dni, rok, lifetime. "
+            b.addField("/stworz `uzytkownik` `ranga` `czas`",
+                    "Tworzy licencję, UID nadaje się sam po kolei. Czas: 1 dzień, 7 dni, 30 dni, 90 dni, rok, lifetime. "
                             + "Członek dostaje UID w DM.", false);
             b.addField("/przedluz `czas` `uzytkownik`", "Dodaje czas (od końca licencji, albo od teraz, jeśli już wygasła - i ją odblokowuje).", false);
             b.addField("/licencja `uzytkownik`", "Ranga, status, do kiedy, właściciel, HWID.", false);
             b.addField("/mod `uzytkownik`", "Nowy link do pobrania moda z jego licencją (po aktualizacji albo gdy stary wygasł).", false);
             b.addField("/resethwid `uzytkownik`", "Zwalnia licencję z komputera - przypisze się do następnego, na którym ją odpali.", false);
             b.addField("/lista [ranga]", "Wszystkie licencje: ✅ aktywna, ⌛ wygasła, ⛔ zablokowana.", false);
-            b.addField("/ban `uzytkownik` [powod]  ·  /unban `uzytkownik`", "Blokuje / odblokowuje licencję - gracz widzi powód w kliencie.", false);
+            b.addField("/ban `gracz` [powod]  ·  /unban `gracz`", "Blokuje / odblokowuje licencję. `gracz` = UID (np. 12) albo nick z Minecrafta. Gracz widzi powód w kliencie.", false);
             b.addField("/usun `uzytkownik`", "Usuwa licencję całkowicie.", false);
+            b.addField("/stworz-rangi", "Zakłada rangi z kolorami. Klient (i Seller) dostaje się sam przy /stworz, Zweryfikowany po weryfikacji.", false);
+            b.addField("/write [kolor] [typ] [kanal] [ping] [obrazek]", "Bot pisze Twoją wiadomość jako ładne ogłoszenie - tytuł i treść wpisujesz w okienku. "
+                    + "Poprawisz je: prawy klik na ogłoszenie → Aplikacje → **" + Announce.EDIT_COMMAND + "**.", false);
+            b.addField("/clean-kanaly", "Usuwa wszystkie kanały i kategorie (po potwierdzeniu). Zostają #logi-bota i Tickety.", false);
+            b.addField("/stworz-kanaly", "Zakłada kategorie i kanały (informacje, ticket, pobierz, społeczność, administracja). Istniejące pomija.", false);
             b.addField("/panel-ticketow", "Wysyła na bieżący kanał panel z przyciskiem do ticketów.", false);
-            b.setFooter("Wygasłe licencje bot blokuje sam co minutę.");
+            b.setFooter("Wygasłe licencje bot blokuje sam co minutę.", Brand.logo);
         }
         return b.build();
     }
@@ -440,6 +485,6 @@ public final class LicenseCommands extends ListenerAdapter {
     }
 
     static MessageEmbed embed(Color c, String title, String text) {
-        return new EmbedBuilder().setColor(c).setTitle(title).setDescription(text).build();
+        return Brand.embed(c).setTitle(Brand.titled(c, title)).setDescription(text).build();
     }
 }

@@ -82,7 +82,7 @@ public final class Core {
                 InteractionUtility.awaiting.remove(bp);
         });
 
-        if (autoSave.every(600000)) {
+        if (autoSave.every(600000) && !thunder.hack.features.modules.client.SelfDestruct.panic) {
             Managers.FRIEND.saveFriends();
             Managers.CONFIG.save(Managers.CONFIG.getCurrentConfig());
             Managers.WAYPOINT.saveWayPoints();

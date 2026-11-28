@@ -101,7 +101,11 @@ public class QuickAddScreen extends Screen {
             Integer d = thunder.hack.bk.systems.modules.modules.bkmods.automarket.AnarchiaPetExpiry.daysLeft(line);
             if (d != null) { days = d; break; }
         }
-        if (days != null || costume) {
+        // only pets and costumes expire: an ordinary item with a "Pozostało: 5d"-style line gets no days field
+        boolean petOrCostume = costume
+                || thunder.hack.bk.systems.modules.modules.bkmods.automarket.AnarchiaPetExpiry.isPetOrCostume(displayName)
+                || legacy.stream().anyMatch(thunder.hack.bk.systems.modules.modules.bkmods.automarket.AnarchiaPetExpiry::isPetOrCostume);
+        if (petOrCostume) {
             Integer start = entry.getMinDaysLeft() != null ? entry.getMinDaysLeft() : days;
             daysField = new Field("Minimum dni", start == null ? 0 : start);
             fields.add(daysField);

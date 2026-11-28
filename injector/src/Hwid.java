@@ -20,23 +20,34 @@ final class Hwid {
 
     static final Path FILE = Paths.get("data", "uid-hwid.txt");
 
+    static final Path NICKS = Paths.get("data", "uid-nicks.txt");
+
+    /** Remembers the Minecraft nick a UID last played as (data/uid-nicks.txt) - the Discord bot finds licences by it. */
+    static synchronized void nick(String uid, String nick) {
+        if (uid == null || uid.isEmpty() || nick == null || !nick.matches("[A-Za-z0-9_]{1,16}")) return;
+        Map<String, String> m = read(NICKS);
+        if (nick.equals(m.get(uid))) return;
+        m.put(uid, nick);
+        write(NICKS, m);
+    }
+
     /** "ok" (this computer, or now bound to it) or "mismatch" (bound to another). */
     static synchronized String check(String uid, String hwid) {
-        Map<String, String> m = read();
+        Map<String, String> m = read(FILE);
         String bound = m.get(uid);
         if (bound == null || bound.isEmpty()) {
             m.put(uid, hwid);
-            write(m);
+            write(FILE, m);
             return "ok";
         }
         return bound.equalsIgnoreCase(hwid) ? "ok" : "mismatch";
     }
 
-    private static Map<String, String> read() {
+    private static Map<String, String> read(Path file) {
         Map<String, String> out = new LinkedHashMap<>();
         try {
-            if (Files.exists(FILE))
-                for (String l : Files.readAllLines(FILE, StandardCharsets.UTF_8)) {
+            if (Files.exists(file))
+                for (String l : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                     int eq = l.indexOf('=');
                     if (eq > 0) out.put(l.substring(0, eq).trim(), l.substring(eq + 1).trim());
                 }
@@ -45,14 +56,14 @@ final class Hwid {
         return out;
     }
 
-    private static void write(Map<String, String> m) {
+    private static void write(Path file, Map<String, String> m) {
         List<String> lines = new ArrayList<>();
         m.forEach((k, v) -> lines.add(k + "=" + v));
         try {
-            Files.createDirectories(FILE.getParent());
-            Path tmp = FILE.resolveSibling("uid-hwid.txt.tmp");
+            Files.createDirectories(file.getParent());
+            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
             Files.write(tmp, lines, StandardCharsets.UTF_8);
-            Files.move(tmp, FILE, StandardCopyOption.REPLACE_EXISTING);
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException ignored) {
         }
     }
