@@ -2,6 +2,7 @@ package thunder.hack.features.modules.combat;
 
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.projectile.FireworkRocketEntity;
 import net.minecraft.item.Items;
@@ -11,8 +12,9 @@ import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import thunder.hack.ThunderHack;
 import thunder.hack.core.Managers;
-import thunder.hack.events.impl.EventSync;
+import thunder.hack.core.manager.client.ModuleManager;
 import thunder.hack.events.impl.PlayerUpdateEvent;
 import thunder.hack.features.modules.Module;
 import thunder.hack.setting.Setting;
@@ -20,9 +22,10 @@ import thunder.hack.utility.player.InventoryUtility;
 import thunder.hack.utility.player.InteractionUtility;
 
 /**
- * Komar ("mosquito"): elytra combat. While you glide it picks the nearest player, steers the flight at where that
- * player is about to be, fires a rocket from the hotbar when the target pulls away (or you slow down), and hits
- * whenever it is in reach and the attack cooldown is charged. Does nothing on foot.
+ * Komar ("mosquito"): Kilaura on an elytra. While you glide it runs the real Kilaura - its targeting, rotations and
+ * hits, with all of Kilaura's own settings - and on top of it flies you at the target and fires rockets from the
+ * hotbar when the target pulls away (or you slow down). On landing it turns Kilaura back off, but only if Komar was
+ * the one that turned it on. Its target shows in Target ESP like Kilaura's. Does nothing on foot.
  */
 public final class Komar extends Module {
     public Komar() {
@@ -30,22 +33,25 @@ public final class Komar extends Module {
     }
 
     private final Setting<Float> searchRange = new Setting<>("SearchRange", 48f, 8f, 128f);
-    private final Setting<Float> attackRange = new Setting<>("AttackRange", 3.1f, 2f, 4.5f);
     private final Setting<Float> turnSpeed = new Setting<>("TurnSpeed", 25f, 5f, 180f);
     private final Setting<Boolean> predict = new Setting<>("Predict", true);
     private final Setting<Boolean> fireworks = new Setting<>("Fireworks", true);
     private final Setting<Integer> fireworkDelay = new Setting<>("FireworkDelay", 1100, 300, 4000, v -> fireworks.getValue());
     private final Setting<Float> boostDistance = new Setting<>("BoostDistance", 6f, 2f, 30f, v -> fireworks.getValue());
     private final Setting<Float> minSpeed = new Setting<>("MinSpeed", 1.2f, 0.3f, 3f, v -> fireworks.getValue());
-    private final Setting<Float> cooldown = new Setting<>("Cooldown", 0.92f, 0.5f, 1f);
     private final Setting<Boolean> invisibles = new Setting<>("Invisibles", false);
 
-    private PlayerEntity target;
+    /** Who Komar flies at - read by Target ESP. Kilaura's target once it is in Kilaura's reach, else the nearest player. */
+    public static LivingEntity target;
+
+    /** Komar turned Kilaura on itself, so it may turn it off again (one you enabled by hand is left alone). */
+    private boolean startedKilaura;
     private long lastFirework;
 
     @Override
     public void onDisable() {
         target = null;
+        stopKilaura();
     }
 
     @Override
@@ -57,14 +63,22 @@ public final class Komar extends Module {
         return mc.player.isGliding() && mc.player.getEquippedStack(EquipmentSlot.CHEST).getItem() == Items.ELYTRA;
     }
 
-    /** Start of the player's tick, before it moves: pick the target and turn the flight towards it. */
+    /**
+     * Start of the player's tick, before it moves: Kilaura on while gliding (it does the targeting, rotations and
+     * hits), then steer the flight at the target and boost. Komar never aims or hits itself - that is Kilaura's.
+     */
     @EventHandler
     public void onUpdate(PlayerUpdateEvent e) {
         if (fullNullCheck() || !gliding()) {
             target = null;
+            stopKilaura();
             return;
         }
-        target = findTarget();
+        startKilaura();
+
+        // Kilaura's own target once it has one in reach, otherwise the nearest player, to fly towards
+        LivingEntity inReach = Kilaura.target;
+        target = inReach != null && inReach.isAlive() ? inReach : findTarget();
         if (target == null) return;
 
         Vec3d aim = aimPoint(target);
@@ -78,14 +92,29 @@ public final class Komar extends Module {
         if (fireworks.getValue()) boostIfNeeded(aim);
     }
 
-    /** The movement packet: hit first, so the attack goes out with the rotation it was aimed with. */
-    @EventHandler
-    public void onSync(EventSync e) {
-        if (target == null || fullNullCheck() || !gliding()) return;
-        if (!target.isAlive() || mc.player.distanceTo(target) > attackRange.getValue()) return;
-        if (mc.player.getAttackCooldownProgress(0.5f) < cooldown.getValue()) return;
-        mc.interactionManager.attackEntity(mc.player, target);
-        mc.player.swingHand(Hand.MAIN_HAND);
+    /** Kilaura on, without the toggle notification and sound (it is Komar's doing, not a click). */
+    private void startKilaura() {
+        Kilaura k = ModuleManager.kilaura;
+        if (k == null || k.isEnabled()) return;
+        k.setEnabled(true);
+        if (!fullNullCheck()) k.onEnable();
+        ThunderHack.EVENT_BUS.subscribe(k);
+        Managers.MODULE.sortModules();
+        startedKilaura = true;
+    }
+
+    private void stopKilaura() {
+        if (!startedKilaura) return;
+        startedKilaura = false;
+        Kilaura k = ModuleManager.kilaura;
+        if (k == null || !k.isEnabled()) return;
+        try {
+            ThunderHack.EVENT_BUS.unsubscribe(k);
+        } catch (Exception ignored) {
+        }
+        k.setEnabled(false);
+        if (!fullNullCheck()) k.onDisable();
+        Managers.MODULE.sortModules();
     }
 
     private PlayerEntity findTarget() {
@@ -106,7 +135,7 @@ public final class Komar extends Module {
     }
 
     /** The target's chest, moved ahead by its velocity for as many ticks as it takes us to get there. */
-    private Vec3d aimPoint(PlayerEntity t) {
+    private Vec3d aimPoint(LivingEntity t) {
         Vec3d chest = t.getEntityPos().add(0, t.getHeight() * 0.6, 0);
         if (!predict.getValue()) return chest;
         Vec3d tv = t.getEntityPos().subtract(t.lastRenderX, t.lastRenderY, t.lastRenderZ);

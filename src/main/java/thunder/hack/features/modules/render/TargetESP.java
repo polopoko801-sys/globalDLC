@@ -1348,6 +1348,8 @@ public class TargetESP extends Module {
             // BK: AuraRuntime.currentTarget() - whichever aura is running (Kilaura is this client's main one)
             Entity active = null;
             if (thunder.hack.features.modules.combat.Kilaura.active().isEnabled()) active = thunder.hack.features.modules.combat.Kilaura.target;
+            // Komar flies Kilaura on an elytra: its target is the same one, but Komar may pick a player Kilaura has not reached yet
+            if (active == null && thunder.hack.core.manager.client.ModuleManager.komar.isEnabled()) active = thunder.hack.features.modules.combat.Komar.target;
             if (active == null && thunder.hack.core.manager.client.ModuleManager.aura.isEnabled()) active = Aura.target;
             if (active == null && thunder.hack.core.manager.client.ModuleManager.maceAura.isEnabled()) active = thunder.hack.core.manager.client.ModuleManager.maceAura.getTarget();
             return active instanceof LivingEntity l && l != mc.player && l.isAlive() && !l.isRemoved() ? l : null;
