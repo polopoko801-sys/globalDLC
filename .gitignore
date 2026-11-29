@@ -63,3 +63,4 @@ playit/
 MISC_FALLBACK_FFMPEG/lib/*.so*
 ffmpeg-*.tar.xz
 ffmpeg-*linux64*/
+MISC_FALLBACK_FFMPEG/lib/
