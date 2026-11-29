@@ -33,7 +33,6 @@ public final class Komar extends Module {
     }
 
     private final Setting<Float> searchRange = new Setting<>("SearchRange", 48f, 8f, 128f);
-    private final Setting<Float> turnSpeed = new Setting<>("TurnSpeed", 25f, 5f, 180f);
     private final Setting<Boolean> predict = new Setting<>("Predict", true);
     private final Setting<Boolean> fireworks = new Setting<>("Fireworks", true);
     private final Setting<Integer> fireworkDelay = new Setting<>("FireworkDelay", 1100, 300, 4000, v -> fireworks.getValue());
@@ -81,15 +80,9 @@ public final class Komar extends Module {
         target = inReach != null && inReach.isAlive() ? inReach : findTarget();
         if (target == null) return;
 
-        Vec3d aim = aimPoint(target);
-        float[] want = angles(mc.player.getEyePos(), aim);
-        float step = turnSpeed.getValue();
-        float yaw = mc.player.getYaw() + MathHelper.clamp(MathHelper.wrapDegrees(want[0] - mc.player.getYaw()), -step, step);
-        float pitch = MathHelper.clamp(mc.player.getPitch() + MathHelper.clamp(want[1] - mc.player.getPitch(), -step, step), -90f, 90f);
-        mc.player.setYaw(yaw);
-        mc.player.setPitch(pitch);
-
-        if (fireworks.getValue()) boostIfNeeded(aim);
+        // No camera steering here: the camera stays free, as with Kilaura's Packet rotation. Kilaura sends the aim to
+        // the server and its move fix flies the elytra at the target while you look wherever you like.
+        if (fireworks.getValue()) boostIfNeeded(aimPoint(target));
     }
 
     /** Kilaura on, without the toggle notification and sound (it is Komar's doing, not a click). */
@@ -165,11 +158,4 @@ public final class Komar extends Module {
         if (slot != original) mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(original));
     }
 
-    private static float[] angles(Vec3d from, Vec3d to) {
-        double dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
-        double h = Math.sqrt(dx * dx + dz * dz);
-        float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90f;
-        float pitch = (float) -Math.toDegrees(Math.atan2(dy, h));
-        return new float[]{yaw, pitch};
-    }
 }
