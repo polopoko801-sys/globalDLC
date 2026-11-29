@@ -27,12 +27,12 @@ public class Speedometer extends HudElement {
     private final Setting<Boolean> minecraftFont = new Setting<>("Minecraft Font", false, v -> mode.is(Mode.Text));
 
     private static final int SAMPLES = 80;
-    private static final long SAMPLE_MS = 50;
     private static final float W = 120f, H = 52f, PAD = 6f, RADIUS = 6f;
 
     private final float[] history = new float[SAMPLES];
     private int head;
-    private long lastSample;
+    /** The player's age (ticks) at the last sample. */
+    private int lastAge = Integer.MIN_VALUE;
     /** The chart's top, eased so the line does not jump when the peak changes. */
     private float scaleMax = 10f;
 
@@ -138,12 +138,18 @@ public class Speedometer extends HudElement {
             return;
         }
 
-        long now = System.currentTimeMillis();
-        if (now - lastSample >= SAMPLE_MS) {
-            lastSample = now;
+        // one sample per game tick (the speed itself changes once a tick), and the slide between samples follows
+        // the tick's progress - a wall-clock 50 ms timer drifted against the ticks, so every sample landed a bit
+        // early or late and the chart jerked back each time, most visibly when standing still
+        int age = mc.player.age;
+        if (lastAge == Integer.MIN_VALUE || age < lastAge) lastAge = age;
+        int ticks = Math.min(SAMPLES, age - lastAge);
+        for (int i = 0; i < ticks; i++) {
             history[head] = speed;
             head = (head + 1) % SAMPLES;
         }
+        lastAge = age;
+        float frac = Math.clamp(thunder.hack.utility.render.Render3DEngine.getTickDelta(), 0f, 1f);
 
         float x = getPosX(), y = getPosY();
         Color acc = thunder.hack.features.modules.client.HudEditor.getColor(0);
@@ -171,7 +177,7 @@ public class Speedometer extends HudElement {
         // faint mid gridline
         Render2DEngine.drawRect(context, gx, gy + gh / 2f, gw, 0.5f, new Color(255, 255, 255, 18));
 
-        drawChart(context, gx, gy, gw, gh, acc, (now - lastSample) / (float) SAMPLE_MS);
+        drawChart(context, gx, gy, gw, gh, acc, frac);
 
         setBounds(x, y, W, H);
     }

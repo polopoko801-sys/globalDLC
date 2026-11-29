@@ -19,7 +19,7 @@ final class GlassPanel {
     private GlassPanel() {
     }
 
-    static final float PAD = 7f, HEADER_H = 20f, ROW_H = 18f, RADIUS = 6f, ICON = 9f;
+    static final float PAD = 7f, HEADER_H = 22f, ROW_H = 18f, RADIUS = 6f, ICON = 9f;
 
     /** @param anim 0..1 how far the row has slid in; 1 = settled */
     record Row(Identifier icon, String left, String right, float anim) {
@@ -55,38 +55,65 @@ final class GlassPanel {
     }
 
     static void draw(DrawContext context, float x, float y, float w, String title, Identifier titleIcon, List<Row> rows, Color tint) {
+        draw(context, x, y, w, title, titleIcon, rows, tint, false);
+    }
+
+    /**
+     * @param mirrored the panel sits on the right of the screen: names hug the right edge (the one next to the
+     *                 screen edge), the info goes to the left, and rows / the pane slide in and out to the right
+     */
+    static void draw(DrawContext context, float x, float y, float w, String title, Identifier titleIcon, List<Row> rows, Color tint, boolean mirrored) {
         // The pane rides with its most visible row: when the last entry leaves, the whole panel slides out to
-        // the left with it, and it slides back in with the first one.
+        // the side it lives on with it, and it slides back in with the first one.
         float panel = 0f;
         for (Row r : rows) panel = Math.max(panel, r.anim());
         float pe = thunder.hack.features.hud.RowAnimator.ease(panel);
         if (pe <= 0.01f) return;
-        x -= (1f - pe) * (w + 12f);
+        float dir = mirrored ? 1f : -1f;
+        x += dir * (1f - pe) * (w + 12f);
 
         float h = height(rows);
         // the pane: the client's liquid glass (Render2DEngine.drawRoundedBlur - blur, GUI-colour wash, milky veil)
         Render2DEngine.drawRoundedBlurFaded(context, x, y, w, h, RADIUS, tint, pe);
+        // hairline under the title: the panel's name and its entries were one uninterrupted run of text
+        Render2DEngine.drawRect(context, x + PAD, y + HEADER_H - 2.5f, w - PAD * 2f, 0.6f,
+                new Color(255, 255, 255, Math.round(52 * pe)));
 
         FontRenderer f = font();
-        f.drawString(context, title, x + PAD, y + 8, new Color(255, 255, 255, Math.round(235 * pe)).getRGB());
-        if (titleIcon != null && pe > 0.9f)
-            icon(context, titleIcon, x + w - PAD - ICON, y + 5.5f, ICON);
+        int titleColor = new Color(255, 255, 255, Math.round(235 * pe)).getRGB();
+        if (mirrored) {
+            f.drawString(context, title, x + w - PAD - f.getStringWidth(title), y + 8, titleColor);
+            if (titleIcon != null && pe > 0.9f) icon(context, titleIcon, x + PAD, y + 5.5f, ICON);
+        } else {
+            f.drawString(context, title, x + PAD, y + 8, titleColor);
+            if (titleIcon != null && pe > 0.9f) icon(context, titleIcon, x + w - PAD - ICON, y + 5.5f, ICON);
+        }
 
         float ry = y + HEADER_H;
         for (Row r : rows) {
             float e = thunder.hack.features.hud.RowAnimator.ease(r.anim());
-            // each entry comes in from the left and leaves to the left, fading as it travels
-            float slide = -(1f - e) * w * 0.6f;
+            // each entry comes in from its side and leaves to it, fading as it travels
+            float slide = dir * (1f - e) * w * 0.6f;
             int a = Math.round(255 * e * pe);
             if (a > 8) {
                 int color = (a << 24) | 0xFFFFFF;
-                float tx = x + PAD + slide;
-                if (r.icon() != null) {
-                    if (e > 0.9f) icon(context, r.icon(), tx, ry + (ROW_H - ICON) / 2f - 1, ICON);
-                    tx += ICON + 5;
+                if (mirrored) {
+                    float tx = x + w - PAD + slide;
+                    if (r.icon() != null) {
+                        if (e > 0.9f) icon(context, r.icon(), tx - ICON, ry + (ROW_H - ICON) / 2f - 1, ICON);
+                        tx -= ICON + 5;
+                    }
+                    f.drawString(context, r.left(), tx - f.getStringWidth(r.left()), ry + 6, color);
+                    f.drawString(context, r.right(), x + PAD + slide, ry + 6, color);
+                } else {
+                    float tx = x + PAD + slide;
+                    if (r.icon() != null) {
+                        if (e > 0.9f) icon(context, r.icon(), tx, ry + (ROW_H - ICON) / 2f - 1, ICON);
+                        tx += ICON + 5;
+                    }
+                    f.drawString(context, r.left(), tx, ry + 6, color);
+                    f.drawString(context, r.right(), x + w - PAD - f.getStringWidth(r.right()) + slide, ry + 6, color);
                 }
-                f.drawString(context, r.left(), tx, ry + 6, color);
-                f.drawString(context, r.right(), x + w - PAD - f.getStringWidth(r.right()) + slide, ry + 6, color);
             }
             ry += ROW_H * e;
         }

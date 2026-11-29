@@ -32,17 +32,8 @@ public abstract class MixinCamera {
 
     @ModifyArgs(method = "update", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/Camera;moveBy(FFF)V", ordinal = 0))
     private void modifyCameraDistance(Args args) {
-        // PersonViewer: turn the third-person camera by Viewer Yaw / Pitch before it backs away from the
-        // player, then re-clip along the new direction.
-        boolean viewer = ModuleManager.personViewer != null && ModuleManager.personViewer.isEnabled() && !ModuleManager.freeCam.isEnabled();
-        if (viewer)
-            setRotation(yaw + ModuleManager.personViewer.viewerYaw.getValue(), pitch + ModuleManager.personViewer.viewerPitch.getValue());
-
-        if (ModuleManager.noCameraClip.isEnabled()) {
+        if (ModuleManager.noCameraClip.isEnabled())
             args.set(0, -clipToSpace(ModuleManager.noCameraClip.getDistance()));
-        } else if (viewer) {
-            args.set(0, -clipToSpace(ModuleManager.personViewer.fovModifier.getValue()));
-        }
     }
 
     @Inject(method = "clipToSpace", at = @At("HEAD"), cancellable = true)

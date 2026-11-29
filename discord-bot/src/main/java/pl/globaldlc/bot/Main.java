@@ -20,7 +20,17 @@ import java.util.concurrent.TimeUnit;
  * after a network drop. For 24/7 it has to live on a machine that is always on (see README.md).
  */
 public final class Main {
+    /** Held for as long as the bot runs: a second copy cannot take it and quits (two bots answer everything twice). */
+    private static java.net.ServerSocket instanceLock;
+
     public static void main(String[] args) throws Exception {
+        try {
+            instanceLock = new java.net.ServerSocket(47332, 1, java.net.InetAddress.getLoopbackAddress());
+        } catch (java.io.IOException alreadyRunning) {
+            System.err.println("[Bot] Bot już działa na tym komputerze - druga kopia się wyłącza.");
+            System.exit(3); // Start-Bot.bat stops its loop on 3
+            return;
+        }
         Config config = Config.load(Path.of(args.length > 0 ? args[0] : "bot.properties"));
         LicenseStore store = new LicenseStore(config.dataDir());
         System.out.println("[Bot] Pliki licencji: " + config.dataDir());
@@ -32,11 +42,24 @@ public final class Main {
         // "none": Server Members = greeting people when they join (#powitania), Message Content = ticket transcripts
         // with the text. Whatever is switched off there, the bot still runs.
         JDA jda = null;
-        boolean[][] tries = {{true, true}, {true, false}, {false, true}, {false, false}};
-        for (boolean[] t : tries) {
+        // the combination that worked last time goes first: every wasted attempt is an IDENTIFY, Discord
+        // rate-limits those, and a start that spends four of them leaves the bot unreachable for half a minute
+        // - exactly the window in which a command answers "Aplikacja nie reaguje"
+        java.util.LinkedHashMap<String, boolean[]> combos = new java.util.LinkedHashMap<>();
+        combos.put("all", new boolean[]{true, true});
+        combos.put("members", new boolean[]{true, false});
+        combos.put("content", new boolean[]{false, true});
+        combos.put("none", new boolean[]{false, false});
+        java.util.List<String> order = new java.util.ArrayList<>();
+        String remembered = readIntents(config);
+        if (combos.containsKey(remembered)) order.add(remembered);
+        for (String key : combos.keySet()) if (!order.contains(key)) order.add(key);
+        for (String key : order) {
+            boolean[] t = combos.get(key);
             try {
                 jda = connect(config, tickets, commands, t[1], t[0]);
                 Welcome.onJoin = t[0];
+                saveIntents(config, key);
                 if (!t[0]) System.err.println("[Bot] UWAGA: Server Members Intent jest wyłączony - bot wita nowe osoby dopiero po weryfikacji.");
                 if (!t[1]) System.err.println("[Bot] UWAGA: Message Content Intent jest wyłączony - zapisy ticketów bez treści wiadomości.");
                 break;
@@ -54,6 +77,8 @@ public final class Main {
             System.exit(1);
             return;
         }
+        // how big a file the bot may upload here - the mod is ~58 MB, so this decides file or link
+        System.out.println("[Bot] Limit załącznika na serwerze: " + (guild.getMaxFileSize() / 1024 / 1024) + " MB");
         // guild commands show up at once (global ones can take an hour)
         guild.updateCommands().addCommands(LicenseCommands.definitions()).queue(
                 ok -> System.out.println("[Bot] Komendy zarejestrowane: " + ok.size()),
@@ -88,6 +113,23 @@ public final class Main {
                 .setAutoReconnect(true)
                 .build()
                 .awaitReady();
+    }
+
+    /** The intent combination that allowed the last login, so a restart costs one IDENTIFY instead of up to four. */
+    private static String readIntents(Config config) {
+        try {
+            return java.nio.file.Files.readString(config.dataDir().resolve("bot.intents")).trim();
+        } catch (Exception none) {
+            return "";
+        }
+    }
+
+    private static void saveIntents(Config config, String key) {
+        try {
+            java.nio.file.Files.writeString(config.dataDir().resolve("bot.intents"), key);
+        } catch (Exception ignored) {
+            // nothing depends on it - only the next start is slower
+        }
     }
 
     private static void keepPanelUp() {

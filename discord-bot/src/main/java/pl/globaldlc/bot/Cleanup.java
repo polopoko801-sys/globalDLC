@@ -10,6 +10,8 @@ import net.dv8tion.jda.api.interactions.components.buttons.Button;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * /clean-kanaly - deletes every channel and category on the server, after a confirmation button (it cannot be
@@ -18,6 +20,8 @@ import java.util.List;
  */
 final class Cleanup extends ListenerAdapter {
     private final Config config;
+    /** One cleanup at a time: a second click while the first is still deleting would only fight it. */
+    private final AtomicBoolean running = new AtomicBoolean();
 
     Cleanup(Config config) {
         this.config = config;
@@ -41,7 +45,15 @@ final class Cleanup extends ListenerAdapter {
             return;
         }
         Guild g = e.getGuild();
+        // acknowledge the click before anything else: deleting a server's channels is hundreds of requests and
+        // used to run with .complete() on JDA's gateway thread, which froze every other command for its whole
+        // duration (that is exactly how an interaction ends up as "Aplikacja nie reaguje")
         e.deferEdit().queue();
+        if (!running.compareAndSet(false, true)) {
+            e.getHook().sendMessage("Czyszczenie już trwa - podsumowanie dostaniesz w wiadomości prywatnej.").queue(null, err -> { });
+            return;
+        }
+
         List<GuildChannel> targets = new ArrayList<>();
         for (GuildChannel ch : g.getChannels()) {
             long id = ch.getIdLong();
@@ -51,17 +63,31 @@ final class Cleanup extends ListenerAdapter {
                     && cc.getParentCategoryIdLong() == Tickets.categoryId) continue;
             targets.add(ch);
         }
-        int[] done = {0, 0};
-        for (GuildChannel ch : targets) {
-            try {
-                ch.delete().complete();
-                done[0]++;
-            } catch (Exception ex) {
-                done[1]++;
-            }
+        if (targets.isEmpty()) {
+            report(e, 0, 0);
+            return;
         }
-        // the reply lived in a channel that may be gone - tell the admin in DM
-        String msg = "🗑️ Usunięto kanałów: " + done[0] + (done[1] > 0 ? " (nie udało się: " + done[1] + " - Discord nie pozwala usunąć np. kanału zasad serwera społeczności)" : "")
+
+        // every deletion is its own queued request: JDA's rate limiter paces them, the gateway thread stays free
+        AtomicInteger deleted = new AtomicInteger();
+        AtomicInteger failed = new AtomicInteger();
+        AtomicInteger left = new AtomicInteger(targets.size());
+        for (GuildChannel ch : targets) {
+            ch.delete().queue(ok -> {
+                deleted.incrementAndGet();
+                if (left.decrementAndGet() == 0) report(e, deleted.get(), failed.get());
+            }, err -> {
+                failed.incrementAndGet();
+                if (left.decrementAndGet() == 0) report(e, deleted.get(), failed.get());
+            });
+        }
+    }
+
+    /** The summary goes by DM: the channel the confirmation was clicked in may be one of the deleted ones. */
+    private void report(ButtonInteractionEvent e, int deleted, int failed) {
+        running.set(false);
+        String msg = "🗑️ Usunięto kanałów: " + deleted
+                + (failed > 0 ? " (nie udało się: " + failed + " - Discord nie pozwala usunąć np. kanału zasad serwera społeczności)" : "")
                 + ".\nZostały #logi-bota i kategoria Tickety. Nowe kanały: **/stworz-kanaly**.";
         e.getUser().openPrivateChannel().flatMap(pc -> pc.sendMessage(msg)).queue(null, err -> { });
     }

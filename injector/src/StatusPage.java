@@ -294,7 +294,7 @@ public final class StatusPage extends JPanel {
         for (Path p : ourJars(modsDir)) mods.add(info(p));
 
         JarInfo inj = null;
-        Path injector = Paths.get("ThunderInjector.jar");
+        Path injector = Paths.get("GlobalDLCInjector.jar");
         if (Files.isRegularFile(injector)) inj = embeddedInfo(injector);
         return new Snapshot(build, mods, inj, Files.isDirectory(modsDir));
     }

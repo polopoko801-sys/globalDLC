@@ -64,10 +64,10 @@ public class FontRenderer implements Closeable {
      * slider does not create a new atlas for every frame.
      */
     private final java.util.HashMap<Float, Face> faces = new java.util.HashMap<>();
-    private int scaleMul = 0;
+    private float scaleMul = 1f;
     /** The TTF at {@link #originalSize}. Every face derives from this, so re-baking never compounds sizes. */
     private Font baseFont;
-    private int previousGameScale = -1;
+    private float previousGameScale = -1f;
     private Future<Void> prebakeGlyphsFuture;
     private boolean initialized;
 
@@ -141,9 +141,24 @@ public class FontRenderer implements Closeable {
         return f.toString();
     }
 
+    /**
+     * Device pixels per GUI unit: the factor the GPU really scales this text by.
+     *
+     * <p>{@code Window.getScaleFactor()} is the GUI scale the options menu picked, but the projection uses
+     * framebuffer size divided by scaled-window size. When the window is not an exact multiple of the scale
+     * (odd resolutions, high-DPI displays, a resized window) those two differ slightly, and a face baked for
+     * the rounded value is pushed a fraction of a pixel off the grid - soft stems at every size. Baking for
+     * the projection's own density keeps one baked pixel on exactly one device pixel.
+     */
+    private static float deviceScale() {
+        var window = mc.getWindow();
+        int scaled = window.getScaledWidth();
+        float scale = scaled > 0 ? (float) window.getFramebufferWidth() / scaled : (float) window.getScaleFactor();
+        return scale > 0.01f ? scale : 1f;
+    }
+
     private void sizeCheck() {
-        int gs = (int) mc.getWindow().getScaleFactor();
-        if (gs != this.previousGameScale) {
+        if (Math.abs(deviceScale() - this.previousGameScale) > 0.01f) {
             close();
             init();
         }
@@ -152,7 +167,7 @@ public class FontRenderer implements Closeable {
     private void init() {
         if (initialized) throw new IllegalStateException("Double call to init()");
         initialized = true;
-        this.previousGameScale = (int) mc.getWindow().getScaleFactor();
+        this.previousGameScale = deviceScale();
         this.scaleMul = this.previousGameScale;
         faces.clear();
         if (prebakeGlyphs != null && !prebakeGlyphs.isEmpty()) {
@@ -308,18 +323,23 @@ public class FontRenderer implements Closeable {
         return best;
     }
 
+    /**
+     * The density a face is baked at for a caller scale: the next eighth above it (a quarter above 2x).
+     *
+     * <p>A face is only as sharp as the ratio between its baked size and the size it is drawn at, so it is
+     * always baked a little denser and shrunk - shrinking is what the bilinear filter does well, magnifying
+     * is not. The old ladder (1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4) left every scale in between stretched or
+     * squeezed by up to a third, which is why the same font looked sharp at some GUI sizes and shimmering at
+     * others. With eighth-steps no scale in the game is more than 12% away from its own baked density, so the
+     * text looks the same at GUI scale 1, 2, 3, 4 and at every HUD widget size in between.
+     */
     private static float quantize(float supersample) {
-        if (supersample > 0f && supersample < 0.97f) {
-            for (float step : DOWNSAMPLE_STEPS) {
-                if (supersample <= step + 0.001f) return step;
-            }
-            return 1f;
-        }
-        if (!(supersample > 1.02f)) return 1f;
-        for (float step : SUPERSAMPLE_STEPS) {
-            if (supersample <= step + 0.001f) return step;
-        }
-        return Math.min(6f, (float) Math.ceil(supersample));
+        if (!(supersample > 0f)) return 1f;
+        float step = supersample <= 2f ? 8f : 4f;
+        float q = (float) (Math.ceil(supersample * step - 0.001d) / step);
+        if (q < 0.5f) q = 0.5f;   // a shrunk 0.5 face is still legible; below it the letters turn into dots
+        if (q > 8f) q = 8f;       // past 8x the atlas costs more than the eye can see
+        return q;
     }
 
     /**
@@ -444,7 +464,7 @@ public class FontRenderer implements Closeable {
         // sharp when its origin sits ON a screen pixel. Rounding x/y to 0.1 GUI units left it between
         // pixels - soft or jagged letters. Snap the final translation to the pixel grid instead (after
         // any HUD offset/scale in the pose).
-        float px = 1f / (float) mc.getWindow().getScaleFactor();
+        float px = 1f / deviceScale();
         pose.set(pose.m00(), pose.m01(), pose.m10(), pose.m11(),
                 Math.round(pose.m20() / px) * px, Math.round(pose.m21() / px) * px);
 
@@ -486,7 +506,9 @@ public class FontRenderer implements Closeable {
                     inSel = true;
                     continue;
                 } else if (c == '\n') {
-                    yOffset += face.height(s.substring(lineStart, i)) * face.units;
+                    // whole baked pixels, like the horizontal pen: the first line starts on the pixel grid (the
+                    // pose is snapped), so a fractional line advance put every following line between pixels
+                    yOffset += Math.max(1f, Math.round(face.height(s.substring(lineStart, i)) * face.units));
                     xOffset = 0;
                     prevChar = 0;
                     lineStart = i + 1;
@@ -515,12 +537,17 @@ public class FontRenderer implements Closeable {
                         int argb = packColor(object.r, object.g, object.b, object.a);
                         Glyph glyph = object.toDraw;
                         GlyphMap owner = glyph.owner();
-                        float w = glyph.width();
-                        float h = glyph.height();
+                        // the whole atlas cell, margin included, moved back by the margin - the letter stays
+                        // exactly where it was, and ink outside its logical box is no longer cut off
+                        int m = GlyphMap.MARGIN;
+                        float w = glyph.width() + m * 2;
+                        float h = glyph.height() + m * 2;
+                        xo -= m;
+                        yo -= m;
                         float u1 = (float) glyph.u() / owner.width;
                         float v1 = (float) glyph.v() / owner.height;
-                        float u2 = (float) (glyph.u() + glyph.width()) / owner.width;
-                        float v2 = (float) (glyph.v() + glyph.height()) / owner.height;
+                        float u2 = (float) (glyph.u() + w) / owner.width;
+                        float v2 = (float) (glyph.v() + h) / owner.height;
 
                         GuiRender.vertexTex(vc, pose, xo + 0, yo + h, u1, v2, argb);
                         GuiRender.vertexTex(vc, pose, xo + w, yo + h, u2, v2, argb);

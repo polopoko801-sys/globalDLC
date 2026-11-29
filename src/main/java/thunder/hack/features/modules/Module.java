@@ -20,7 +20,6 @@ import thunder.hack.core.manager.client.ModuleManager;
 import thunder.hack.gui.notification.Notification;
 import thunder.hack.features.modules.client.ClientSettings;
 import thunder.hack.features.modules.client.Windows;
-import thunder.hack.features.modules.client.UnHook;
 import thunder.hack.setting.Setting;
 import thunder.hack.setting.impl.Bind;
 
@@ -122,10 +121,9 @@ public abstract class Module {
     }
 
     public void enable() {
-        if (!(this instanceof UnHook))
-            enabled.setValue(true);
+        enabled.setValue(true);
 
-        if (!fullNullCheck() || (this instanceof UnHook) || (this instanceof Windows))
+        if (!fullNullCheck() || (this instanceof Windows))
             onEnable();
 
         if (isOn()) ThunderHack.EVENT_BUS.subscribe(this);
@@ -231,7 +229,7 @@ public abstract class Module {
     }
 
     public static boolean fullNullCheck() {
-        return mc.player == null || mc.world == null || ModuleManager.unHook.isEnabled();
+        return mc.player == null || mc.world == null;
     }
 
     public String getName() {
@@ -287,7 +285,7 @@ public abstract class Module {
     }
 
     public void sendMessage(String message) {
-        if (fullNullCheck() || !ClientSettings.clientMessages.getValue() || ModuleManager.unHook.isEnabled()) return;
+        if (fullNullCheck() || !ClientSettings.clientMessages.getValue()) return;
         if (mc.isOnThread()) {
             mc.player.sendMessage(Text.of(CommandManager.getClientMessage() + " " + Formatting.GRAY + "[" + Formatting.DARK_PURPLE + getDisplayName() + Formatting.GRAY + "] " + message), false);
         } else {
@@ -320,7 +318,7 @@ public abstract class Module {
     }
 
     public boolean isKeyPressed(int button) {
-        if (button == -1 || ModuleManager.unHook.isEnabled())
+        if (button == -1)
             return false;
 
         if (Managers.MODULE.activeMouseKeys.contains(button)) {
@@ -335,7 +333,7 @@ public abstract class Module {
     }
 
     public boolean isKeyPressed(Setting<Bind> bind) {
-        if (bind.getValue().getKey() == -1 || ModuleManager.unHook.isEnabled())
+        if (bind.getValue().getKey() == -1)
             return false;
         return isKeyPressed(bind.getValue().getKey());
     }

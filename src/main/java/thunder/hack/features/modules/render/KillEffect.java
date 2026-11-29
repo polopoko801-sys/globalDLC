@@ -46,7 +46,8 @@ public class KillEffect extends Module {
         Ninja
     }
 
-    private final Setting<Boolean> ninjaOnlyMine = new Setting<>("OnlyMyKills", true, v -> mode.getValue() == Mode.Ninja);
+    /** Every mode: the effect plays only for players YOU killed (hit by you in the last few seconds). */
+    private final Setting<Boolean> ninjaOnlyMine = new Setting<>("OnlyMyKills", true);
     private final Setting<Boolean> ninjaBlood = new Setting<>("Blood", true, v -> mode.getValue() == Mode.Ninja);
     private final Setting<Boolean> ninjaSmoke = new Setting<>("Smoke", true, v -> mode.getValue() == Mode.Ninja);
     /** The camera leaves your head and orbits the cut while it plays, like a free cam shot. */
@@ -70,6 +71,8 @@ public class KillEffect extends Module {
         if (!(entity instanceof LivingEntity)) return;
         if (!(entity instanceof PlayerEntity) && !mobs.getValue()) return;
         if (renderEntities.containsKey(entity) || lightingEntities.containsKey(entity)) return;
+        // only your kills: someone you hit in the last few seconds
+        if (ninjaOnlyMine.getValue() && !killedByMe(entity)) return;
         Long seen = deathSeen.get(entity.getId());
         if (seen != null && System.currentTimeMillis() - seen < 4000) return; // one death, one effect
         deathSeen.put(entity.getId(), System.currentTimeMillis());
@@ -80,6 +83,32 @@ public class KillEffect extends Module {
     }
 
     private final Map<Integer, Long> deathSeen = new ConcurrentHashMap<>();
+
+    private boolean killedByMe(Entity entity) {
+        Long hit = hitByMe.get(entity.getId());
+        return hit != null && System.currentTimeMillis() - hit < 3000;
+    }
+
+    /** A player you hit who was just removed from the world: a lost duel, or did they leave the server? */
+    private record Removed(Entity entity, java.util.UUID uuid, long at) {
+    }
+
+    private final Map<Integer, Removed> removedPending = new ConcurrentHashMap<>();
+
+    /**
+     * Decides the removed players a moment later: one who left the server is gone from the player list too (the
+     * server sends both together) - no effect for them. One who lost a duel is still on the server (moved to the
+     * lobby), so it was a kill.
+     */
+    private void checkRemoved() {
+        if (removedPending.isEmpty() || mc.getNetworkHandler() == null) return;
+        long now = System.currentTimeMillis();
+        removedPending.forEach((id, r) -> {
+            if (now - r.at() < 350) return;
+            removedPending.remove(id);
+            if (mc.getNetworkHandler().getPlayerListEntry(r.uuid()) != null) onDeath(r.entity());
+        });
+    }
 
     /** When you last died or lost a fight (0 = not recently). */
     private volatile long myDeathAt;
@@ -94,6 +123,7 @@ public class KillEffect extends Module {
         myDeathAt = System.currentTimeMillis();
         mc.execute(() -> {
             renderEntities.clear();
+            removedPending.clear();
             scenes.clear();
             bursts.clear();
             NinjaKill.clear();
@@ -147,7 +177,9 @@ public class KillEffect extends Module {
                 mc.execute(() -> {
                     if (mc.world == null || mc.player == null) return;
                     Entity e = mc.world.getEntityById(id);
-                    if (e instanceof PlayerEntity && e.squaredDistanceTo(mc.player) < 10 * 10) onDeath(e);
+                    // not straight away: if they left the server, that is no kill (see checkRemoved)
+                    if (e instanceof PlayerEntity && e.squaredDistanceTo(mc.player) < 10 * 10)
+                        removedPending.put(id, new Removed(e, e.getUuid(), System.currentTimeMillis()));
                 });
             }
         }
@@ -401,10 +433,13 @@ public class KillEffect extends Module {
             if (!(entity instanceof PlayerEntity) && !mobs.getValue()) return;
             if (!(entity instanceof LivingEntity liv)) return;
 
-            // dead, OR at 0 HP while the game still calls it alive (some servers never let the death happen)
-            if (entity.isAlive() && liv.getHealth() > 0) return;
+            // really dead: at 0 HP (also while the game still calls it alive - some servers never let the death
+            // happen). NOT "not alive": a player leaving the server is removed with full health, and isAlive()
+            // went false for them too - that played the effect on anyone logging out next to you.
+            if (liv.getHealth() > 0f) return;
             onDeath(entity);
         });
+        checkRemoved();
 
         if (!lightingEntities.isEmpty()) {
             lightingEntities.forEach((entity, time) -> {

@@ -20,7 +20,12 @@ public final class BotPage extends JPanel {
     private final JTextArea log = new JTextArea();
     private final UI.GlowButton update = new UI.GlowButton("AKTUALIZUJ BOTA", UI.ACCENT, UI.ACCENT2);
     private final UI.GhostButton restart = new UI.GhostButton("Uruchom ponownie");
-    private final UI.GhostButton stop = new UI.GhostButton("Zatrzymaj");
+    /** One switch for the bot: "WLACZ BOTA" while it is off, "WYLACZ BOTA" while it runs. */
+    private final UI.GlowButton power = new UI.GlowButton("SPRAWDZAM...", UI.OK, new Color(34, 160, 90));
+    /** Until the first status check is back the switch does not know which way it goes - it stays disabled. */
+    private volatile boolean statusKnown;
+    private final JCheckBox autostart = new JCheckBox("Włączaj bota z Windowsem");
+    private volatile boolean running;
     private final UI.GhostButton showLog = new UI.GhostButton("Log bota");
     private volatile boolean busy;
 
@@ -47,23 +52,53 @@ public final class BotPage extends JPanel {
         where.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         where.setForeground(UI.TEXT_DIM);
         info.add(where);
+        info.add(Box.createRigidArea(new Dimension(0, 6)));
+        // start the bot with Windows: a tiny launcher in the user's Startup folder that runs Start-Bot-Hidden.vbs
+        autostart.setOpaque(false);
+        autostart.setForeground(UI.TEXT);
+        autostart.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        autostart.setFocusPainted(false);
+        autostart.setSelected(Files.isRegularFile(startupLauncher()));
+        autostart.addActionListener(e -> setAutostart(autostart.isSelected()));
+        info.add(autostart);
+        info.add(Box.createRigidArea(new Dimension(0, 8)));
+        // the on / off switch where it is always seen: under the status, not at the end of a button row that
+        // ran off the right edge of the window
+        power.setAlignmentX(Component.LEFT_ALIGNMENT);
+        power.setMaximumSize(new Dimension(200, 42));
+        info.add(power);
         top.add(info, BorderLayout.CENTER);
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         buttons.setOpaque(false);
-        update.setPreferredSize(new Dimension(190, 42));
-        restart.setPreferredSize(new Dimension(160, 42));
-        stop.setPreferredSize(new Dimension(110, 42));
+        update.setPreferredSize(new Dimension(180, 42));
+        restart.setPreferredSize(new Dimension(150, 42));
+        power.setPreferredSize(new Dimension(170, 42));
+        power.setEnabled(false); // until the first status check says which way the switch goes
         showLog.setPreferredSize(new Dimension(100, 42));
         update.addActionListener(e -> run("Aktualizacja bota", this::doUpdate));
         restart.addActionListener(e -> run("Restart bota", () -> {
             stopBot();
             startBot();
         }));
-        stop.addActionListener(e -> run("Zatrzymanie bota", this::stopBot));
+        power.addActionListener(e -> {
+            // the switch flips as soon as the action is done - not a status check (seconds of PowerShell) later
+            if (running) {
+                power.setText("WYŁĄCZAM...");
+                run("Wyłączanie bota", () -> {
+                    stopBot();
+                    showRunning(botPid());
+                });
+            } else {
+                power.setText("WŁĄCZAM...");
+                run("Włączanie bota", () -> {
+                    startBot();
+                    showRunning(botPid());
+                });
+            }
+        });
         showLog.addActionListener(e -> showBotLog());
         buttons.add(showLog);
-        buttons.add(stop);
         buttons.add(restart);
         buttons.add(update);
         JPanel bwrap = new JPanel(new GridBagLayout());
@@ -98,11 +133,63 @@ public final class BotPage extends JPanel {
         t.start();
     }
 
+    /** The launcher in the Windows Startup folder ("Uruchamianie"). */
+    private static java.nio.file.Path startupLauncher() {
+        String appdata = System.getenv("APPDATA");
+        java.nio.file.Path base = appdata != null ? java.nio.file.Paths.get(appdata) : java.nio.file.Paths.get(System.getProperty("user.home"), "AppData", "Roaming");
+        return base.resolve("Microsoft").resolve("Windows").resolve("Start Menu").resolve("Programs").resolve("Startup").resolve("GlobalDLC Bot.vbs");
+    }
+
+    private void setAutostart(boolean on) {
+        try {
+            java.nio.file.Path launcher = startupLauncher();
+            if (on) {
+                File dir = botDir();
+                if (dir == null) throw new Exception("nie znaleziono folderu discord-bot");
+                File vbs = new File(dir, "Start-Bot-Hidden.vbs");
+                // runs the bot's own hidden launcher, from its folder
+                String script = "Set sh = CreateObject(\"WScript.Shell\")\r\n"
+                        + "sh.CurrentDirectory = \"" + dir.getAbsolutePath() + "\"\r\n"
+                        + "sh.Run \"wscript.exe \"\"" + vbs.getAbsolutePath() + "\"\"\", 0, False\r\n";
+                Files.createDirectories(launcher.getParent());
+                Files.writeString(launcher, script, Charset.forName("windows-1250")); // VBScript reads the ANSI code page
+                say.accept("Bot będzie się włączał razem z Windowsem.");
+            } else {
+                Files.deleteIfExists(launcher);
+                say.accept("Bot nie będzie się już włączał z Windowsem.");
+            }
+        } catch (Exception ex) {
+            autostart.setSelected(!on);
+            say.accept("Nie udało się zmienić autostartu: " + ex.getMessage());
+        }
+    }
+
+    /** Shows the bot as running (its PID) or off - the switch's label follows: WYLACZ BOTA / WLACZ BOTA. */
+    private void showRunning(String pid) {
+        SwingUtilities.invokeLater(() -> {
+            running = pid != null;
+            statusKnown = true;
+            power.setText(running ? "WYŁĄCZ BOTA" : "WŁĄCZ BOTA");
+            if (running) {
+                status.setText("●  Działa  (PID " + pid + ")");
+                status.setForeground(UI.OK);
+            } else {
+                status.setText("●  Wyłączony");
+                status.setForeground(UI.DANGER);
+            }
+        });
+    }
+
     /** Re-reads whether the bot runs (off the Swing thread - it asks PowerShell). */
     public void refresh() {
         new Thread(() -> {
             String pid = botPid();
+            if (busy) return; // an action is running - it reports the state itself when it is done
             SwingUtilities.invokeLater(() -> {
+                running = pid != null;
+                statusKnown = true;
+                power.setText(running ? "WYŁĄCZ BOTA" : "WŁĄCZ BOTA");
+                if (!busy) power.setEnabled(true);
                 if (pid != null) {
                     status.setText("●  Działa  (PID " + pid + ")");
                     status.setForeground(UI.OK);
@@ -149,7 +236,7 @@ public final class BotPage extends JPanel {
     private void setButtons(boolean on) {
         update.setEnabled(on);
         restart.setEnabled(on);
-        stop.setEnabled(on);
+        power.setEnabled(on && statusKnown);
     }
 
     private void doUpdate() throws Exception {
@@ -183,6 +270,12 @@ public final class BotPage extends JPanel {
     }
 
     private void startBot() throws Exception {
+        // never a second copy: two bots answer every command twice
+        String already = botPid();
+        if (already != null) {
+            append("Bot już działa (PID " + already + ") - nie uruchamiam drugiego.");
+            return;
+        }
         File dir = botDir();
         File vbs = new File(dir, "Start-Bot-Hidden.vbs");
         if (vbs.isFile()) new ProcessBuilder("wscript.exe", vbs.getAbsolutePath()).directory(dir).start();
@@ -257,7 +350,9 @@ public final class BotPage extends JPanel {
                     .redirectErrorStream(true).start();
             String out = new String(p.getInputStream().readAllBytes()).trim();
             p.waitFor();
-            return out.matches("\\d+") ? out : null;
+            // the first number PowerShell prints (it may add blank lines or a warning around it)
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\b(\\d+)\\b").matcher(out);
+            return m.find() ? m.group(1) : null;
         } catch (Exception e) {
             return null;
         }

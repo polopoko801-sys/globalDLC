@@ -1,5 +1,5 @@
 @echo off
-REM Uruchamia Injector (produkt dla kupujacego)
+REM GlobalDLC Injector: wstrzykuje klienta do DZIALAJACEGO Minecrafta (najpierw odpal gre, potem to).
 cd /d "%~dp0"
-if not exist ThunderInjector.jar call Build.bat
-start "" javaw -jar ThunderInjector.jar
+if not exist GlobalDLCInjector.jar call Build.bat silent
+start "" javaw -jar GlobalDLCInjector.jar

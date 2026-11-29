@@ -185,7 +185,7 @@ public final class LinkServer {
     }
 
     /* ------------------------------------------------------------------ */
-    /* Admin API - used by the in-game GlobalPanel, from THIS machine only */
+    /* Admin API - used by the GlobalDLC App, from THIS machine only */
     /* ------------------------------------------------------------------ */
 
     /** What the in-game panel can do, implemented by the app (the UID book lives there). */

@@ -28,9 +28,18 @@ final class Opinions extends ListenerAdapter {
     static final Opinions INSTANCE = new Opinions();
 
     static CommandData definition() {
-        OptionData stars = new OptionData(OptionType.INTEGER, "gwiazdki", "Ile gwiazdek dajesz GlobalDLC", true);
+        OptionData type = new OptionData(OptionType.STRING, "typ", "O czym jest opinia", true)
+                .addChoice("🧩 Mod GlobalDLC", "mod")
+                .addChoice("⚙️ Config", "config");
+        OptionData stars = new OptionData(OptionType.INTEGER, "gwiazdki", "Ile gwiazdek dajesz", true);
         for (int i = 5; i >= 1; i--) stars.addChoice(starsText(i) + " (" + i + ")", i);
-        return Commands.slash("opinie", "Wystaw opinię o GlobalDLC (tylko na kanale opinii)").addOptions(stars);
+        OptionData author = new OptionData(OptionType.USER, "autor", "Config: czyj config oceniasz (osoba z rangą " + Roles.CONFIG + ")", false);
+        return Commands.slash("opinie", "Wystaw opinię o modzie albo o configu (tylko na kanale opinii)").addOptions(type, stars, author);
+    }
+
+    /** Whether the member has the config makers' rank (by name, so a hand-made "Config" role counts too). */
+    private static boolean hasConfigRank(net.dv8tion.jda.api.entities.Member m) {
+        return m != null && m.getRoles().stream().anyMatch(r -> r.getName().toLowerCase().contains("config"));
     }
 
     static boolean isOpinionChannel(net.dv8tion.jda.api.entities.channel.Channel ch) {
@@ -55,21 +64,53 @@ final class Opinions extends ListenerAdapter {
             return;
         }
         int stars = Math.max(1, Math.min(5, e.getOption("gwiazdki", 5, OptionMapping::getAsInt)));
-        TextInput text = TextInput.create("text", "Twoja opinia", TextInputStyle.PARAGRAPH)
-                .setPlaceholder("Co Ci się podoba, a co można poprawić?")
+        boolean config = "config".equals(e.getOption("typ", "mod", OptionMapping::getAsString));
+        long authorId = 0;
+        if (config) {
+            // a config opinion is about someone's config: they must be picked, and they must have the Config rank
+            var author = e.getOption("autor", null, OptionMapping::getAsMember);
+            if (author == null) {
+                e.replyEmbeds(LicenseCommands.embed(LicenseCommands.WARN, "Czyj config?",
+                        "Przy opinii o configu wybierz w opcji **autor** osobę z rangą **" + Roles.CONFIG + "**.")).setEphemeral(true).queue();
+                return;
+            }
+            if (!hasConfigRank(author)) {
+                e.replyEmbeds(LicenseCommands.embed(LicenseCommands.BAD, "To nie twórca configów",
+                        author.getAsMention() + " nie ma rangi **" + Roles.CONFIG + "** - opinię o configu wystawisz tylko jej posiadaczom."))
+                        .setEphemeral(true).queue();
+                return;
+            }
+            if (author.getIdLong() == e.getUser().getIdLong()) {
+                e.replyEmbeds(LicenseCommands.embed(LicenseCommands.WARN, "Własny config",
+                        "Nie możesz ocenić własnego configu.")).setEphemeral(true).queue();
+                return;
+            }
+            authorId = author.getIdLong();
+        }
+        TextInput text = TextInput.create("text", config ? "Opinia o configu" : "Twoja opinia", TextInputStyle.PARAGRAPH)
+                .setPlaceholder(config ? "Jak się na nim gra? Co jest dobre, co poprawić?" : "Co Ci się podoba, a co można poprawić?")
                 .setRequiredRange(5, 1000).build();
-        e.replyModal(Modal.create("opinia:" + stars, "Opinia - " + starsText(stars))
+        e.replyModal(Modal.create("opinia:" + stars + ":" + (config ? "config" : "mod") + ":" + authorId,
+                        (config ? "Config - " : "Opinia - ") + starsText(stars))
                 .addActionRow(text).build()).queue();
     }
 
     @Override
     public void onModalInteraction(ModalInteractionEvent e) {
         if (!e.getModalId().startsWith("opinia:") || e.getGuild() == null) return;
+        // opinia:<stars>:<mod|config>:<config author id>
+        String[] p = e.getModalId().split(":");
         int stars;
         try {
-            stars = Math.max(1, Math.min(5, Integer.parseInt(e.getModalId().substring(7))));
-        } catch (NumberFormatException ex) {
+            stars = Math.max(1, Math.min(5, Integer.parseInt(p[1])));
+        } catch (Exception ex) {
             stars = 5;
+        }
+        boolean config = p.length > 2 && p[2].equals("config");
+        long authorId = 0;
+        try {
+            if (p.length > 3) authorId = Long.parseLong(p[3]);
+        } catch (NumberFormatException ignored) {
         }
         String text = e.getValue("text") == null ? "" : e.getValue("text").getAsString().trim();
         if (!(e.getChannel() instanceof TextChannel ch) || !isOpinionChannel(ch)) {
@@ -79,15 +120,16 @@ final class Opinions extends ListenerAdapter {
         var user = e.getUser();
         String quoted = java.util.Arrays.stream(text.split("\\R")).map(l -> "> " + l)
                 .collect(java.util.stream.Collectors.joining("\n"));
-        var embed = new EmbedBuilder()
+        var b = new EmbedBuilder()
                 .setColor(color(stars))
-                .setAuthor("Opinia od " + user.getEffectiveName(), null, user.getEffectiveAvatarUrl())
+                .setAuthor((config ? "Opinia o configu od " : "Opinia o modzie od ") + user.getEffectiveName(), null, user.getEffectiveAvatarUrl())
                 .setThumbnail(user.getEffectiveAvatarUrl())
-                .setTitle(starsText(stars))
+                .setTitle((config ? "⚙️ Config  " : "🧩 GlobalDLC  ") + starsText(stars))
                 .setDescription(quoted)
                 .addField("Ocena", "**" + stars + "/5**  ·  " + verdict(stars), true)
-                .addField("Klient", user.getAsMention(), true)
-                .setFooter("Dziękujemy za opinię  •  GlobalDLC", e.getJDA().getSelfUser().getEffectiveAvatarUrl())
+                .addField("Klient", user.getAsMention(), true);
+        if (config && authorId != 0) b.addField("Config od", "<@" + authorId + ">", true);
+        var embed = b.setFooter("Dziękujemy za opinię  •  GlobalDLC", e.getJDA().getSelfUser().getEffectiveAvatarUrl())
                 .setTimestamp(Instant.now())
                 .build();
         ch.sendMessageEmbeds(embed).queue(

@@ -26,7 +26,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static thunder.hack.features.modules.Module.mc;
-import static thunder.hack.features.modules.movement.WaterSpeed.Mode.CancelResurface;
 
 @Mixin(LivingEntity.class)
 public class MixinEntityLiving implements IEntityLiving {
@@ -100,21 +99,6 @@ public class MixinEntityLiving implements IEntityLiving {
         return curZ;
     }
 
-    @Unique
-    private boolean prevFlying = false;
-
-    // 1.21.11: LivingEntity.isFallFlying -> isGliding
-    @Inject(method = "isGliding", at = @At("TAIL"), cancellable = true)
-    public void isFallFlyingHook(CallbackInfoReturnable<Boolean> cir) {
-        if (ModuleManager.elytraRecast.isEnabled()) {
-            boolean elytra = cir.getReturnValue();
-            if (prevFlying && !cir.getReturnValue()) {
-                cir.setReturnValue(ModuleManager.elytraRecast.castElytra());
-            }
-            prevFlying = elytra;
-        }
-    }
-
     @Inject(method = "travel", at = @At("HEAD"), cancellable = true)
     public void travelHook(Vec3d movementInput, CallbackInfo ci) {
         if (Module.fullNullCheck()) return;
@@ -137,15 +121,6 @@ public class MixinEntityLiving implements IEntityLiving {
             mc.player.move(MovementType.SELF, mc.player.getVelocity());
             ci.cancel();
         }
-    }
-
-    @ModifyVariable(method = "setSprinting", at = @At("HEAD"), ordinal = 0, argsOnly = true)
-    private boolean setSprintingHook(boolean sprinting) {
-        if (mc.player != null && mc.world != null && ModuleManager.waterSpeed.isEnabled() && ModuleManager.waterSpeed.mode.is(CancelResurface)) {
-            if (mc.player.isTouchingWater() || mc.world.getBlockState(BlockPos.ofFloored(mc.player.getEntityPos().add(0, -0.5, 0))).getBlock() instanceof FluidBlock)
-                return true;
-        }
-        return sprinting;
     }
 
     @Inject(method = "jump", at = @At("HEAD"))

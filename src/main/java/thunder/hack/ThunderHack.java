@@ -13,7 +13,6 @@ import thunder.hack.core.Core;
 import thunder.hack.core.Managers;
 import thunder.hack.core.manager.client.*;
 import thunder.hack.core.hooks.ManagerShutdownHook;
-import thunder.hack.core.hooks.ModuleShutdownHook;
 import thunder.hack.utility.ThunderUtility;
 import thunder.hack.utility.render.Render2DEngine;
 
@@ -69,7 +68,6 @@ public class ThunderHack implements ModInitializer {
         Render2DEngine.initShaders();
         // cosmetics (ported from BKClient): GUI preview renderer, asset reload hook, melee tick hook
         thunder.hack.features.cosmetics.render.CosmeticPreviewGui.register();
-        ModuleManager.rpc.startRpc();
         WatchReporter.start();
         thunder.hack.core.manager.client.AppLink.start();
 
@@ -77,7 +75,6 @@ public class ThunderHack implements ModInitializer {
         initTime = System.currentTimeMillis();
 
         RUNTIME.addShutdownHook(new ManagerShutdownHook());
-        RUNTIME.addShutdownHook(new ModuleShutdownHook());
     }
 
     public static boolean isFuturePresent() {

@@ -44,7 +44,7 @@ public class BlockOverlay extends Module {
 
     private final Setting<ColorSetting> color = new Setting<>("Color", new ColorSetting(new Color(0xFFBB33FF)));
     private final Setting<Boolean> sync = new Setting<>("SyncColor", false);
-    public enum FillMode {Plasma, Smoke, None}
+    public enum FillMode {Plasma, Glow, None}
 
     // Plasma = shader na ściankach bloku (block_plasma.fsh), inny wzór niż niebo: płynące komórki z żyłami energii
     private final Setting<FillMode> fillMode = new Setting<>("Fill", FillMode.Plasma);
@@ -57,21 +57,17 @@ public class BlockOverlay extends Module {
     private final Setting<Float> plasmaScale = new Setting<>("PlasmaScale", 1f, 0.3f, 4f, v -> fillMode.is(FillMode.Plasma));
     private final Setting<Float> plasmaIntensity = new Setting<>("PlasmaIntensity", 1f, 0.2f, 2f, v -> fillMode.is(FillMode.Plasma));
     private final Setting<Float> edgeGlow = new Setting<>("EdgeGlow", 0.8f, 0f, 2f, v -> fillMode.is(FillMode.Plasma));
-    private final Setting<Integer> smokeAlpha = new Setting<>("SmokeAlpha", 95, 20, 255, v -> smoke());
-    private final Setting<Float> speed = new Setting<>("FlowSpeed", 1f, 0f, 4f, v -> smoke());
-    private final Setting<Float> tile = new Setting<>("Scale", 1.4f, 0.4f, 4f, v -> smoke());
-    // Kolor dymu mieszany z bielą: przy pełnym nasyceniu neonu wyglądał tanio, a biel daje wrażenie
-    // rozświetlonej mgły zamiast kolorowej plamy.
-    private final Setting<Float> tint = new Setting<>("Whiteness", 0.55f, 0f, 1f, v -> smoke());
-    private final Setting<Boolean> core = new Setting<>("Core", true, v -> smoke());
-    private final Setting<Integer> coreAlpha = new Setting<>("CoreBrightness", 120, 20, 255, v -> smoke() && core.getValue());
-    private final Setting<Boolean> throughWalls = new Setting<>("ThroughWalls", false, v -> !fillMode.is(FillMode.None));
+    // Glow: a clean glassy wash of the colour - bright at the top, fading down the block, breathing gently
+    private final Setting<Integer> glowAlpha = new Setting<>("GlowAlpha", 110, 20, 255, v -> glow());
+    private final Setting<Boolean> glowPulse = new Setting<>("GlowPulse", true, v -> glow());
+    private final Setting<ColorSetting> glowColor2 = new Setting<>("GlowColor2", new ColorSetting(0xFF22D3FF), v -> glow());
+    private final Setting<Boolean> throughWalls = new Setting<>("ThroughWalls", false, v -> fillMode.is(FillMode.Plasma));
 
     private float plasmaPhase;
     private long plasmaLast;
 
-    private boolean smoke() {
-        return fillMode.is(FillMode.Smoke);
+    private boolean glow() {
+        return fillMode.is(FillMode.Glow);
     }
     private final Setting<Boolean> outline = new Setting<>("Outline", true);
     private final Setting<Float> lineWidth = new Setting<>("LineWidth", 1.2f, 0.5f, 4f, v -> outline.getValue());
@@ -132,35 +128,8 @@ public class BlockOverlay extends Module {
             return;
         }
 
-        // Kolor dymu mieszany z bielą: przy pełnym nasyceniu neonu wyglądał tanio, a biel daje wrażenie
-        // rozświetlonej mgły zamiast kolorowej plamy.
-        Color tinted = Render2DEngine.interpolateColorC(base, Color.WHITE, tint.getValue());
-        // Tylko U. Sampler sprite'ów to REPEAT na U i CLAMP_TO_EDGE na V, więc scrollowanie V albo tile
-        // większy od 1 rozciąga w pionie ostatni wiersz tekstury w smugi ("kreski" na ściankach).
-        // V trzyma się 0..1, a powtarzanie w pionie zastępuje sam fakt, że tekstura jest cykliczna.
-        float scroll = (System.currentTimeMillis() % 100000L) / 1000f * speed.getValue() * 0.12f;
-
-        // Wysunięcie o 0.002 NA ZEWNĄTRZ: ściana na krawędzi z-fightuje, a cofnięta do środka chowa się za blokiem (niewidoczny dym).
-        for (Box part : shownParts())
-            Render3DEngine.drawTexturedBox3D(TextureStorage.fxSmoke, grow(part, 0.002),
-                    scroll, 0f, tile.getValue(),
-                    Render2DEngine.injectAlpha(tinted, Math.round(smokeAlpha.getValue() * fade)), throughWalls.getValue());
-
-        // "Fajne w środku": mały rozświetlony rdzeń w centrum bloku, pulsujący. tego brakowało - sam dym jest
-        // płaski, a świecące serce daje wrażenie, że blok podświetlono od środka.
-        if (core.getValue()) {
-            float pulse = 0.85f + 0.15f * (float) ((Math.sin(System.currentTimeMillis() / 1000.0 * 1.6) + 1) / 2);
-            Box inner = grow(current, 0.002);
-            float dx = (float) ((inner.maxX - inner.minX) * 0.28);
-            float dy = (float) ((inner.maxY - inner.minY) * 0.28);
-            float dz = (float) ((inner.maxZ - inner.minZ) * 0.28);
-            Box heart = new Box(inner.minX + dx, inner.minY + dy, inner.minZ + dz,
-                    inner.maxX - dx, inner.maxY - dy, inner.maxZ - dz);
-            Render3DEngine.drawTexturedBox3D(TextureStorage.fxSmoke, heart,
-                    scroll * 2.4f, 0f, tile.getValue() * 1.8f,
-                    Render2DEngine.injectAlpha(Color.WHITE, Math.round(coreAlpha.getValue() * pulse * fade)),
-                    throughWalls.getValue());
-        }
+        // Glow: the fill is drawn on the HUD (onRender2D, projected onto the block); here only the shader's
+        // crisp outline, on the same animated box so it never slides off the fill
         if (shader && lineW > 0f) drawShader(base, 0f, lineW);
     }
 
@@ -180,6 +149,7 @@ public class BlockOverlay extends Module {
 
     @Override
     public void onRender2D(DrawContext context) {
+        if (glow() && current != null && !mc.options.hudHidden) drawGlow(context);
         // zapasowy obrys 2D tylko gdy shader nie dziala - normalnie linie rysuje block_plasma.fsh
         if (!thunder.hack.utility.render.BlockPlasmaRenderer.isBroken()) return;
         if (!outline.getValue() || current == null || mc.options.hudHidden) return;
@@ -189,6 +159,23 @@ public class BlockOverlay extends Module {
         // jednostek świata przypada piksel, i cofamy ramkę o połowę szerokości linii - inaczej linia
         // wychodzi o swoją połowę poza blok.
         for (Box part : shownParts()) drawFrame(context, part, base);
+    }
+
+    /**
+     * Glow fill: every face washed in the colour - the main colour at the top blending into the second one at
+     * the bottom and fading out there - so the block looks lit from within, glassy rather than smoky. A slow
+     * breathing pulse keeps it alive.
+     */
+    private void drawGlow(DrawContext context) {
+        Color base = sync.getValue() ? HudEditor.getColor(0) : color.getValue().getColorObject();
+        Color second = sync.getValue() ? HudEditor.getColor(90) : glowColor2.getValue().getColorObject();
+        float pulse = glowPulse.getValue() ? 0.8f + 0.2f * (float) Math.sin(System.currentTimeMillis() / 1000.0 * 2.2) : 1f;
+        float a = glowAlpha.getValue() * fade * pulse;
+        Color top = Render2DEngine.injectAlpha(base, Math.round(a));
+        Color bottom = Render2DEngine.injectAlpha(Render2DEngine.interpolateColorC(base, second, 0.7f), Math.round(a * 0.3f));
+        for (Box part : shownParts())
+            Render3DEngine.drawProjectedBox(context, grow(part, 0.002), top, bottom, Render2DEngine.injectAlpha(base, 0),
+                    0f, true, false);
     }
 
     private void drawFrame(DrawContext context, Box current, Color base) {

@@ -40,8 +40,10 @@ Panel GlobalDLC przeładowuje pliki co 2 s, więc jego serwer od razu mówi klie
 Bot działa, dopóki działa jego proces - `Start-Bot.bat` sam go podnosi, jeśli się wyłączy, a po zerwaniu internetu
 łączy się ponownie. Żeby był online cały czas, musi stać na komputerze, który jest zawsze włączony:
 
-- **Ten komputer** - najprościej: pliki licencji są tu (`../injector/data`). Wrzuć skrót do `Start-Bot.bat`
-  do folderu Autostart (`Win+R` → `shell:startup`), żeby startował z Windowsem.
+- **Ten komputer** - pliki licencji są tu (`../injector/data`). Uruchom raz
+  `powershell -NoProfile -ExecutionPolicy Bypass -File install-autostart.ps1`: zakłada zadanie **GlobalDLC Bot**
+  (start przy logowaniu + kontrola co 5 minut przez `watch-bot.ps1`), więc bot wraca sam po crashu i po restarcie
+  komputera, bez żadnego otwartego okna. `Start-Bot.bat` dalej podnosi javę, jeśli ta się zamknie.
 - **VPS / serwer** (np. tani VPS z Javą 21) - skopiuj folder `discord-bot` i dane panelu, w `bot.properties` ustaw
   `dataDir` na folder z plikami `uid-*.txt`. Uwaga: wtedy panel na Twoim komputerze musi korzystać z tych samych
   plików, inaczej licencje z bota go nie dotkną.

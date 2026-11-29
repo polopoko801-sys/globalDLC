@@ -19,7 +19,6 @@ import thunder.hack.events.impl.EventAttack;
 import thunder.hack.events.impl.EventEatFood;
 import thunder.hack.events.impl.EventPlayerJump;
 import thunder.hack.events.impl.EventPlayerTravel;
-import thunder.hack.features.modules.client.Media;
 import thunder.hack.features.modules.combat.Aura;
 import thunder.hack.features.modules.movement.AutoSprint;
 import thunder.hack.features.modules.movement.Speed;
@@ -32,13 +31,6 @@ public class MixinPlayerEntity {
     public void getAttackCooldownProgressPerTickHook(CallbackInfoReturnable<Float> cir) {
         if (ModuleManager.aura.isEnabled() && ModuleManager.aura.switchMode.getValue() == Aura.Switch.Silent) {
             cir.setReturnValue(12.5f);
-        }
-    }
-
-    @Inject(method = "getDisplayName", at = @At("HEAD"), cancellable = true)
-    public void getDisplayNameHook(CallbackInfoReturnable<Text> cir) {
-        if (ModuleManager.media.isEnabled() && Media.nickProtect.getValue()) {
-            cir.setReturnValue(Text.of("Protected"));
         }
     }
 

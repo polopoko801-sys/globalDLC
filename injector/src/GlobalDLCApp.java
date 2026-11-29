@@ -600,7 +600,7 @@ public class GlobalDLCApp extends GlassFrame {
         return null;
     }
 
-    /** Bans (with a reason) or unbans; used by the list menu and by the in-game GlobalPanel. */
+    /** Bans (with a reason) or unbans; used by the list menu. */
     private void setBan(String uid, boolean ban, String reason) {
         if (!ban) {
             if (!banned.remove(uid)) return;
@@ -664,7 +664,7 @@ public class GlobalDLCApp extends GlassFrame {
         for (Map.Entry<String, Path> t : targets.entrySet()) {
             try {
                 clearSiblings(t.getValue());
-                stampClient(t.getValue().resolve("GlobalDLC-" + uid.replace("CLOUDAN-", "") + ".jar"), uid);
+                stampClient(t.getValue().resolve("GlobalDLC.jar"), uid); // plain name in the launcher - the UID is inside
                 ok.add(t.getKey());
             } catch (Exception e) {
                 bad.add(t.getKey() + " (gra otwarta?)");

@@ -31,7 +31,6 @@ import thunder.hack.events.impl.EventAttackBlock;
 import thunder.hack.events.impl.EventSync;
 import thunder.hack.events.impl.PacketEvent;
 import thunder.hack.features.modules.Module;
-import thunder.hack.features.modules.combat.AutoCrystal;
 import thunder.hack.injection.accesors.IInteractionManager;
 import thunder.hack.setting.Setting;
 import thunder.hack.setting.impl.BooleanSettingGroup;
@@ -64,7 +63,6 @@ public final class SpeedMine extends Module {
     private final Setting<Float> speed = new Setting<>("Speed", 0.5f, 0f, 1f, v -> mode.getValue() == Mode.Damage);
     public final Setting<Float> range = new Setting<>("Range", 4.2f, 3.0f, 10.0f, v -> mode.getValue() != Mode.Damage);
     private final Setting<Boolean> rotate = new Setting<>("Rotate", false, v -> mode.getValue() != Mode.Damage);
-    private final Setting<Boolean> placeCrystal = new Setting<>("PlaceCrystal", true);
     private final Setting<Boolean> resetOnSwitch = new Setting<>("ResetOnSwitch", true, v -> mode.getValue() != Mode.Damage);
     private final Setting<Integer> breakAttempts = new Setting<>("BreakAttempts", 10, 1, 50, v -> mode.getValue() == Mode.Packet);
     private final Setting<Boolean> pauseEat = new Setting<>("Pause On Eat", false);
@@ -284,66 +282,6 @@ public final class SpeedMine extends Module {
         return block.getHardness() != -1;
     }
 
-    public void placeCrystal() {
-        if (AutoCrystal.target == null)
-            return;
-
-        AutoCrystal.PlaceData data = getCevData();
-
-        if (data == null)
-            data = getBestData();
-
-        if (data != null) {
-            ModuleManager.autoCrystal.placeCrystal(data.bhr(), true, false);
-            debug("placing..");
-            ModuleManager.autoTrap.pause();
-            ModuleManager.breaker.pause();
-        }
-    }
-
-    public AutoCrystal.@Nullable PlaceData getCevData() {
-
-        for (MineAction action : actions) {
-            if (mc.world.isAir(action.getPos().down())) {
-                if (ExplosionUtility.getSelfExplosionDamage(action.getPos().toCenterPos().add(0, 0.5, 0), 0, false) > ModuleManager.autoCrystal.maxSelfDamage.getValue())
-                    return null;
-
-                return ModuleManager.autoCrystal.getPlaceData(action.getPos(), null, mc.player.getEntityPos());
-            }
-        }
-        return null;
-    }
-
-    public AutoCrystal.@Nullable PlaceData getBestData() {
-        for (MineAction action : actions) {
-            BlockState prevState = mc.world.getBlockState(action.getPos());
-            mc.world.setBlockState(action.getPos(), Blocks.AIR.getDefaultState());
-
-            for (Direction dir : Direction.values()) {
-                if (dir == Direction.UP || dir == Direction.DOWN) continue;
-                if (ExplosionUtility.getSelfExplosionDamage(action.getPos().down().offset(dir).toCenterPos().add(0, 0.5, 0), 0, false) > ModuleManager.autoCrystal.maxSelfDamage.getValue())
-                    continue;
-
-                AutoCrystal.PlaceData autoMineData = ModuleManager.autoCrystal.getPlaceData(action.getPos().down().offset(dir), null, mc.player.getEntityPos());
-                if (autoMineData != null) {
-                    mc.world.setBlockState(action.getPos(), prevState);
-                    return autoMineData;
-                }
-            }
-
-            float selfDmg = ExplosionUtility.getSelfExplosionDamage(action.getPos().toCenterPos().add(0, 0.5, 0), 0, false);
-            mc.world.setBlockState(action.getPos(), prevState);
-
-            AutoCrystal.PlaceData autoMineData = ModuleManager.autoCrystal.getPlaceData(action.getPos(), null, mc.player.getEntityPos());
-            if (selfDmg > ModuleManager.autoCrystal.maxSelfDamage.getValue())
-                continue;
-
-            return autoMineData;
-        }
-
-        return null;
-    }
-
     public boolean isBlockDrop(Entity ent) {
         if (ent instanceof ItemEntity && isOn() && ent.age < 3)
             for (MineAction a : actions)
@@ -414,8 +352,6 @@ public final class SpeedMine extends Module {
             boolean instant = mineBreaks > 0 && mode.is(Mode.GrimInstant);
 
             if (progress >= 1 || instant) {
-                if (placeCrystal.getValue())
-                    placeCrystal();
 
                 switchTo(pickSlot, -1);
 

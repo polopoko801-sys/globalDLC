@@ -26,14 +26,6 @@ import java.net.InetSocketAddress;
 @Mixin(ClientConnection.class)
 public class MixinClientConnection {
 
-    @Inject(method = "exceptionCaught", at = @At("HEAD"), cancellable = true)
-    private void exceptionCaughtHook(ChannelHandlerContext context, Throwable t, CallbackInfo ci) {
-        if (ModuleManager.antiPacketException.isEnabled()) {
-            ModuleManager.antiPacketException.sendChatMessage(t.getMessage());
-            ci.cancel();
-        }
-    }
-
     @Inject(method = "handlePacket", at = @At("HEAD"), cancellable = true)
     private static <T extends PacketListener> void onHandlePacket(Packet<T> packet, PacketListener listener, CallbackInfo info) {
         if(Module.fullNullCheck()) return;

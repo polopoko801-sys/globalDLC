@@ -22,6 +22,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 class GlyphMap {
+    /** Spare pixels round every glyph cell, so ink outside the logical box is kept (see generate). */
+    static final int MARGIN = 2;
     /** Fractional metrics, for advances (the atlas cells stay whole pixels). */
     static final FontRenderContext FRACTIONAL = new FontRenderContext(new AffineTransform(), true, true);
 
@@ -106,17 +108,20 @@ class GlyphMap {
             int width = (int) Math.ceil(stringBounds.getWidth());
             int height = (int) Math.ceil(stringBounds.getHeight());
             generatedChars++;
-            maxX = Math.max(maxX, currentX + width);
-            maxY = Math.max(maxY, currentY + height);
+            // the cell in the atlas is the logical box plus MARGIN on every side: ink that pokes out of the box
+            // (Polish tails and accents, rounding at small baked sizes) used to be cut off at the cell edge
+            int cellW = width + MARGIN * 2, cellH = height + MARGIN * 2;
+            maxX = Math.max(maxX, currentX + cellW);
+            maxY = Math.max(maxY, currentY + cellH);
             if (charNX >= charsVert) {
                 currentX = 0;
                 currentY += currentRowMaxY + pixelPadding; // add height of highest glyph, and reset
                 charNX = 0;
                 currentRowMaxY = 0;
             }
-            currentRowMaxY = Math.max(currentRowMaxY, height); // calculate the highest glyph in this row
+            currentRowMaxY = Math.max(currentRowMaxY, cellH); // calculate the highest glyph in this row
             glyphs1.add(new Glyph(currentX, currentY, width, height, currentChar, this, advance));
-            currentX += width + pixelPadding;
+            currentX += cellW + pixelPadding;
             charNX++;
         }
         BufferedImage bi = new BufferedImage(Math.max(maxX + pixelPadding, 1), Math.max(maxY + pixelPadding, 1),
@@ -139,7 +144,7 @@ class GlyphMap {
         for (Glyph glyph : glyphs1) {
             g2d.setFont(getFontForGlyph(glyph.value()));
             FontMetrics fontMetrics = g2d.getFontMetrics();
-            g2d.drawString(String.valueOf(glyph.value()), glyph.u(), glyph.v() + fontMetrics.getAscent());
+            g2d.drawString(String.valueOf(glyph.value()), glyph.u() + MARGIN, glyph.v() + MARGIN + fontMetrics.getAscent());
             glyphs.put(glyph.value(), glyph);
         }
         registerBufferedImageTexture(bindToTexture, bi);

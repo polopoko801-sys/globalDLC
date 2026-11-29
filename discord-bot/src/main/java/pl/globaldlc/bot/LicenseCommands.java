@@ -70,7 +70,7 @@ public final class LicenseCommands extends ListenerAdapter {
         out.add(Commands.slash("mod", "Nowy link do pobrania moda dla licencji członka (wysyła mu też w DM)").addOptions(member(), uid()));
         out.add(Commands.slash("resethwid", "Resetuje HWID - licencja przypisze się do następnego komputera, na którym ją odpali")
                 .addOptions(member(), uid()));
-        out.add(Commands.slash("stworz-rangi", "Tworzy rangi serwera (Właściciel, Moderator, Support, Seller, Klient, Partner, Media, Zweryfikowany)"));
+        out.add(Commands.slash("stworz-rangi", "Tworzy rangi serwera (Właściciel, Moderator, Support, Seller, Klient, Partner, Config, Media, Zweryfikowany)"));
         out.add(Announce.definition());
         out.add(Announce.editDefinition());
         out.add(Commands.slash("clean-kanaly", "Usuwa wszystkie kanały serwera (z potwierdzeniem; zostają logi bota i tickety)"));
@@ -145,7 +145,10 @@ public final class LicenseCommands extends ListenerAdapter {
 
     @Override
     public void onSlashCommandInteraction(SlashCommandInteractionEvent e) {
-        if (e.getGuild() == null || e.getGuild().getIdLong() != config.guildId()) return;
+        if (e.getGuild() == null) return;
+        // "did the command even arrive?" - without this line a timeout and a silent bug look identical in bot.log
+        System.out.println("[Bot] /" + e.getName() + " od " + e.getUser().getName());
+        if (e.getGuild().getIdLong() != config.guildId()) return;
         String name = e.getName();
         if (name.equals("download")) {
             download(e);
@@ -180,12 +183,49 @@ public final class LicenseCommands extends ListenerAdapter {
                 case "clean-kanaly" -> Cleanup.ask(e);
                 case "write" -> Announce.open(e);
                 case "pomoc" -> e.replyEmbeds(help(true)).setEphemeral(true).queue();
-                default -> { }
+                // a command Discord knows but this build does not (an old jar left running after an update)
+                default -> e.replyEmbeds(embed(WARN, "Nieznana komenda",
+                                "Ta wersja bota nie obsługuje **/" + name + "** - zrestartuj bota po aktualizacji."))
+                        .setEphemeral(true).queue();
             }
         } catch (IOException ex) {
-            e.replyEmbeds(embed(BAD, "Błąd zapisu", "Nie udało się zapisać plików licencji:\n`" + ex.getMessage() + "`"))
-                    .setEphemeral(true).queue();
+            System.err.println("[Bot] /" + name + " nie zapisał plików: " + ex);
+            fail(e, "Nie udało się zapisać plików licencji:\n`" + ex.getMessage() + "`");
+        } catch (RuntimeException ex) {
+            // an unanswered interaction shows the user only "Aplikacja nie reaguje" - always answer
+            System.err.println("[Bot] /" + name + " się wywrócił:");
+            ex.printStackTrace();
+            fail(e, "Błąd bota: `" + (ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage())
+                    + "` - szczegóły w bot.log.");
         }
+    }
+
+    /**
+     * Runs slow work (dozens of sequential .complete() calls) off JDA's gateway thread. That thread dispatches
+     * every event there is: blocking it is what leaves other interactions unanswered until Discord gives up and
+     * prints "Aplikacja nie reaguje".
+     */
+    static void offThread(Runnable work) {
+        Thread.ofVirtual().name("bot-work").start(() -> {
+            try {
+                work.run();
+            } catch (RuntimeException ex) {
+                System.err.println("[Bot] Praca w tle się wywróciła:");
+                ex.printStackTrace();
+            }
+        });
+    }
+
+    /**
+     * Answers a command that failed after it started. Whether it was already acknowledged decides how: replying
+     * twice throws, and a silent failure is exactly what leaves the user staring at "Aplikacja nie reaguje".
+     */
+    private static void fail(SlashCommandInteractionEvent e, String text) {
+        MessageEmbed card = embed(BAD, "Błąd", text);
+        if (e.isAcknowledged())
+            e.getHook().sendMessageEmbeds(card).setEphemeral(true).queue(null, err -> { });
+        else
+            e.replyEmbeds(card).setEphemeral(true).queue(null, err -> { });
     }
 
     /* ------------------------------------------------------------------ commands */
@@ -211,9 +251,28 @@ public final class LicenseCommands extends ListenerAdapter {
             Roles.give(e.getGuild(), user.getIdLong(), Roles.VERIFIED);
         }
 
-        // the mod made for this licence takes a few seconds - Discord wants an answer within 3
+        // the mod itself as an attachment, not a link - a link only when the file is over this guild's upload
+        // limit (a 58 MB client does not fit everywhere)
         e.deferReply(true).queue();
-        String link = buildLink(uid, rank, false);
+        ModBuilder.Built built = null;
+        try {
+            built = mods.buildWithFile(uid, rank, false);
+        } catch (Exception ex) {
+            System.err.println("[Bot] Mod dla " + uid + " się nie zbudował: " + ex);
+        }
+        long maxUpload = e.getGuild() != null ? e.getGuild().getMaxFileSize() : 10L * 1024 * 1024;
+        long size = 0;
+        if (built != null) {
+            try {
+                size = java.nio.file.Files.size(built.file());
+            } catch (Exception ignored) {
+            }
+        }
+        boolean attach = size > 0 && size <= maxUpload;
+        String modField = built == null ? "Nie udało się przygotować moda - sprawdź bot.log"
+                : attach ? "W załączniku: **GlobalDLC.jar** (" + (size / 1024 / 1024) + " MB) - wrzuć go do folderu `mods` (Fabric 1.21.11)."
+                : "Plik ma " + (size / 1024 / 1024) + " MB, a Discord pozwala tu na " + (maxUpload / 1024 / 1024)
+                + " MB - [Pobierz GlobalDLC.jar](" + built.link() + ") (link ważny 7 dni).";
 
         MessageEmbed card = Brand.embed()
                 .setColor(OK)
@@ -223,14 +282,17 @@ public final class LicenseCommands extends ListenerAdapter {
                 .addField("Ważna do", Duration.describe(expires), false)
                 .addField("Użytkownik", user == null ? "—" : user.getAsMention(), true)
                 .addField("Utworzył", e.getUser().getAsMention(), true)
-                .addField("Mod", link == null ? "Nie udało się przygotować moda - sprawdź bot.log" : "[Pobierz GlobalDLC.jar](" + link + ") (link ważny 7 dni)", false)
+                .addField("Mod", modField, false)
                 .build();
         var reply = e.getHook().sendMessageEmbeds(card);
-        if (link != null) reply = reply.addActionRow(Button.link(link, "Pobierz moda").withEmoji(Emoji.fromUnicode("⬇️")));
-        reply.queue();
+        if (attach)
+            reply = reply.addFiles(net.dv8tion.jda.api.utils.FileUpload.fromData(built.file().toFile(), "GlobalDLC.jar"));
+        else if (built != null)
+            reply = reply.addActionRow(Button.link(built.link(), "Pobierz moda").withEmoji(Emoji.fromUnicode("⬇️")));
+        reply.queue(ok -> { }, err -> System.err.println("[Bot] /stworz nie wysłał moda: " + err));
         log(e.getJDA(), card);
 
-        if (user != null) sendModDm(e, user, uid, rank, expires, link);
+        if (user != null) sendModDm(e, user, uid, rank, expires, built);
     }
 
     /** /download - anyone: the mod made for their own licence(s), only they see the link. */
@@ -243,9 +305,13 @@ public final class LicenseCommands extends ListenerAdapter {
         }
         e.deferReply(true).queue();
         long now = System.currentTimeMillis();
+        long maxUpload = e.getGuild() != null ? e.getGuild().getMaxFileSize() : 10L * 1024 * 1024;
         EmbedBuilder b = Brand.embed().setColor(OK).setTitle("Pobierz GlobalDLC")
-                .setDescription("Wrzuć **GlobalDLC.jar** do folderu `mods` (Fabric 1.21.11). Link jest tylko dla Ciebie i działa 7 dni.");
+                .setDescription("Kliknij plik **GlobalDLC.jar** poniżej, żeby go pobrać, i wrzuć go do folderu `mods` (Fabric 1.21.11). "
+                        + "Plik jest tylko dla Ciebie - jest w nim Twoja licencja.");
         List<Button> buttons = new ArrayList<>();
+        List<net.dv8tion.jda.api.utils.FileUpload> files = new ArrayList<>();
+        boolean tooBig = false;
         for (LicenseStore.License l : owned) {
             String uid = LicenseStore.display(l.uid());
             if (l.banned() || l.expired(now)) {
@@ -253,14 +319,40 @@ public final class LicenseCommands extends ListenerAdapter {
                         : "Wygasła - przedłużysz ją przez ticket.", false);
                 continue;
             }
-            String link = buildLink(l.uid(), l.rank(), false);
-            b.addField("UID " + uid + " (" + l.rank() + ")", link == null ? "Nie udało się przygotować moda - napisz ticket."
-                    : "[Pobierz GlobalDLC.jar](" + link + ") - ważna do " + Duration.describe(l.expires()), false);
-            if (link != null && buttons.size() < 5) buttons.add(Button.link(link, "Pobierz (UID " + uid + ")").withEmoji(Emoji.fromUnicode("⬇️")));
+            ModBuilder.Built built;
+            try {
+                built = mods.buildWithFile(l.uid(), l.rank(), false);
+            } catch (Exception ex) {
+                System.err.println("[Bot] Mod dla " + l.uid() + " się nie zbudował: " + ex);
+                b.addField("UID " + uid + " (" + l.rank() + ")", "Nie udało się przygotować moda - napisz ticket.", false);
+                continue;
+            }
+            long size = 0;
+            try {
+                size = java.nio.file.Files.size(built.file());
+            } catch (Exception ignored) {
+            }
+            // the file itself, right in the message - while it fits Discord's upload limit for this server
+            if (files.size() < 10 && size > 0 && size <= maxUpload) {
+                String name = owned.size() > 1 ? "GlobalDLC-" + uid.replace("CLOUDAN-", "") + ".jar" : "GlobalDLC.jar";
+                files.add(net.dv8tion.jda.api.utils.FileUpload.fromData(built.file().toFile(), name));
+                b.addField("UID " + uid + " (" + l.rank() + ")", "Plik **" + name + "** jest w tej wiadomości - ważna do " + Duration.describe(l.expires()), false);
+            } else {
+                tooBig = true;
+                b.addField("UID " + uid + " (" + l.rank() + ")", "[Pobierz GlobalDLC.jar](" + built.link() + ") - ważna do " + Duration.describe(l.expires()), false);
+                if (buttons.size() < 5) buttons.add(Button.link(built.link(), "Pobierz (UID " + uid + ")").withEmoji(Emoji.fromUnicode("⬇️")));
+            }
         }
+        if (tooBig)
+            b.addField("Czemu link?", "Plik moda (" + (maxUpload / 1024 / 1024) + " MB to limit tego serwera) jest za duży, żeby Discord pozwolił "
+                    + "dołączyć go do wiadomości - potrzeba 3. poziomu boostów (100 MB). Link działa, gdy panel GlobalDLC jest włączony.", false);
         var msg = e.getHook().sendMessageEmbeds(b.build());
+        if (!files.isEmpty()) msg = msg.addFiles(files);
         if (!buttons.isEmpty()) msg = msg.addActionRow(buttons);
-        msg.queue();
+        msg.queue(ok -> { }, err -> {
+            System.err.println("[Bot] /download nie wysłał pliku: " + err);
+            e.getHook().sendMessage("Nie udało się wysłać pliku: " + err.getMessage()).setEphemeral(true).queue();
+        });
     }
 
     /** /mod: a fresh download link for a licence (after an update, or when the old link ran out). */
@@ -277,7 +369,7 @@ public final class LicenseCommands extends ListenerAdapter {
                         + (l.ownerId() > 0 ? "\nWysłałem go też do <@" + l.ownerId() + "> w DM." : "")))
                 .addActionRow(Button.link(link, "Pobierz moda").withEmoji(Emoji.fromUnicode("⬇️"))).queue();
         if (l.ownerId() > 0)
-            e.getJDA().retrieveUserById(l.ownerId()).queue(u -> sendModDm(e, u, l.uid(), l.rank(), l.expires(), link), err -> { });
+            e.getJDA().retrieveUserById(l.ownerId()).queue(u -> sendModDm(e, u, l.uid(), l.rank(), l.expires(), new ModBuilder.Built(null, link)), err -> { });
     }
 
     private String buildLink(String uid, String rank, boolean banned) {
@@ -289,22 +381,39 @@ public final class LicenseCommands extends ListenerAdapter {
         }
     }
 
-    private void sendModDm(SlashCommandInteractionEvent e, User user, String uid, String rank, long expires, String link) {
+    /**
+     * The licence DM: the mod file when Discord takes it (a DM upload is capped at 10 MB) and a link only when it
+     * does not - a file that is too big is refused outright, and then the buyer would get nothing at all.
+     */
+    private void sendModDm(SlashCommandInteractionEvent e, User user, String uid, String rank, long expires, ModBuilder.Built built) {
+        long dmLimit = 10L * 1024 * 1024;
+        long size = 0;
+        if (built != null && built.file() != null) {
+            try {
+                size = java.nio.file.Files.size(built.file());
+            } catch (Exception ignored) {
+            }
+        }
+        boolean attach = size > 0 && size <= dmLimit;
+        String link = built == null ? null : built.link();
         EmbedBuilder dm = Brand.embed()
                 .setColor(OK)
                 .setTitle("Twoja licencja GlobalDLC")
-                .setDescription("Dziękujemy! Oto Twoja licencja - zachowaj UID i link dla siebie.\n"
-                        + "Wrzuć pobrany **GlobalDLC.jar** do folderu `mods` (Fabric 1.21.11). Licencja przypisze się do komputera, "
-                        + "na którym pierwszy raz uruchomisz grę.")
+                .setDescription("Dziękujemy! Oto Twoja licencja - zachowaj UID dla siebie.\n"
+                        + (attach ? "W załączniku jest **GlobalDLC.jar** - wrzuć go do folderu `mods` (Fabric 1.21.11)."
+                                  : "Moda pobierzesz komendą **/download** na serwerze (plik wrzucasz do folderu `mods`, Fabric 1.21.11).")
+                        + " Licencja przypisze się do komputera, na którym pierwszy raz uruchomisz grę.")
                 .addField("UID", "`" + LicenseStore.display(uid) + "`", true)
                 .addField("Ranga", rank, true)
                 .addField("Ważna do", Duration.describe(expires), false);
-        if (link != null) dm.addField("Mod", "[Pobierz GlobalDLC.jar](" + link + ") (link ważny 7 dni)", false);
+        if (!attach && built == null) dm.addField("Mod", "Nie udało się przygotować moda - napisz ticket.", false);
+        else if (!attach && link != null) dm.addField("Mod", "[Pobierz GlobalDLC.jar](" + link + ") (link ważny 7 dni)", false);
         var msg = new net.dv8tion.jda.api.utils.messages.MessageCreateBuilder().setEmbeds(dm.build());
-        if (link != null) msg.addActionRow(Button.link(link, "Pobierz moda").withEmoji(Emoji.fromUnicode("⬇️")));
+        if (!attach && link != null) msg.addActionRow(Button.link(link, "Pobierz moda").withEmoji(Emoji.fromUnicode("⬇️")));
+        if (attach) msg.addFiles(net.dv8tion.jda.api.utils.FileUpload.fromData(built.file().toFile(), "GlobalDLC.jar"));
         user.openPrivateChannel().flatMap(pc -> pc.sendMessage(msg.build())).queue(null,
                 err -> e.getHook().sendMessage("Nie mogę wysłać wiadomości prywatnej do " + user.getAsMention()
-                        + " (ma zablokowane DM) - przekaż mu link sam.").setEphemeral(true).queue());
+                        + " (ma zablokowane DM) - przekaż mu moda sam.").setEphemeral(true).queue());
     }
 
     private void extend(SlashCommandInteractionEvent e) throws IOException {
@@ -443,7 +552,7 @@ public final class LicenseCommands extends ListenerAdapter {
                 .addField("Tickety", "Kliknij **Stwórz ticket** na kanale z panelem, wybierz, w jakiej sprawie, i opisz ją. "
                         + "Powstanie prywatny kanał tylko dla Ciebie i administracji.", false)
                 .addField("/download", "Pobierasz moda ze swoją licencją (link widzisz tylko Ty).", false)
-                .addField("/opinie `gwiazdki`", "Na kanale opinii (dla ⭐ Klient): wybierasz 1-5 gwiazdek i wpisujesz opinię w okienku.", false)
+                .addField("/opinie `typ` `gwiazdki` [autor]", "Na kanale opinii (dla ⭐ Klient): opinia o modzie albo o configu - przy configu wybierasz jego autora (ranga " + Roles.CONFIG + "), 1-5 gwiazdek i treść w okienku.", false)
                 .addField("/propozycje", "Na kanale propozycji (dla ⭐ Klient): piszesz, co dodać, i opisujesz - inni głosują 👍 / 👎, administracja przyjmuje albo odrzuca.", false)
                 .addField("/pomoc", "Ta wiadomość.", false);
         if (staff) {

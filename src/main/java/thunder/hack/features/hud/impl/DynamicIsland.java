@@ -59,9 +59,6 @@ public class DynamicIsland extends HudElement {
     /* ------------------------------------------------------------------ */
 
     private final Setting<Float> islandScale = new Setting<>("Scale", 1f, 1f, 2f);
-    private final Setting<Boolean> clockVisible = new Setting<>("Clock", true);
-    private final Setting<Boolean> connectionVisible = new Setting<>("Connection", true);
-    private final Setting<Boolean> swapSides = new Setting<>("SwapSides", false);
     private final Setting<Boolean> musicLyrics = new Setting<>("MusicLyrics", true);
     /** The word being sung lights up in the GUI colour and hands the light on smoothly to the next one. */
     private final Setting<Boolean> karaoke = new Setting<>("KaraokeWords", true, v -> musicLyrics.getValue());
@@ -183,7 +180,9 @@ public class DynamicIsland extends HudElement {
     /** BK's {@code IslandTokenStatus}: a row of icon / divider / text / ring tokens. */
     abstract class TokenStatus extends Status {
         static final int TEXT = 0, ICON = 1, DIVIDER = 2, RING = 3;
-        static final float FONT_SIZE = 6f, ICON_SIZE = 6f, DIVIDER_WIDTH = 1f, DIVIDER_HEIGHT = 5f, RING_RADIUS = 3.5f;
+        // 6 px em left the SF Pro glyphs with ~4 px capitals - the smallest, softest type in the whole client.
+        // 7 px keeps the same layout (widths are measured, not hardcoded) and gives the caps a real pixel budget.
+        static final float FONT_SIZE = 7f, ICON_SIZE = 6f, DIVIDER_WIDTH = 1f, DIVIDER_HEIGHT = 5f, RING_RADIUS = 3.5f;
 
         record Token(int type, String text, Identifier icon, Color color, boolean tight, float progress) {
             static Token text(String text, Color color, boolean tight) {
@@ -216,7 +215,7 @@ public class DynamicIsland extends HudElement {
             }
             width = w;
             height = 15f;
-            float left = sw() / 2f - size.width / 2f;
+            float left = cx() - size.width / 2f;
             float centerY = height / 2f;
             float cursor = left + padding;
             for (int i = 0; i < tokens.size(); i++) {
@@ -319,11 +318,11 @@ public class DynamicIsland extends HudElement {
                 return;
             }
             Notification active = notifications.getLast();
-            FontRenderer font = BkFonts.MEDIUM.get(7f);
+            FontRenderer font = BkFonts.MEDIUM.get(7.5f);
             float padding = 8f, gap = 5f, ringSize = 6f;
             width = padding * 2f + ringSize + gap + 1f + gap + font.getStringWidth(active.text);
             height = 15f;
-            float left = sw() / 2f - size.width / 2f;
+            float left = cx() - size.width / 2f;
             float centerY = height / 2f;
 
             for (Notification n : notifications) {
@@ -347,7 +346,7 @@ public class DynamicIsland extends HudElement {
                 cursor += ringSize + gap;
                 Render2DEngine.drawRound(ctx, cursor, centerY - 2.5f, 1f, 5f, 0.5f, alpha(WHITE, 64f * al));
                 cursor += 1f + gap;
-                text(ctx, font, n.text, cursor, centerY - textHeight(7f) / 2f, alpha(WHITE, 255f * al));
+                text(ctx, font, n.text, cursor, centerY - textHeight(7.5f) / 2f, alpha(WHITE, 255f * al));
             }
             notifications.removeIf(n -> n != notifications.getLast() && n.finished() && n.showing.get() <= 0.001f);
         }
@@ -405,8 +404,8 @@ public class DynamicIsland extends HudElement {
 
         @Override
         void draw(DrawContext ctx, float a) {
-            FontRenderer font = BkFonts.MEDIUM.get(7f);
-            float x = sw() / 2f - size.width / 2f;
+            FontRenderer font = BkFonts.MEDIUM.get(7.5f);
+            float x = cx() - size.width / 2f;
             width = 80f;
             height = 15f;
             text(ctx, font, "FakeLag", x - 4f + 10f * animation.get(), 5f, alpha(WHITE, 255f * a));
@@ -460,20 +459,20 @@ public class DynamicIsland extends HudElement {
 
         @Override
         void draw(DrawContext ctx, float a) {
-            FontRenderer font = BkFonts.MEDIUM.get(6.5f);
-            FontRenderer timerFont = BkFonts.SEMIBOLD.get(6f);
+            FontRenderer font = BkFonts.MEDIUM.get(7f);
+            FontRenderer timerFont = BkFonts.SEMIBOLD.get(6.5f);
             String label = "PVP Mode";
             String timer = seconds + "s";
             float badgeWidth = Math.max(20f, timerFont.getStringWidth(timer) + 9f);
             width = 39f + font.getStringWidth(label) + badgeWidth;
             height = 18f;
-            float x = sw() / 2f - size.width / 2f;
+            float x = cx() - size.width / 2f;
             BkMusicUi.icon(ctx, COMBAT_ICON, x + 6, 5, 8, alpha(danger, 255f * a));
-            text(ctx, font, label, x + 19, (18 - textHeight(6.5f)) / 2f, alpha(WHITE, 255f * a));
+            text(ctx, font, label, x + 19, (18 - textHeight(7f)) / 2f, alpha(WHITE, 255f * a));
             float badgeX = x + width - badgeWidth - 16;
             Render2DEngine.drawRound(ctx, badgeX, 3, badgeWidth, 12, 4, alpha(danger, 30f * a));
             text(ctx, timerFont, timer, badgeX + badgeWidth / 2f - timerFont.getStringWidth(timer) / 2f,
-                    (18 - textHeight(6f)) / 2f, alpha(danger, 255f * a));
+                    (18 - textHeight(6.5f)) / 2f, alpha(danger, 255f * a));
             combatDuration = Math.max(combatDuration, seconds);
             float remaining = Math.clamp((float) seconds / Math.max(1, combatDuration), 0f, 1f);
             ring(ctx, x + width - 7, 9, 3, 1f, remaining, alpha(danger, 38f * a), alpha(danger, 255f * a));
@@ -541,7 +540,7 @@ public class DynamicIsland extends HudElement {
         @Override
         void draw(DrawContext ctx, float a) {
             if (view == null || !view.present()) return;
-            float x = sw() / 2f - size.width / 2f;
+            float x = cx() - size.width / 2f;
             float y = 0f;
             Color textColor = WHITE;
             long positionMs = view.position();
@@ -568,12 +567,15 @@ public class DynamicIsland extends HudElement {
             }
 
             FontRenderer medium7 = BkFonts.MEDIUM.get(7f);
+            // the collapsed capsule's one line is the most-read text on the HUD: a step up from the panel's 7 px
+            FontRenderer compact8 = BkFonts.MEDIUM.get(8f);
             FontRenderer regular7 = BkFonts.REGULAR.get(7f);
-            FontRenderer regular5 = BkFonts.REGULAR.get(5f);
+            // the elapsed / total clock under the progress bar: 5 px was a grey smudge, 6 px is legible
+            FontRenderer regular5 = BkFonts.REGULAR.get(6f);
             float expWidth = 164f;
             float expHeight = showLyrics ? 125f : 80f;
             float maxWidth = Math.min(170f, sw() - 24f);
-            float defaultWidth = Math.max(100f, 36f + medium7.getStringWidth(compactText));
+            float defaultWidth = Math.max(100f, 36f + compact8.getStringWidth(compactText));
             width = extended ? expWidth : Math.min(defaultWidth, maxWidth);
             height = extended ? expHeight : 15f;
             float extending = extendingAnim.get();
@@ -596,9 +598,9 @@ public class DynamicIsland extends HudElement {
                 Render2DEngine.addWindow(ctx, lyricX, y + 2f, lyricX + lyricWidth, y + 13f, 1.0);
                 try {
                     if (transition < 1f && !previousCompactText.isEmpty())
-                        text(ctx, medium7, previousCompactText, lyricX, y + 4.5f - transition * 7f,
+                        text(ctx, compact8, previousCompactText, lyricX, y + 4.5f - transition * 7.5f,
                                 alpha(textColor, 255f * visibility * (1f - transition)));
-                    float textWidth = medium7.getStringWidth(compactText);
+                    float textWidth = compact8.getStringWidth(compactText);
                     long litPos = hasActiveLyric ? litPosition(compactTrack + "0000" + lyricIndex, positionMs) : positionMs;
                     float lineAge = hasActiveLyric ? Math.max(0L, litPos - synced.lines().get(lyricIndex).atMs()) / 1000f : 0f;
                     // a line too long for the island scrolls in step with how long it is actually sung: it holds
@@ -622,8 +624,8 @@ public class DynamicIsland extends HudElement {
                         float progress = Math.max(0f, Math.min(1f, (elapsed - Math.min(i, 10) * 0.025f) / 0.30f));
                         float eased = 1f - (float) Math.pow(1f - progress, 3);
                         Color c = lit == null ? textColor : mix(textColor, litColor, lit[i]);
-                        text(ctx, medium7, words[i], wordX, y + 4.5f + (1f - eased) * 6f, alpha(c, 255f * visibility * eased));
-                        wordX += medium7.getStringWidth(words[i] + " ");
+                        text(ctx, compact8, words[i], wordX, y + 4.5f + (1f - eased) * 6.5f, alpha(c, 255f * visibility * eased));
+                        wordX += compact8.getStringWidth(words[i] + " ");
                     }
                 } finally {
                     Render2DEngine.popWindow();
@@ -637,11 +639,11 @@ public class DynamicIsland extends HudElement {
                         alpha(textColor, 178.5f * extending * a), extended ? expWidth - 30f : maxWidth + 5f, 0.85f);
                 String pos = BkMusicUi.formatTime(positionMs / 1000L);
                 String dur = view.duration() > 0 ? BkMusicUi.formatTime(view.duration() / 1000L) : "--:--";
-                text(ctx, regular5, pos, sw() / 2f - expWidth / 2f + 11f * extending, y + 43f * extending, alpha(textColor, 255f * a));
-                text(ctx, regular5, dur, sw() / 2f + expWidth / 2f - (9.5f + regular5.getStringWidth(dur) * extending), y + 43f * extending,
+                text(ctx, regular5, pos, cx() - expWidth / 2f + 11f * extending, y + 43f * extending, alpha(textColor, 255f * a));
+                text(ctx, regular5, dur, cx() + expWidth / 2f - (9.5f + regular5.getStringWidth(dur) * extending), y + 43f * extending,
                         alpha(textColor, 255f * a));
                 float barWidth = 116f;
-                float barX = sw() / 2f - barWidth / 2f;
+                float barX = cx() - barWidth / 2f;
                 float barY = y + expHeight - (showLyrics ? 45 : 0) - 36.5f * extending;
                 Render2DEngine.drawRound(ctx, barX, barY, barWidth, 3f, 0.5f, alpha(textColor, 63.75f * a));
                 float progressWidth = barWidth * (view.duration() > 0L ? Math.min(1f, (float) positionMs / view.duration()) : 0f);
@@ -651,8 +653,8 @@ public class DynamicIsland extends HudElement {
                 if (extending > 0.7f) {
                     float controlY = y + expHeight - 25f * extending;
                     float[] mouse = localMouse();
-                    float mx = mouse[0], my = mouse[1] - DOCK_Y;
-                    float prevX = sw() / 2f - 40f, pauseX = sw() / 2f - 8f, nextX = sw() / 2f + 24f;
+                    float mx = mouse[0], my = mouse[1] - dockTop;
+                    float prevX = cx() - 40f, pauseX = cx() - 8f, nextX = cx() + 24f;
                     boolean hp = inside(mx, my, prevX, controlY, 16, 16), hz = inside(mx, my, pauseX, controlY, 16, 16),
                             hn = inside(mx, my, nextX, controlY, 16, 16);
                     hoverPrevious.update(hp);
@@ -701,7 +703,7 @@ public class DynamicIsland extends HudElement {
                     for (int i = 0; i < maxLines && from + i < lines.size(); i++) {
                         int idx = from + i;
                         boolean current = idx == activeIndex;
-                        fadeText(ctx, BkFonts.REGULAR.get(current ? 6.4f : 6f), lines.get(idx).text(), x + 10f, y + 55f + i * 7,
+                        fadeText(ctx, BkFonts.REGULAR.get(current ? 7.5f : 7f), lines.get(idx).text(), x + 10f, y + 55f + i * 8,
                                 current ? alpha(WHITE, 255f * a) : alpha(textColor, 150f * extending * a), expWidth - 20f, 0.91f);
                     }
                 }
@@ -723,7 +725,7 @@ public class DynamicIsland extends HudElement {
         @Override
         void click(float mx, float my, int button) {
             if (view == null || !view.present()) return;
-            float x = sw() / 2f - size.width / 2f;
+            float x = cx() - size.width / 2f;
             float y = 0f;
             float w = width, h = height;
             if (inside(mx, my, x + w / 2f - 40f, y + h - 9f - 16f, 16, 16)) MenuMusicPanel.previous();
@@ -761,18 +763,18 @@ public class DynamicIsland extends HudElement {
         @Override
         void draw(DrawContext ctx, float a) {
             String label = "GlobalDLC";
-            FontRenderer font = BkFonts.MEDIUM.get(7f);
+            FontRenderer font = BkFonts.MEDIUM.get(7.5f);
             float padding = 8f, gap = 5f;
             width = padding * 2f + LOGO_SIZE + gap + 1f + gap + font.getStringWidth(label);
             height = 15f;
-            float left = sw() / 2f - width / 2f;
+            float left = cx() - width / 2f;
             float cursor = left + padding;
             float centerY = height / 2f;
             BkMusicUi.icon(ctx, thunder.hack.utility.render.GombalLogo.texture(ctx, LOGO_SIZE), cursor - 1f, centerY - LOGO_SIZE / 2f - 0.2f, LOGO_SIZE, alpha(WHITE, 255f * a));
             cursor += LOGO_SIZE + gap;
             Render2DEngine.drawRound(ctx, cursor, centerY - 2.5f, 1f, 5f, 0.5f, alpha(WHITE, 64f * a));
             cursor += 1f + gap;
-            text(ctx, font, label, cursor, centerY - textHeight(7f) / 2f, alpha(WHITE, 220f * a));
+            text(ctx, font, label, cursor, centerY - textHeight(7.5f) / 2f, alpha(WHITE, 220f * a));
         }
     }
 
@@ -820,6 +822,27 @@ public class DynamicIsland extends HudElement {
         return mc.getWindow().getScaledWidth();
     }
 
+    /**
+     * Where the island sits, from its HUD position (dragged in the HUD editor / chat): its top-centre point.
+     * Within a few pixels of the top-middle it snaps there, so it is easy to put back exactly in the centre
+     * (and the default spot, 0.46 / 0.008 of the screen, lands on the centre as before).
+     */
+    private static float dockCenter = Float.NaN, dockTop = DOCK_Y;
+
+    private static float cx() {
+        return Float.isNaN(dockCenter) ? sw() / 2f : dockCenter;
+    }
+
+    private void updateDock() {
+        float s = sw();
+        float c = getPosX() + 24f;
+        if (Math.abs(c - s / 2f) < 14f) c = s / 2f;
+        dockCenter = Math.clamp(c, 20f, Math.max(20f, s - 20f));
+        float top = getPosY() + 4.5f;
+        if (Math.abs(top - DOCK_Y) < 5f) top = DOCK_Y;
+        dockTop = Math.clamp(top, 0f, Math.max(0f, mc.getWindow().getScaledHeight() - 20f));
+    }
+
     /* ------------------------------------------------------------------ */
     /* Render                                                              */
     /* ------------------------------------------------------------------ */
@@ -827,11 +850,12 @@ public class DynamicIsland extends HudElement {
     @Override
     public void onRender2D(DrawContext context) {
         super.onRender2D(context);
+        updateDock();
         forgetRevivedPlayers();
 
         float scale = scaleValue();
-        float centerX = sw() / 2f;
-        float centerY = DOCK_Y + size.height / 2f;
+        float centerX = cx();
+        float centerY = dockTop + size.height / 2f;
         var m = context.getMatrices();
         m.pushMatrix();
         m.translate(centerX, centerY);
@@ -844,7 +868,7 @@ public class DynamicIsland extends HudElement {
         }
 
         float sw = size.width * scale, sh = size.height * scale;
-        setBounds(centerX - sw / 2f, DOCK_Y + (size.height - sh) / 2f, sw, sh);
+        setBounds(centerX - sw / 2f, dockTop + (size.height - sh) / 2f, sw, sh);
     }
 
     private void renderComponent(DrawContext ctx) {
@@ -852,8 +876,8 @@ public class DynamicIsland extends HudElement {
         if (status == null) return;
         if (status != last) extended = false;
 
-        x = sw() / 2f - size.width / 2f;
-        y = DOCK_Y;
+        x = cx() - size.width / 2f;
+        y = dockTop;
 
         this.bubbleAnimation.update(liquidBubble.getValue() && !(status instanceof DefaultStatus) && !extended);
         float bubbleProgress = Math.clamp(bubbleAnimation.get(), 0f, 1f);
@@ -862,23 +886,23 @@ public class DynamicIsland extends HudElement {
 
         float alpha = 1f;
         boolean accentGlow = !(status instanceof NotificationStatus ns && ns.hasNotification());
-        if (bubbleProgress > 0.001f) BkIslandMorph.draw(ctx, x, y, size.width, size.height, bubbleProgress, alpha);
+        // the bubble with the logo comes out of the LEFT end of the capsule
+        if (bubbleProgress > 0.001f) BkIslandMorph.draw(ctx, x, y, size.width, size.height, bubbleProgress, alpha, true);
         else BkLiquidGlass.panel(ctx, x, y, size.width, size.height, Math.min(7f, size.height / 2f), alpha);
         // no accent wash over the capsule: it is plain liquid glass, whatever the GUI colour
 
-        drawClockAndConnection(ctx);
 
         // the logo shows up only once the bubble has cleared the capsule's text
         float logoAlpha = Math.clamp((bubbleProgress - 0.7f) / 0.3f, 0f, 1f);
         if (logoAlpha > 0f)
-            BkMusicUi.icon(ctx, thunder.hack.utility.render.GombalLogo.texture(ctx, 11f), x + bubbleX - 6f + 0.5f, y + size.height / 2f - 5.7f, 11f,
+            BkMusicUi.icon(ctx, thunder.hack.utility.render.GombalLogo.texture(ctx, 11f), x + 7.5f - 19f * bubbleProgress - 5.5f, y + size.height / 2f - 5.5f, 11f,
                     alpha(WHITE, 255f * logoAlpha * alpha));
 
         for (Status s : statuses) s.animation.update(status == s ? 1f : 0f);
 
         var m = ctx.getMatrices();
         m.pushMatrix();
-        m.translate(0f, DOCK_Y);
+        m.translate(0f, dockTop);
         Render2DEngine.addWindow(ctx, x, 0f, x + size.width, size.height, 1.0);
         try {
             if (status.animation.get() == 1f) {
@@ -917,39 +941,6 @@ public class DynamicIsland extends HudElement {
         return clockText;
     }
 
-    private void drawClockAndConnection(DrawContext ctx) {
-        if (mc.player == null) return;
-        float sideAlpha = 1f - extendingAnim.get();
-        // BK samples the world under the island to pick black or white; the HUD here draws over a deferred
-        // frame that cannot be read back mid-frame, so the island keeps BK's default white.
-        Color elementColor = alpha(WHITE, 255f * sideAlpha);
-        FontRenderer font = BkFonts.MEDIUM.get(7f);
-        String time = clockText();
-        float clockX = swapSides.getValue() ? x + size.width + bubbleOffset + 7 : x - font.getStringWidth(time) - 4;
-        if (clockVisible.getValue()) text(ctx, font, time, clockX, y + 5f, elementColor);
-        if (!connectionVisible.getValue()) return;
-        float connectionX = swapSides.getValue() ? x - 42 : x + size.width + bubbleOffset;
-
-        var entry = mc.getNetworkHandler() == null ? null : mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
-        if (mc.isInSingleplayer() || entry == null) {
-            BkMusicUi.icon(ctx, AIRPLANE_ICON, connectionX + 7f, y + 2.5f, 10f, elementColor);
-            return;
-        }
-
-        float baseX = connectionX + 4f;
-        float[] mouse = localMouse();
-        showPing.update(inside(mouse[0], mouse[1], baseX + 4f * showPing.get(), y + 5f, 12.8f, 7f));
-        int ping = entry.getLatency();
-        float reveal = showPing.get();
-        text(ctx, font, ping + " ms", baseX + 4f * reveal, y + 5f, alpha(elementColor, elementColor.getAlpha() * reveal));
-        for (int i = 0; i < 4; i++) {
-            float barX = connectionX + 9f + i * 2.7f + 4f * reveal;
-            float barY = y + 8f - i;
-            Render2DEngine.drawRound(ctx, barX, barY, 2f, 3f + i, 0.1f, alpha(elementColor, elementColor.getAlpha() * 0.2f * (1f - reveal)));
-            if (ping < PING_THRESHOLDS[i])
-                Render2DEngine.drawRound(ctx, barX, barY, 2f, 3f + i, 0.1f, alpha(elementColor, elementColor.getAlpha() * (1f - reveal)));
-        }
-    }
 
     /* ------------------------------------------------------------------ */
     /* Input                                                               */
@@ -960,14 +951,14 @@ public class DynamicIsland extends HudElement {
         float scale = Math.max(0.001f, scaleValue());
         float mx = (float) mc.mouse.getScaledX(mc.getWindow());
         float my = (float) mc.mouse.getScaledY(mc.getWindow());
-        float centerX = sw() / 2f;
-        float centerY = DOCK_Y + size.height / 2f;
+        float centerX = cx();
+        float centerY = dockTop + size.height / 2f;
         return new float[]{centerX + (mx - centerX) / scale, centerY + (my - centerY) / scale};
     }
 
     private boolean islandHovered() {
         float[] p = localMouse();
-        return inside(p[0], p[1], sw() / 2f - size.width / 2f, DOCK_Y, size.width, size.height);
+        return inside(p[0], p[1], cx() - size.width / 2f, dockTop, size.width, size.height);
     }
 
     @Override
@@ -987,7 +978,7 @@ public class DynamicIsland extends HudElement {
                 if (mc.currentScreen instanceof ChatScreen) mc.setScreen(null);
             } else if (active != null) {
                 float[] p = localMouse();
-                active.click(p[0], p[1] - DOCK_Y, button);
+                active.click(p[0], p[1] - dockTop, button);
             }
             return;
         }

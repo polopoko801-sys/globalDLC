@@ -1,17 +1,24 @@
 package thunder.hack.features.modules.render;
 
 import meteordevelopment.orbit.EventHandler;
-import net.minecraft.sound.SoundCategory;
+import net.minecraft.client.sound.PositionedSoundInstance;
+import net.minecraft.network.packet.s2c.play.EntityAnimationS2CPacket;
+import net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 import thunder.hack.events.impl.EventAttack;
-import thunder.hack.events.impl.PlayerUpdateEvent;
+import thunder.hack.events.impl.PacketEvent;
 import thunder.hack.features.modules.Module;
 import thunder.hack.setting.Setting;
 
 /**
- * Nicer feedback sounds: a crisp ding on a critical hit and a soft sound when you finish eating/drinking. Uses
- * vanilla sound events, so it needs no files and works out of the box.
+ * Nicer feedback sounds: a crisp ding on a critical hit and a soft sound when you finish eating / drinking.
+ *
+ * <p>Both come from what the server says, so they fire exactly when the game decides it happened: the crit
+ * animation (EntityAnimation CRIT) on someone you just hit, and the "finished using the item" status (9) on you.
+ * Guessing it on the client - fall distance and attack cooldown at the moment of the swing - missed nearly every
+ * crit, because the cooldown is already reset by then. The sound is played straight to you (not as a world sound),
+ * so nothing mutes or attenuates it.
  */
 public final class BetterSound extends Module {
     public BetterSound() {
@@ -26,31 +33,33 @@ public final class BetterSound extends Module {
     private final Setting<Float> volume = new Setting<>("Volume", 0.8f, 0.1f, 2f);
     private final Setting<Float> pitch = new Setting<>("Pitch", 1.3f, 0.5f, 2f);
 
-    private boolean wasUsing;
+    /** Who you hit last and when - only crits on them are yours. */
+    private volatile int lastHitId = -1;
+    private volatile long lastHitAt;
 
     @EventHandler
     public void onAttack(EventAttack e) {
-        if (critSound.getValue() == Crit.Off || mc.player == null) return;
-        // vanilla crit: swinging mid-fall, not on ground / in water / on a ladder, with the cooldown charged
-        boolean crit = mc.player.fallDistance > 0f && !mc.player.isOnGround() && !mc.player.isTouchingWater()
-                && !mc.player.isClimbing() && !mc.player.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.BLINDNESS)
-                && mc.player.getVehicle() == null && mc.player.getAttackCooldownProgress(0.5f) > 0.9f;
-        if (!crit) return;
-        play(switch (critSound.getValue()) {
-            case Ding -> SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP;
-            case Pling -> SoundEvents.BLOCK_NOTE_BLOCK_PLING.value();
-            case Bell -> SoundEvents.BLOCK_NOTE_BLOCK_BELL.value();
-            case Arcade -> SoundEvents.ENTITY_ARROW_HIT_PLAYER;
-            default -> null;
-        });
+        if (e.getEntity() == null) return;
+        lastHitId = e.getEntity().getId();
+        lastHitAt = System.currentTimeMillis();
     }
 
     @EventHandler
-    public void onUpdate(PlayerUpdateEvent e) {
+    public void onPacket(PacketEvent.Receive e) {
         if (mc.player == null) return;
-        boolean using = mc.player.isUsingItem() && mc.player.getActiveItem().getUseAction() != net.minecraft.item.consume.UseAction.NONE;
-        boolean eating = using && mc.player.getItemUseTimeLeft() <= 1; // about to finish consuming
-        if (wasUsing && eating && eatSound.getValue() != Eat.Off) {
+        if (e.getPacket() instanceof EntityAnimationS2CPacket anim && anim.getAnimationId() == EntityAnimationS2CPacket.CRIT) {
+            if (critSound.getValue() == Crit.Off) return;
+            if (anim.getEntityId() != lastHitId || System.currentTimeMillis() - lastHitAt > 600) return;
+            play(switch (critSound.getValue()) {
+                case Ding -> SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP;
+                case Pling -> SoundEvents.BLOCK_NOTE_BLOCK_PLING.value();
+                case Bell -> SoundEvents.BLOCK_NOTE_BLOCK_BELL.value();
+                case Arcade -> SoundEvents.ENTITY_ARROW_HIT_PLAYER;
+                default -> null;
+            });
+        } else if (e.getPacket() instanceof EntityStatusS2CPacket status && status.getStatus() == 9) {
+            // 9 = you finished using an item (eating / drinking)
+            if (eatSound.getValue() == Eat.Off || mc.world == null || status.getEntity(mc.world) != mc.player) return;
             play(switch (eatSound.getValue()) {
                 case Chime -> SoundEvents.BLOCK_NOTE_BLOCK_CHIME.value();
                 case Pop -> SoundEvents.ENTITY_ITEM_PICKUP;
@@ -58,11 +67,12 @@ public final class BetterSound extends Module {
                 default -> null;
             });
         }
-        wasUsing = using;
     }
 
     private void play(SoundEvent sound) {
-        if (sound == null || mc.player == null || mc.world == null) return;
-        mc.world.playSound(mc.player, mc.player.getBlockPos(), sound, SoundCategory.PLAYERS, volume.getValue(), pitch.getValue());
+        if (sound == null) return;
+        float vol = volume.getValue(), pit = pitch.getValue();
+        // packets arrive on the network thread - sounds are started on the game thread
+        mc.execute(() -> mc.getSoundManager().play(PositionedSoundInstance.ui(sound, pit, vol)));
     }
 }

@@ -175,21 +175,28 @@ public class TargetESP extends Module {
     }
 
     /** BK's cube edges: DEBUG_LINES (1 px), POSITION_COLOR, glBlendFunc(SRC_ALPHA, ONE), depth tested, no depth write. */
-    private static RenderLayer cubeLineLayer;
+    private static RenderLayer cubeLineLayer, cubeLineLayerThrough;
 
     static RenderLayer cubeLines() {
-        if (cubeLineLayer == null) {
+        return cubeLines(true);
+    }
+
+    /** @param depth false = drawn through walls (no depth test) - GeometryParticles' ThroughWalls */
+    static RenderLayer cubeLines(boolean depth) {
+        if (depth ? cubeLineLayer == null : cubeLineLayerThrough == null) {
             RenderPipeline p = RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-                    .withLocation(Identifier.of("gombal", "pipeline/bk_target_cube_lines"))
+                    .withLocation(Identifier.of("gombal", depth ? "pipeline/bk_target_cube_lines" : "pipeline/bk_target_cube_lines_through"))
                     .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.DEBUG_LINES)
-                    .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+                    .withDepthTestFunction(depth ? DepthTestFunction.LEQUAL_DEPTH_TEST : DepthTestFunction.NO_DEPTH_TEST)
                     .withDepthWrite(false)
                     .withCull(false)
                     .withBlend(BlendFunction.LIGHTNING)
                     .build();
-            cubeLineLayer = RenderLayer.of("bk_target_cube_lines", RenderSetup.builder(p).build());
+            RenderLayer layer = RenderLayer.of(depth ? "bk_target_cube_lines" : "bk_target_cube_lines_through", RenderSetup.builder(p).build());
+            if (depth) cubeLineLayer = layer;
+            else cubeLineLayerThrough = layer;
         }
-        return cubeLineLayer;
+        return depth ? cubeLineLayer : cubeLineLayerThrough;
     }
 
     static RenderLayer colorLayer(boolean depth) {

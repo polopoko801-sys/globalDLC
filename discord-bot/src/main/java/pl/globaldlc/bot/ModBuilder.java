@@ -63,6 +63,14 @@ public final class ModBuilder {
 
     /** Builds the jar for this UID and returns its download link. */
     public synchronized String build(String uid, String rank, boolean banned) throws IOException {
+        return buildWithFile(uid, rank, banned).link();
+    }
+
+    /** The built jar on disk and its download link - /download attaches the file itself when Discord allows it. */
+    public record Built(Path file, String link) {
+    }
+
+    public synchronized Built buildWithFile(String uid, String rank, boolean banned) throws IOException {
         Path dir = dataDir.resolve("downloads");
         Files.createDirectories(dir);
         cleanup(dir);
@@ -93,7 +101,7 @@ public final class ModBuilder {
             jar.closeEntry();
         }
         Files.move(tmp, out);
-        return address + "/dl/" + token + "/GlobalDLC.jar";
+        return new Built(out, address + "/dl/" + token + "/GlobalDLC.jar");
     }
 
     private static String token() {

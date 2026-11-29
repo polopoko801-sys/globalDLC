@@ -52,10 +52,19 @@ public final class BkIslandMorph {
      * @param bubbleProgress 0 = bubble tucked inside the capsule, 1 = fully rolled out (BK's bubbleAnimation)
      */
     public static void draw(DrawContext ctx, float x, float y, float pillWidth, float pillHeight, float bubbleProgress, float alpha) {
+        draw(ctx, x, y, pillWidth, pillHeight, bubbleProgress, alpha, false);
+    }
+
+    /**
+     * @param left the bubble comes out of the LEFT end of the capsule: the quad grows to the left and its local
+     *             coordinates run right-to-left, so the shader's own shape (capsule + bubble breaking off its right
+     *             end) comes out mirrored
+     */
+    public static void draw(DrawContext ctx, float x, float y, float pillWidth, float pillHeight, float bubbleProgress, float alpha, boolean left) {
         float p = MathHelper.clamp(bubbleProgress, 0f, 1f);
         float width = pillWidth + 19f * p + 10f;
         float height = pillHeight + 10f;
-        float qx = x - 5f, qy = y - 5f;
+        float qx = (left ? x - 19f * p : x) - 5f, qy = y - 5f;
 
         ScreenCapture.capture();
         if (!ScreenCapture.available() || alpha <= 0.003f) {
@@ -80,11 +89,13 @@ public final class BkIslandMorph {
 
         float pw = 4f * Math.round(rw * 4f), ph = 4f * Math.round(rh * 4f);
         final float one = 0.9999f;
+        // local x runs 0 -> 1 left to right, or 1 -> 0 when mirrored
+        final float lx0 = left ? one : 0f, lx1 = left ? 0f : one;
         GuiRender.texturedView(ctx, PIPELINE, ScreenCapture.view(), ScreenCapture.sampler(), Render2DEngine.currentClip(), vc -> {
-            GuiRender.vertexTex(vc, pose, qx, qy, pw, ph, argb);
-            GuiRender.vertexTex(vc, pose, qx, qy + height, pw, ph + one, argb);
-            GuiRender.vertexTex(vc, pose, qx + width, qy + height, pw + one, ph + one, argb);
-            GuiRender.vertexTex(vc, pose, qx + width, qy, pw + one, ph, argb);
+            GuiRender.vertexTex(vc, pose, qx, qy, pw + lx0, ph, argb);
+            GuiRender.vertexTex(vc, pose, qx, qy + height, pw + lx0, ph + one, argb);
+            GuiRender.vertexTex(vc, pose, qx + width, qy + height, pw + lx1, ph + one, argb);
+            GuiRender.vertexTex(vc, pose, qx + width, qy, pw + lx1, ph, argb);
         });
     }
 }

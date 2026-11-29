@@ -194,7 +194,13 @@ final class BkMarketPage {
     /* Frame                                                               */
     /* ------------------------------------------------------------------ */
 
+    /** When the page was last drawn - a gap means it was just opened (rows then animate in again). */
+    private long lastPageFrame;
+
     void render(DrawContext context, int mx, int my, float x, float y, float w, float h) {
+        long nowFrame = System.currentTimeMillis();
+        if (nowFrame - lastPageFrame > 250) listShownAt = nowFrame;
+        lastPageFrame = nowFrame;
         mouseX = mx;
         mouseY = my;
         hits.clear();
@@ -374,6 +380,7 @@ final class BkMarketPage {
     private void switchTab(boolean sell) {
         if (sellTab == sell) return;
         sellTab = sell;
+        listShownAt = System.currentTimeMillis();
         marketScroll = 0f;
         editMode = false;
     }
@@ -393,9 +400,12 @@ final class BkMarketPage {
             text(c, BkFonts.MEDIUM.get(5.5f), "Ustaw \"Sell Price\" w edycji przedmiotu (✎) na Rynku", x + 2f, y + 12f, ink(0.2f));
         }
         float contentH = 0f;
+        int index = 0;
         for (PriceEntry entry : entries) {
             float rowY = y + contentH + marketScroll;
-            if (rowY + rowH >= y && rowY <= y + h) sellRow(c, module, x, rowY, w, entry, y, y + h);
+            final float ry = rowY;
+            if (rowY + rowH >= y && rowY <= y + h) appearing(c, index, () -> sellRow(c, module, x, ry, w, entry, y, y + h));
+            index++;
             contentH += rowH;
         }
         Render2DEngine.popWindow();
@@ -416,7 +426,7 @@ final class BkMarketPage {
         float pw = pricePill(c, priceFont, priceText, tx - 5f, centerY, entry.isSellEnabled());
         text(c, font, trim(displayName(entry), font, Math.max(10f, w - TOGGLE_WIDTH - pw - 28f)), x + 17f, mid(font, centerY),
                 ink(entry.isSellEnabled() ? 0.75f : 0.35f));
-        option(c, tx, centerY - 5f, entry.isSellEnabled() ? 1f : 0f);
+        option(c, tx, centerY - 5f, toggleAnim("sell:" + System.identityHashCode(entry), entry.isSellEnabled()));
 
         if (y < top - 4f || y + 16f > bottom + 4f) return;
         hit(tx - 2f, centerY - 6f, TOGGLE_WIDTH + 4f, 12f, () -> {
@@ -439,9 +449,12 @@ final class BkMarketPage {
             text(c, hint, "Najedź na przedmiot w GUI i wciśnij klawisz Quick Add", x + 2f, y + 12f, ink(0.2f));
         }
         float contentH = 0f;
+        int index = 0;
         for (PriceEntry entry : entries) {
             float rowY = y + contentH + marketScroll;
-            if (rowY + rowH >= y && rowY <= y + h) marketRow(c, module, x, rowY, w, entry, y, y + h);
+            final float ry = rowY;
+            if (rowY + rowH >= y && rowY <= y + h) appearing(c, index, () -> marketRow(c, module, x, ry, w, entry, y, y + h));
+            index++;
             contentH += rowH;
             if (entry == selected) {
                 float dy = y + contentH + marketScroll;
@@ -466,7 +479,7 @@ final class BkMarketPage {
         float pw = entry.getMaxPrice() > 0 ? pricePill(c, BkFonts.SEMIBOLD.get(6f), price(entry.getMaxPrice()), tx - 5f, centerY, entry.isEnabled()) : 0f;
         text(c, font, trim(displayName(entry), font, Math.max(10f, w - 76f - pw)), x + 17f, mid(font, centerY), ink(entry.isEnabled() ? 0.9f : 0.45f));
 
-        option(c, tx, centerY - 5f, entry.isEnabled() ? 1f : 0f);
+        option(c, tx, centerY - 5f, toggleAnim("buy:" + System.identityHashCode(entry), entry.isEnabled()));
         // BK: pencil (edit) and cross (remove)
         FontRenderer glyph = BkFonts.MEDIUM.get(8f);
         boolean editHover = hover(x + w - 24f, centerY - 7f, 12f, 12f), delHover = hover(x + w - 11f, centerY - 7f, 12f, 12f);
@@ -498,10 +511,23 @@ final class BkMarketPage {
         if (sel) ClickGUI.roundedOutline(c, x - 2.6f, y - 0.6f, w + 5.2f, 16.2f, 4.6f, accent(0.6f), 0.8f);
     }
 
-    /** The item in a small rounded square (only while the row is fully inside the list - see the clip note). */
+    /**
+     * The item in a small rounded square. Items are drawn by the game, which ignores our own clip windows - so a
+     * row half under the list's edge used to lose its whole item. Now the item is cut at the edge by the game's
+     * own scissor, exactly like the rest of the row.
+     */
     private void iconChip(DrawContext c, ItemStack icon, float x, float centerY, float top, float bottom, float y) {
         Render2DEngine.drawRound(c, x - 1f, centerY - 6.5f, 13f, 13f, 3.5f, ink(0.07f));
-        if (icon != null && !icon.isEmpty() && y >= top - 1f && y + 16f <= bottom + 1f) drawItem(c, icon, x - 0.5f, centerY - 6f, 0.75f);
+        if (icon == null || icon.isEmpty()) return;
+        float iy = centerY - 6f;
+        if (iy + 12f <= top || iy >= bottom) return; // fully outside the list
+        boolean partial = iy < top || iy + 12f > bottom;
+        if (partial) c.enableScissor((int) Math.floor(x - 2f), (int) Math.ceil(top), (int) Math.ceil(x + 14f), (int) Math.floor(bottom));
+        try {
+            drawItem(c, icon, x - 0.5f, iy, 0.75f);
+        } finally {
+            if (partial) c.disableScissor();
+        }
     }
 
     /** A price in an accent pill ending at {@code right}; returns its width. */
@@ -793,17 +819,76 @@ final class BkMarketPage {
             FontRenderer hf = BkFonts.MEDIUM.get(6.5f);
             text(c, hf, translate(hint), x + f.getStringWidth(label) + 3f, mid(hf, centerY), ink(0.25f));
         }
-        option(c, x + w - TOGGLE_WIDTH, centerY - 5f, on ? 1f : 0f);
+        option(c, x + w - TOGGLE_WIDTH, centerY - 5f, toggleAnim("row:" + name, on));
     }
 
-    /** BK's SettingControls.option: a 26x10 pill, accent when on, with a white knob. */
+    /**
+     * BK's SettingControls.option: a 26x10 pill, accent when on, with a white knob. Drawn with the smooth
+     * (anti-aliased) rounding - the plain one left stair-step pixels sticking out round the pill's ends.
+     */
     private static void option(DrawContext c, float x, float y, float progress) {
+        float p = Math.clamp(progress, 0f, 1f);
         Color off = new Color(255, 255, 255, 30);
         Color on = accent(0.9f);
-        Render2DEngine.drawRound(c, x, y, TOGGLE_WIDTH, 10f, 5f, Render2DEngine.interpolateColorC(off, on, progress));
+        Render2DEngine.drawRoundSmooth(c, x, y, TOGGLE_WIDTH, 10f, 5f, Render2DEngine.interpolateColorC(off, on, p));
         float knob = 8f;
-        float kx = x + 1f + (TOGGLE_WIDTH - knob - 2f) * progress;
-        Render2DEngine.drawRound(c, kx, y + 1f, knob, knob, knob / 2f, new Color(255, 255, 255, 235));
+        // the knob overshoots a hair and settles (progress may run a little past 0..1 - see toggleAnim)
+        float kx = x + 1f + (TOGGLE_WIDTH - knob - 2f) * Math.clamp(progress, -0.06f, 1.06f);
+        Render2DEngine.drawRoundSmooth(c, kx, y + 1f, knob, knob, knob / 2f, new Color(255, 255, 255, 240));
+    }
+
+    /** The switches' animation state, per switch (an item's sell / buy switch, a settings row). */
+    private static final java.util.Map<Object, float[]> TOGGLES = new java.util.HashMap<>();
+
+    /**
+     * The switch's progress, eased towards on (1) / off (0) with a small springy overshoot - so flipping
+     * Anarchia or an item's Sell slides the knob over instead of jumping.
+     */
+    private static float toggleAnim(Object key, boolean on) {
+        float[] s = TOGGLES.computeIfAbsent(key, k -> new float[]{on ? 1f : 0f, 0f}); // {position, velocity}
+        float target = on ? 1f : 0f;
+        float dt = Math.min(0.05f, thunder.hack.utility.render.animation.AnimationUtility.deltaTime());
+        // a critically-under-damped spring: quick, with one small overshoot
+        float stiffness = 260f, damping = 22f;
+        s[1] += ((target - s[0]) * stiffness - s[1] * damping) * dt;
+        s[0] += s[1] * dt;
+        if (Math.abs(target - s[0]) < 0.001f && Math.abs(s[1]) < 0.01f) {
+            s[0] = target;
+            s[1] = 0f;
+        }
+        if (TOGGLES.size() > 512) TOGGLES.clear();
+        return s[0];
+    }
+
+    /** When the item list was last switched (tab / page opened) - the rows animate in from then. */
+    private long listShownAt = System.currentTimeMillis();
+
+    /** 0..1 how far row {@code i} of the list has come in: one after another, sliding in and fading up. */
+    private float rowAppear(int i) {
+        float t = (System.currentTimeMillis() - listShownAt - i * 35L) / 260f;
+        t = Math.clamp(t, 0f, 1f);
+        return 1f - (1f - t) * (1f - t) * (1f - t); // ease-out cubic
+    }
+
+    /** Draws one list row slid in by its appear amount (text fades with it; Minecraft's item icon just slides). */
+    private void appearing(DrawContext c, int index, Runnable row) {
+        float e = rowAppear(index);
+        if (e >= 0.999f) {
+            row.run();
+            return;
+        }
+        if (e <= 0.001f) return;
+        var m = c.getMatrices();
+        m.pushMatrix();
+        m.translate((1f - e) * 26f, 0f);
+        float prev = FontRenderer.globalAlpha;
+        FontRenderer.globalAlpha = prev * e;
+        try {
+            row.run();
+        } finally {
+            FontRenderer.globalAlpha = prev;
+            m.popMatrix();
+        }
     }
 
     /* ------------------------------------------------------------------ */
@@ -895,7 +980,7 @@ final class BkMarketPage {
 
     private float settingsToggle(DrawContext c, float x, float y, float w, String name, boolean on, Runnable toggle) {
         settingRowLabel(c, name, x, y, w);
-        option(c, x + w - 6f - TOGGLE_WIDTH, y + 3.5f, on ? 1f : 0f);
+        option(c, x + w - 6f - TOGGLE_WIDTH, y + 3.5f, toggleAnim("set:" + name, on));
         hit(x, y, w, 17f, toggle);
         return y + 19f;
     }

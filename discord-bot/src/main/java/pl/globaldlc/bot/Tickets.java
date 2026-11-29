@@ -56,6 +56,7 @@ public final class Tickets extends ListenerAdapter {
         HWID("Reset HWID", "💻", "Zmiana komputera - licencja przypisana do innego PC"),
         BUG("Zgłoszenie błędu", "🐞", "Znalazłem błąd w kliencie"),
         WSPOLPRACA("Współpraca", "🤝", "Partnerstwo, reklama, sprzedaż"),
+        SELLER("Rekrutacja na Sellera", "💼", "Chcę zostać sellerem GlobalDLC"),
         INNE("Inne", "❓", "Coś innego");
 
         final String label, emoji, description;
@@ -127,6 +128,20 @@ public final class Tickets extends ListenerAdapter {
     public void onStringSelectInteraction(StringSelectInteractionEvent e) {
         if (!e.getComponentId().equals("ticket:reason")) return;
         Reason r = Reason.of(e.getValues().getFirst());
+        if (r == Reason.SELLER) {
+            // the seller application: a short form instead of one free text box
+            Modal.Builder m = Modal.create("ticket:form:" + r.name(), r.emoji + " " + r.label);
+            m.addActionRow(TextInput.create("age", "Ile masz lat?", TextInputStyle.SHORT).setRequiredRange(1, 3).build());
+            m.addActionRow(TextInput.create("nick", "Twój nick w Minecraft", TextInputStyle.SHORT).setRequiredRange(2, 32).build());
+            m.addActionRow(TextInput.create("experience", "Doświadczenie w sprzedaży / handlu", TextInputStyle.PARAGRAPH)
+                    .setPlaceholder("Gdzie i co już sprzedawałeś, jakie masz kontakty...").setRequiredRange(10, 800).build());
+            m.addActionRow(TextInput.create("time", "Ile czasu dziennie możesz poświęcić?", TextInputStyle.SHORT)
+                    .setPlaceholder("np. 2-3 godziny, wieczorami").setRequiredRange(1, 60).build());
+            m.addActionRow(TextInput.create("why", "Dlaczego chcesz zostać sellerem?", TextInputStyle.PARAGRAPH)
+                    .setRequiredRange(10, 800).build());
+            e.replyModal(m.build()).queue();
+            return;
+        }
         TextInput details = TextInput.create("details", "Opisz krótko swoją sprawę", TextInputStyle.PARAGRAPH)
                 .setPlaceholder(r.description)
                 .setRequiredRange(5, 1000)
@@ -134,11 +149,20 @@ public final class Tickets extends ListenerAdapter {
         e.replyModal(Modal.create("ticket:form:" + r.name(), r.emoji + " " + r.label).addActionRow(details).build()).queue();
     }
 
+    private static String value(ModalInteractionEvent e, String id) {
+        return e.getValue(id) == null ? "" : e.getValue(id).getAsString().trim();
+    }
+
     @Override
     public void onModalInteraction(ModalInteractionEvent e) {
         if (!e.getModalId().startsWith("ticket:form:") || e.getGuild() == null) return;
         Reason r = Reason.of(e.getModalId().substring("ticket:form:".length()));
-        String details = e.getValue("details") == null ? "" : e.getValue("details").getAsString();
+        String details = r == Reason.SELLER
+                ? "**Wiek:** " + value(e, "age") + "\n**Nick:** " + value(e, "nick")
+                + "\n**Czas dziennie:** " + value(e, "time")
+                + "\n\n**Doświadczenie:**\n" + value(e, "experience")
+                + "\n\n**Dlaczego:**\n" + value(e, "why")
+                : value(e, "details");
         Guild g = e.getGuild();
         long userId = e.getUser().getIdLong();
         if (openTicketOf(g, userId) != null) {

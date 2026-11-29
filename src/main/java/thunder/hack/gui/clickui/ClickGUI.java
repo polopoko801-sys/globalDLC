@@ -429,7 +429,9 @@ public class ClickGUI extends Screen {
         float ry = py + 44f;
         float labelFeaturesY = ry;
         ry += 12f;
-        List<Module.Category> cats = Managers.MODULE.getCategories();
+        // no HUD tab: the HUD elements are set up in the HUD editor (chat / T + right click), the tab only took room
+        List<Module.Category> cats = new ArrayList<>(Managers.MODULE.getCategories());
+        cats.remove(Module.Category.HUD);
         float activeY = -1f;
         for (Module.Category cat : cats) {
             sidebarRows.add(new Row(cat, null, cat.getName(), rowX, ry, rowW, ROW_H));
@@ -613,11 +615,10 @@ public class ClickGUI extends Screen {
                 Render2DEngine.drawRound(context, searchX, searchY, searchW, searchH, 10f, new Color(20, 21, 28, 200));
             Render2DEngine.drawRound(context, searchX, searchY, searchW, searchH, 10f,
                     new Color(12, 12, 16, searchLit ? 120 : 90));
-            roundedOutline(context, searchX + 0.3f, searchY + 0.3f, searchW - 0.6f, searchH - 0.6f, 6.2f,
-                    new Color(255, 255, 255, searchLit ? 40 : 26), 0.8f);
-            // focus: an accent rim (a filled ring under the pane would tint the whole glass)
+            // no resting outline: the glass has its own rim, and an outline with other rounding stuck out at the
+            // corners as stray lines. Focus: an accent rim in exactly the pill's shape.
             if (searchFocusAnim > 0.01f)
-                roundedOutline(context, searchX - 0.4f, searchY - 0.4f, searchW + 0.8f, searchH + 0.8f, 6.9f,
+                roundedOutline(context, searchX + 0.4f, searchY + 0.4f, searchW - 0.8f, searchH - 0.8f, searchH / 2f - 0.4f,
                         Render2DEngine.injectAlpha(accent(), (int) (170 * searchFocusAnim)), 1.1f);
         }
         drawIcon(context, "search", searchX + 7f, searchY + 5.5f, 9f, searchActive ? accentText() : TEXT_DIM);
@@ -733,7 +734,7 @@ public class ClickGUI extends Screen {
      * An outline whose colour flows around the rounded rect: each short segment takes a colour between {@code a}
      * and {@code b} by where it sits on the perimeter, shifted by time - a slow shimmer running round the card.
      */
-    static void flowingOutline(DrawContext context, float x, float y, float w, float h, float r, Color a, Color b, float width, float alpha) {
+    public static void flowingOutline(DrawContext context, float x, float y, float w, float h, float r, Color a, Color b, float width, float alpha) {
         r = Math.min(r, Math.min(w, h) / 2f);
         // the perimeter as points: four straight edges and four quarter circles, clockwise from the top-left
         java.util.List<float[]> pts = new java.util.ArrayList<>();
@@ -767,7 +768,7 @@ public class ClickGUI extends Screen {
     }
 
     /** A soft coloured halo in the shape's own rounding (stacked, growing rounded copies at falling alpha). */
-    static void softGlow(DrawContext context, float x, float y, float w, float h, float r, Color c, float spread, int alpha) {
+    public static void softGlow(DrawContext context, float x, float y, float w, float h, float r, Color c, float spread, int alpha) {
         if (alpha <= 0) return;
         int rings = 6;
         for (int i = rings; i >= 1; i--) {
@@ -778,7 +779,7 @@ public class ClickGUI extends Screen {
         }
     }
 
-    static void roundedOutline(DrawContext context, float x, float y, float w, float h, float r, Color color, float width) {
+    public static void roundedOutline(DrawContext context, float x, float y, float w, float h, float r, Color color, float width) {
         r = Math.min(r, Math.min(w, h) / 2f);
         int rgb = color.getRGB();
         Render2DEngine.drawThickLine(context, x + r, y, x + w - r, y, rgb, width);
@@ -828,22 +829,14 @@ public class ClickGUI extends Screen {
         if (hv > 0.01f)
             Render2DEngine.drawRoundedShadow(context, x + 1f, y + 3f, w - 2f, h - 1f, R, 9f, (int) (60 * hv));
 
-        Color accLight = Render2DEngine.interpolateColorC(acc, Color.WHITE, 0.45f);
-        // enabled: a soft halo in the GUI colour around the card, breathing slowly
-        if (en > 0.01f) {
-            float breathe = 0.8f + 0.2f * (float) Math.sin(System.currentTimeMillis() / 700.0);
-            softGlow(context, x, y, w, h, R, acc, 6f, (int) (95 * en * breathe));
-        }
-
         // body: soft film, brighter on hover
         Render2DEngine.drawRound(context, x, y, w, h, R, Render2DEngine.interpolateColorC(card(), cardHover(), hv));
         if (en > 0.01f) {
-            // accent light pooling from the top-left corner (corner order: top-right, bottom-right, top-left, bottom-left)
+            // enabled: no ring round the card - only the GUI colour filling it, strongest at the top-left
+            // (corner order: top-right, bottom-right, top-left, bottom-left)
             Render2DEngine.drawGradientRound(context, x, y, w, h, R,
-                    Render2DEngine.injectAlpha(acc, (int) (22 * en)), Render2DEngine.injectAlpha(acc, (int) (6 * en)),
-                    Render2DEngine.injectAlpha(acc, (int) (58 * en)), Render2DEngine.injectAlpha(acc, (int) (20 * en)));
-            // the outline: the GUI colour flowing round the card
-            flowingOutline(context, x + 0.5f, y + 0.5f, w - 1f, h - 1f, R - 0.5f, acc, accLight, 1.3f, en);
+                    Render2DEngine.injectAlpha(acc, (int) (34 * en)), Render2DEngine.injectAlpha(acc, (int) (14 * en)),
+                    Render2DEngine.injectAlpha(acc, (int) (80 * en)), Render2DEngine.injectAlpha(acc, (int) (34 * en)));
         } else {
             // off: a faint soft rim, a touch brighter on hover
             roundedOutline(context, x + 0.5f, y + 0.5f, w - 1f, h - 1f, R - 0.5f,
@@ -863,18 +856,8 @@ public class ClickGUI extends Screen {
             }
         }
 
-        // icon chip (category icon; in search results it tells you where the module lives) - a round, glowing
-        // bead when the module is on
-        float chip = 20f;
-        float ix = x + 9f, iy = y + 9f;
-        if (en > 0.01f) softGlow(context, ix, iy, chip, chip, 8f, acc, 3.5f, (int) (120 * en));
-        Render2DEngine.drawRound(context, ix, iy, chip, chip, 8f, new Color(255, 255, 255, 16));
-        if (en > 0.01f)
-            Render2DEngine.drawGradientRound(context, ix, iy, chip, chip, 8f,
-                    Render2DEngine.injectAlpha(acc, (int) (200 * en)), Render2DEngine.injectAlpha(acc, (int) (150 * en)),
-                    Render2DEngine.injectAlpha(accLight, (int) (230 * en)), Render2DEngine.injectAlpha(acc, (int) (190 * en)));
-        drawIcon(context, categoryIcon(m.getCategory()), ix + 4.5f, iy + 4.5f, chip - 9f,
-                Render2DEngine.interpolateColorC(TEXT_DIM, Color.WHITE, Math.max(en, hv * 0.6f)));
+        // no icon on the cards (like BK): the name starts at the card's left edge
+        float textX = x + 11f;
 
         // toggle switch (top-right)
         float swW = 22f, swH = 12f;
@@ -890,11 +873,11 @@ public class ClickGUI extends Screen {
             drawIcon(context, "settings", swX - 15f, swY + 1f, 10f, Render2DEngine.injectAlpha(TEXT_DIM, (int) (255 * hv)));
 
         // name
-        float nameMax = (swX - 18f) - (ix + chip + 7f);
+        float nameMax = (swX - 18f) - textX;
         Color nameColor = Render2DEngine.interpolateColorC(TEXT, Color.WHITE, en);
-        FontRenderers.sf_medium.drawString(context, trim(FontRenderers.sf_medium, m.getName(), nameMax), ix + chip + 7f, y + 12f, nameColor.getRGB());
+        FontRenderers.sf_medium.drawString(context, trim(FontRenderers.sf_medium, m.getName(), nameMax), textX, y + 12f, nameColor.getRGB());
         if (searching) {
-            FontRenderers.sf_medium_mini.drawString(context, m.getCategory().getName(), ix + chip + 7f, y + 22f, TEXT_MUTED.getRGB());
+            FontRenderers.sf_medium_mini.drawString(context, m.getCategory().getName(), textX, y + 22f, TEXT_MUTED.getRGB());
         }
 
         // description
@@ -1599,9 +1582,6 @@ public class ClickGUI extends Screen {
                 } else if (button == 1 && c.module == ModuleManager.autoRynek) {
                     // AutoRynek (BK) is set up in its own tab
                     page = "rynek";
-                } else if (button == 1 && c.module == ModuleManager.autoBuild) {
-                    // AutoBuild's window shows the schematic, its cost and every setting in one place
-                    mc.setScreen(new thunder.hack.gui.build.BuildScreen());
                 } else if (button == 1 || (button == 0 && gearZone && !switchZone)) {
                     if (settingsModule == c.module) closeSettings();
                     else openSettings(c.module);

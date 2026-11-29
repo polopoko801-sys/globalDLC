@@ -51,8 +51,7 @@ public class MoreKnockback extends Module {
     private boolean canCrit() {
         boolean reasonForSkipCrit =
                         mc.player.getAbilities().flying
-                        || (mc.player.isGliding()
-                        || ModuleManager.elytraPlus.isEnabled())
+                        || mc.player.isGliding()
                         || mc.player.hasStatusEffect(StatusEffects.BLINDNESS)
                         || mc.world.getBlockState(BlockPos.ofFloored(mc.player.getEntityPos())).getBlock() == Blocks.COBWEB
                         || mc.player.isInLava()

@@ -7,7 +7,6 @@ import net.minecraft.util.Identifier;
 import thunder.hack.core.manager.client.ModuleManager;
 import thunder.hack.features.hud.HudElement;
 import thunder.hack.features.modules.client.HudEditor;
-import thunder.hack.features.modules.client.Media;
 import thunder.hack.features.modules.misc.NameProtect;
 import thunder.hack.gui.font.FontRenderers;
 import thunder.hack.setting.Setting;
@@ -35,9 +34,7 @@ public class PlayerHead extends HudElement {
         super.onRender2D(context);
         if (mc.player == null) return;
 
-        String username = ((ModuleManager.media.isEnabled() && Media.nickProtect.getValue()) || ModuleManager.nameProtect.isEnabled())
-                ? (ModuleManager.nameProtect.isEnabled() ? NameProtect.getCustomName() : "Protected")
-                : mc.getSession().getUsername();
+        String username = ModuleManager.nameProtect.isEnabled() ? NameProtect.getCustomName() : mc.getSession().getUsername();
 
         float head = size.getValue();
         float pad = 4f;

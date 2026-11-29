@@ -33,6 +33,14 @@ public final class AutoCart extends Module {
         super("AutoCart", Category.COMBAT);
     }
 
+    /**
+     * OnDraw: the pairs go down the moment you start drawing a bow / crossbow, so they are lying under the target
+     * when the (flame) arrow lands. (It used to wait for the shot - the arrow was already gone by then.)
+     * Auto: whenever an enemy is in range, rate-limited by Delay.
+     */
+    public enum Trigger {OnDraw, Auto}
+
+    private final Setting<Trigger> trigger = new Setting<>("Trigger", Trigger.OnDraw);
     private final Setting<Float> range = new Setting<>("Range", 4.5f, 1f, 6f);
     /** How long after the shot the module keeps placing, in milliseconds. */
     private final Setting<Integer> window = new Setting<>("Window", 600, 100, 3000);
@@ -68,10 +76,16 @@ public final class AutoCart extends Module {
         if (fullNullCheck()) return;
 
         boolean using = mc.player.isUsingItem();
-        boolean released = wasUsing && !using;
+        boolean started = !wasUsing && using;
         wasUsing = using;
 
-        if (released && isBow(mc.player.getMainHandStack().getItem())) {
+        if (trigger.is(Trigger.OnDraw)) {
+            // started drawing: lay the carts now, they are ready by the time the arrow flies
+            if (started && isBow(mc.player.getActiveItem().getItem())) {
+                until = System.currentTimeMillis() + window.getValue();
+                left = amount.getValue();
+            }
+        } else if (left <= 0 && target() != null) {
             until = System.currentTimeMillis() + window.getValue();
             left = amount.getValue();
         }
@@ -103,19 +117,23 @@ public final class AutoCart extends Module {
                 Items.DETECTOR_RAIL, Items.ACTIVATOR_RAIL);
         SearchInvResult cart = InventoryUtility.findItemInHotBar(Items.TNT_MINECART);
         if (!rail.found() || !cart.found()) return false;
+        // (swapping to the rail interrupts a bow draw for a tick; with the use key held the game starts the draw
+        // again by itself once the bow is back in hand)
 
         int previous = mc.player.getInventory().selectedSlot;
 
-        // The rail needs a face to be placed against, so it is clicked onto the top of the block below.
-        BlockPos support = pos.down();
-        if (mc.world.getBlockState(support).isAir()) return false;
+        boolean hasRail = mc.world.getBlockState(pos).getBlock() instanceof net.minecraft.block.AbstractRailBlock;
+        if (!hasRail) {
+            // The rail needs a face to be placed against, so it is clicked onto the top of the block below.
+            BlockPos support = pos.down();
+            if (mc.world.getBlockState(support).isAir()) return false;
+            if (!mc.world.getBlockState(pos).isReplaceable()) return false;
 
-        if (!mc.world.getBlockState(pos).isReplaceable()) return false;
-
-        rail.switchTo();
-        mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND,
-                new BlockHitResult(Vec3d.ofCenter(support).add(0, 0.5, 0), Direction.UP, support, false));
-        if (swing.getValue()) mc.player.swingHand(Hand.MAIN_HAND);
+            rail.switchTo();
+            mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND,
+                    new BlockHitResult(Vec3d.ofCenter(support).add(0, 0.5, 0), Direction.UP, support, false));
+            if (swing.getValue()) mc.player.swingHand(Hand.MAIN_HAND);
+        }
 
         // The cart goes onto the rail that now exists, clicked on the rail's own block.
         cart.switchTo();

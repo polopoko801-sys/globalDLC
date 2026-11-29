@@ -7,3 +7,7 @@ bk-dark.png, bk-light.png
 
 bk-blue-waves.jpg, bk-midnight-waves.jpg, bk-indigo-waves.jpg, bk-ice-waves.jpg
                              - generated for GlobalDLC in the style of BKClient's backgrounds
+
+aurora-ribbon.jpg, neon-twin.jpg, crimson-flow.jpg, emerald-flow.jpg, golden-silk.jpg,
+violet-mesh.jpg, ocean-mesh.jpg, deep-nebula.jpg
+                             - generated for GlobalDLC (procedural, no third-party images)

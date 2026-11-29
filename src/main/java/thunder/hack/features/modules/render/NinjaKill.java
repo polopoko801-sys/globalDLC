@@ -107,6 +107,8 @@ final class NinjaKill {
         final boolean blood, smoke;
         long lastFrame = System.nanoTime();
         final boolean[] slashPlayed = new boolean[SLASH_AT.length];
+        /** The blood spray each wound throws out the moment it opens (once). */
+        final boolean[] woundBurst = new boolean[SLASH_AT.length];
         boolean split, sheathed, appeared;
 
         Slice(LivingEntity victim, boolean blood, boolean smoke, boolean cinematic) {
@@ -420,46 +422,104 @@ final class NinjaKill {
         float px = SkinFigure.PX * s.scale;
         float yaw = s.bodyYaw + victimTwitch(t), lean = victimLean(t);
         Vec3d hip = new Vec3d(0, 12 * px, 0);
-        // the face of the body that looks at you: front (+z) or back (-z) in the body's own frame
-        Vec3d eye = mc.gameRenderer.getCamera().getCameraPos();
-        double front = toWorld(s.origin, yaw, lean, hip, new Vec3d(0, 18 * px, 2 * px)).squaredDistanceTo(eye);
-        double back = toWorld(s.origin, yaw, lean, hip, new Vec3d(0, 18 * px, -2 * px)).squaredDistanceTo(eye);
-        double z = (front <= back ? 1 : -1) * (2.0 + 0.35) * px;
+        // The cut goes all the way round the body - front, back and both sides - like a real slice through it.
+        // (It used to be drawn only on the face turned to the camera; when the cinematic camera orbited, that face
+        // flipped and the wounds jumped from front to back, and seen from the side they hung in the air.)
+        final double zf = 2.0 + 0.3, xs = 8.0 + 0.3;   // just outside the torso / arms (8 wide, 4 deep each side)
 
         for (int i = 0; i < SLASH_AT.length; i++) {
             long ts = SLASH_AT[i] + DASH_MS / 2 - 40;
             if (t < ts) continue;
             float open = easeOut(Math.min(1f, (t - ts) / (float) SLASH_MS));
             double slope = Math.tan(Math.toRadians(WOUND_TILT[i]));
-            // the blade sweeps across: the gash grows from one side of the body to the other
-            double x0 = -8.0, x1 = -8.0 + 16.0 * open;
+            final int wi = i;
+            // a ragged edge, not a ruler line: two waves of different length on top of the slant
+            java.util.function.DoubleUnaryOperator yAt = x -> WOUND_Y[wi] + x * slope
+                    + Math.sin(x * 0.9 + wi) * 0.3 + Math.sin(x * 2.7 + wi * 1.7) * 0.14;
+            // the blade sweeps across: the gash grows from one side of the body to the other, on the front and the
+            // back at once; the side it enters is cut straight away, the far side once the blade is through
+            double x1 = -8.0 + 16.0 * open;
             List<Vec3d> segs = new ArrayList<>();
-            Vec3d prev = null;
-            int steps = 16;
-            for (int k = 0; k <= steps; k++) {
-                double x = x0 + (x1 - x0) * k / steps;
-                double y = WOUND_Y[i] + x * slope + Math.sin(x * 0.9 + i) * 0.25;
-                if (y < 12.4 || y > 23.6) { prev = null; continue; }
-                Vec3d p = toWorld(s.origin, yaw, lean, hip, new Vec3d(x * px, y * px, z));
-                if (prev != null) {
-                    segs.add(prev);
-                    segs.add(p);
+            for (double z : new double[]{zf, -zf}) {
+                Vec3d prev = null;
+                int steps = 18;
+                for (int k = 0; k <= steps; k++) {
+                    double x = -8.0 + (x1 + 8.0) * k / steps;
+                    double y = yAt.applyAsDouble(x);
+                    if (y < 12.4 || y > 23.6) { prev = null; continue; }
+                    Vec3d p = toWorld(s.origin, yaw, lean, hip, new Vec3d(x * px, y * px, z * px));
+                    if (prev != null) {
+                        segs.add(prev);
+                        segs.add(p);
+                    }
+                    prev = p;
                 }
-                prev = p;
+            }
+            // the sides: across the body's depth, where the gash meets the edge
+            for (double sx : open >= 0.999f ? new double[]{-xs, xs} : new double[]{-xs}) {
+                double y = yAt.applyAsDouble(Math.signum(sx) * 8.0);
+                if (y < 12.4 || y > 23.6) continue;
+                segs.add(toWorld(s.origin, yaw, lean, hip, new Vec3d(sx * px, y * px, zf * px)));
+                segs.add(toWorld(s.origin, yaw, lean, hip, new Vec3d(sx * px, y * px, -zf * px)));
             }
             if (segs.isEmpty()) continue;
-            // fresh cut: a short white-hot flash fading into the open wound
-            float hot = 1f - Math.clamp((t - ts) / 250f, 0f, 1f);
-            Color rim = new Color(70, 0, 4, 235);
-            Color flesh = new Color(Math.round(190 + 65 * hot), Math.round(18 + 200 * hot), Math.round(24 + 200 * hot), 245);
-            Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, segs, List.of(rim), 0.075 * s.scale, false);
-            Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, segs, List.of(flesh), 0.03 * s.scale, false);
+            // The gash in four layers: a soft dark bruise round it, the dark lip, the raw red inside, and - just
+            // after the blade went through - a white-hot core that cools to deep red. It also opens wider over
+            // the first moment, like the cut parting.
+            float age = t - ts;
+            float hot = 1f - Math.clamp(age / 300f, 0f, 1f);
+            float gape = 0.75f + 0.25f * easeOut(Math.clamp(age / 400f, 0f, 1f));
+            double sc = s.scale * gape;
+            Color bruise = new Color(60, 0, 6, 90);
+            Color lip = new Color(48, 0, 4, 245);
+            Color flesh = new Color(Math.round(175 + 80 * hot), Math.round(10 + 150 * hot), Math.round(18 + 140 * hot), 250);
+            Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, segs, List.of(bruise), 0.14 * sc, false);
+            Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, segs, List.of(lip), 0.085 * sc, false);
+            Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, segs, List.of(flesh), 0.045 * sc, false);
+            if (hot > 0.02f)
+                Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, segs,
+                        List.of(new Color(255, 255, 255, Math.round(255 * hot))), 0.02 * sc, false);
 
-            // blood running from the wound while it is fresh
-            if (s.blood && t - ts < 900 && RANDOM.nextFloat() < 0.35f) {
-                Vec3d drip = segs.get(RANDOM.nextInt(segs.size()));
-                mc.world.addParticleClient(new net.minecraft.particle.DustParticleEffect(0x8A0303, 0.9f),
-                        drip.x, drip.y, drip.z, 0, -0.02, 0);
+            if (s.blood) {
+                // blood running down the body from the wound: a few streaks on the front and the back that grow
+                // downwards for a second, each from a fixed point along the cut
+                double[] streakX = {-5.5, -1.5, 2.5, 6.0};
+                for (int k = 0; k < streakX.length; k++) {
+                    double sx = streakX[k] + wi * 0.7;
+                    if (sx > x1) continue; // the blade has not got there yet
+                    double sy = yAt.applyAsDouble(sx);
+                    if (sy < 12.4 || sy > 23.6) continue;
+                    double len = (1.2 + ((k * 7 + wi * 3) % 5) * 0.6) * Math.min(1.0, age / 1100.0);
+                    double bottom = Math.max(12.2, sy - len * 1.8);
+                    for (double z : new double[]{zf + 0.05, -zf - 0.05}) {
+                        List<Vec3d> streak = List.of(
+                                toWorld(s.origin, yaw, lean, hip, new Vec3d(sx * px, sy * px, z * px)),
+                                toWorld(s.origin, yaw, lean, hip, new Vec3d((sx + 0.15) * px, bottom * px, z * px)));
+                        Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, streak, List.of(new Color(120, 4, 10, 225)), 0.035 * s.scale, false);
+                    }
+                }
+
+                // the spray the moment the cut opens: drops thrown out of the front and the back of the body
+                if (!s.woundBurst[i] && age >= SLASH_MS * 0.5f) {
+                    s.woundBurst[i] = true;
+                    Vec3d front = toWorld(s.origin, yaw, lean, hip, new Vec3d(0, 18 * px, zf * px))
+                            .subtract(toWorld(s.origin, yaw, lean, hip, new Vec3d(0, 18 * px, 0))).normalize();
+                    for (int n = 0; n < 26; n++) {
+                        Vec3d from = segs.get(RANDOM.nextInt(segs.size()));
+                        Vec3d out = front.multiply(n % 2 == 0 ? 1 : -1);
+                        double sp = 0.08 + RANDOM.nextDouble() * 0.14;
+                        mc.world.addParticleClient(new net.minecraft.particle.DustParticleEffect(n % 3 == 0 ? 0xB0101A : 0x7A0207, 1.1f + RANDOM.nextFloat() * 0.6f),
+                                from.x, from.y, from.z,
+                                out.x * sp + (RANDOM.nextDouble() - 0.5) * 0.08, 0.05 + RANDOM.nextDouble() * 0.08,
+                                out.z * sp + (RANDOM.nextDouble() - 0.5) * 0.08);
+                    }
+                }
+                // and it keeps dripping while fresh
+                if (age < 1200 && RANDOM.nextFloat() < 0.45f) {
+                    Vec3d drip = segs.get(RANDOM.nextInt(segs.size()));
+                    mc.world.addParticleClient(new net.minecraft.particle.DustParticleEffect(0x8A0303, 0.9f),
+                            drip.x, drip.y, drip.z, 0, -0.02, 0);
+                }
             }
         }
     }
@@ -606,11 +666,40 @@ final class NinjaKill {
         // the visible part of the line runs behind the blade's tip as it sweeps across
         double head = -1 + 2 * easeOut(grow);
         double tail = Math.max(-1, head - 1.4);
+        Color acc = HudEditor.getColor(i * 40);
+        Color acc2 = HudEditor.getColor(i * 40 + 90);
+        // A blade-shaped slash: thin at the tail, widest just behind the head, a hot point at the very tip. Drawn
+        // as nested passes over shorter and shorter stretches nearer the head, which tapers it without a custom mesh.
+        float[][] passes = {
+                // {start (0 = tail .. 1 = head), width, alpha}
+                {0.00f, 0.10f, 120f}, {0.35f, 0.26f, 120f}, {0.62f, 0.40f, 110f}};
+        for (float[] p : passes) {
+            List<Vec3d> segs = arc(c, cut, len, tail + (head - tail) * p[0], head, 12);
+            Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, segs,
+                    List.of(Render2DEngine.injectAlpha(p[0] > 0.5f ? acc2 : acc, Math.round(p[2] * fade))), p[1] * s.scale, false);
+        }
+        // the white core, again thickest towards the head
+        Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, arc(c, cut, len, tail, head, 14),
+                List.of(new Color(255, 255, 255, Math.round(200 * fade))), 0.035 * s.scale, false);
+        Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, arc(c, cut, len, tail + (head - tail) * 0.5, head, 10),
+                List.of(new Color(255, 255, 255, Math.round(245 * fade))), 0.075 * s.scale, false);
+        // the tip: a short bright flare while the blade is still moving
+        if (grow < 1f) {
+            Vec3d tip = c.add(cut.dir().multiply(head * len)).add(cut.bow().multiply(1 - head * head));
+            Vec3d back = c.add(cut.dir().multiply((head - 0.12) * len)).add(cut.bow().multiply(1 - (head - 0.12) * (head - 0.12)));
+            Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, List.of(back, tip),
+                    List.of(new Color(255, 255, 255, 255)), 0.22 * s.scale, false);
+            Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, List.of(back, tip),
+                    List.of(Render2DEngine.injectAlpha(acc2, 170)), 0.5 * s.scale, false);
+        }
+    }
+
+    /** The slash's curve between two points of its sweep (-1 .. 1), as line segments. */
+    private static List<Vec3d> arc(Vec3d c, Cut cut, double len, double from, double to, int steps) {
         List<Vec3d> segs = new ArrayList<>();
-        int steps = 14;
         Vec3d prev = null;
         for (int k = 0; k <= steps; k++) {
-            double a = tail + (head - tail) * k / steps;
+            double a = from + (to - from) * k / steps;
             Vec3d p = c.add(cut.dir().multiply(a * len)).add(cut.bow().multiply(1 - a * a));
             if (prev != null) {
                 segs.add(prev);
@@ -618,11 +707,7 @@ final class NinjaKill {
             }
             prev = p;
         }
-        Color acc = HudEditor.getColor(i * 40);
-        Color glow = Render2DEngine.injectAlpha(acc, Math.round(150 * fade));
-        Color core = new Color(255, 255, 255, Math.round(240 * fade));
-        Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, segs, List.of(glow), 0.34 * s.scale, false);
-        Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, segs, List.of(core), 0.07 * s.scale, false);
+        return segs;
     }
 
     /* ------------------------------------------------------------------ pieces */

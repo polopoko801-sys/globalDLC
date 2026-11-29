@@ -34,9 +34,6 @@ public class MixinClientPlayNetworkHandler {
     }
     @Inject(method = "sendChatMessage", at = @At("HEAD"), cancellable = true)
     private void sendChatMessageHook(@NotNull String message, CallbackInfo ci) {
-        if (message.equals(String.valueOf(ModuleManager.unHook.code)) && ModuleManager.unHook.isEnabled())
-            ModuleManager.unHook.disable();
-
         if(Module.fullNullCheck()) return;
 
         // "ai ..." is an order for the LearnAI experiment, not a chat message

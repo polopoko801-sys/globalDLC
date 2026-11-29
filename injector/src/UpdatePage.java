@@ -145,7 +145,7 @@ public final class UpdatePage extends JPanel {
         right.add(Box.createRigidArea(new Dimension(0, 10)));
         JLabel help = new JLabel("<html><body style='width:280px'>Ten adres jest wbudowany w każdy wydany jar i kartę UID - gracze nic nie ustawiają. "
                 + "Gra łączy się przy starcie i co 20 s (aktualizacje, bany, avatar). Aplikacja musi być włączona, "
-                + "a port " + LinkServer.port() + " przekierowany na routerze. Bany i wydania robisz też w grze: moduł GlobalPanel.</body></html>");
+                + "a port " + LinkServer.port() + " przekierowany na routerze.</body></html>");
         style(help, false);
         right.add(help);
         add(right, BorderLayout.EAST);

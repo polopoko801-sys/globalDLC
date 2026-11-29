@@ -32,7 +32,7 @@ final class ServerSetup {
      * READ_ONLY: verified members read it. CUSTOMER_*: only the ⭐ Klient rank (licence holders) sees it.
      * OPINIONS: verified members read it, the ⭐ Klient rank posts through /opinie (no plain messages).
      */
-    private enum Kind {VERIFY, READ_ONLY, MEDIA, OPINIONS, CUSTOMER_READ, CHAT, VOICE, STAFF}
+    private enum Kind {VERIFY, READ_ONLY, MEDIA, OPINIONS, CUSTOMER_READ, CHAT, FORUM, VOICE, STAFF}
 
     private record Ch(String name, Kind kind, String topic) {
     }
@@ -56,6 +56,7 @@ final class ServerSetup {
                     new Ch("aktualizacje・🔄", Kind.CUSTOMER_READ, "Nowe wersje klienta i zmiany"),
                     new Ch("czat・💬", Kind.CHAT, "Rozmowy o wszystkim"),
                     new Ch("propozycje・💡", Kind.CUSTOMER_READ, "Pomysły na nowe funkcje - wpisz /propozycje, głosujcie 👍 / 👎"),
+                    new Ch("configi・📂", Kind.FORUM, "Dzielcie się swoimi configami GlobalDLC - jeden post na config, w załączniku plik .gl"),
                     new Ch("rozmowa・🔊", Kind.VOICE, null))),
             new Cat("🛡️ ADMINISTRACJA", List.of(
                     new Ch("admin・🛡️", Kind.STAFF, "Kanał administracji"))));
@@ -74,6 +75,13 @@ final class ServerSetup {
         Guild g = e.getGuild();
         if (g == null) return;
         e.deferReply(true).queue();
+        // a whole layout is dozens of sequential requests: off the gateway thread, or every other command
+        // (e.g. /clean-kanaly) goes unanswered until it ends and Discord shows "Aplikacja nie reaguje"
+        LicenseCommands.offThread(() -> build(e, config, g));
+    }
+
+    /** The layout itself - runs on a worker thread, never on JDA's event thread. */
+    private static void build(SlashCommandInteractionEvent e, Config config, Guild g) {
         List<String> made = new ArrayList<>(), fixed = new ArrayList<>();
         try {
             Role verified = Roles.ensure(g, Roles.VERIFIED);
@@ -92,6 +100,8 @@ final class ServerSetup {
                 for (Ch ch : cat.channels()) {
                     IPermissionContainer existing = ch.kind() == Kind.VOICE
                             ? g.getVoiceChannelsByName(ch.name(), true).stream().findFirst().orElse(null)
+                            : ch.kind() == Kind.FORUM
+                            ? g.getForumChannelsByName(ch.name(), true).stream().findFirst().orElse(null)
                             : g.getTextChannelsByName(ch.name(), true).stream().findFirst().orElse(null);
                     if (existing != null) {
                         // a channel from an older layout moves to where it belongs now
@@ -105,6 +115,17 @@ final class ServerSetup {
                     if (ch.kind() == Kind.VOICE) {
                         apply(category.createVoiceChannel(ch.name()).complete(), ch.kind(), g, verified, customer, media, staff);
                         made.add("🔊 " + ch.name());
+                        continue;
+                    }
+                    if (ch.kind() == Kind.FORUM) {
+                        // a forum: every config is its own post, with tags to find the right one
+                        var forum = category.createForumChannel(ch.name()).setTopic(ch.topic()).complete();
+                        var tag = (java.util.function.BiFunction<String, String, net.dv8tion.jda.api.entities.channel.forums.ForumTagData>)
+                                (n, em) -> new net.dv8tion.jda.api.entities.channel.forums.ForumTagData(n).setEmoji(Emoji.fromUnicode(em));
+                        forum.getManager().setAvailableTags(java.util.List.of(tag.apply("PvP", "⚔️"), tag.apply("Legit", "🎯"),
+                                tag.apply("Rage", "🔥"), tag.apply("Visuals", "✨"), tag.apply("Inne", "📦"))).queue(ok -> { }, err -> { });
+                        apply(forum, ch.kind(), g, verified, customer, media, staff);
+                        made.add("📂 " + ch.name());
                         continue;
                     }
                     var action = category.createTextChannel(ch.name());
@@ -178,6 +199,13 @@ final class ServerSetup {
             case CHAT -> {
                 m = m.putPermissionOverride(everyone, null, VIEW).putPermissionOverride(verified, null, VIEW).putPermissionOverride(customer, WRITE, null);
                 if (staff != null) m = m.putPermissionOverride(staff, WRITE, null);
+            }
+            case FORUM -> {
+                // customers only: open a post (MESSAGE_SEND on a forum), answer in posts, attach the config file
+                EnumSet<Permission> post = EnumSet.of(Permission.VIEW_CHANNEL, Permission.MESSAGE_SEND, Permission.MESSAGE_SEND_IN_THREADS,
+                        Permission.MESSAGE_HISTORY, Permission.MESSAGE_ATTACH_FILES, Permission.MESSAGE_EMBED_LINKS, Permission.MESSAGE_ADD_REACTION);
+                m = m.putPermissionOverride(everyone, null, VIEW).putPermissionOverride(verified, null, VIEW).putPermissionOverride(customer, post, null);
+                if (staff != null) m = m.putPermissionOverride(staff, post, null);
             }
             case VOICE -> {
                 m = m.putPermissionOverride(everyone, null, VIEW).putPermissionOverride(verified, null, VIEW).putPermissionOverride(customer, TALK, null);

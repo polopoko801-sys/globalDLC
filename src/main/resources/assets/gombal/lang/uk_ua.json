@@ -150,11 +150,8 @@
   "descriptions.client.clientsettings": "Основні налаштування Gombal",
   "descriptions.client.hudeditor": "Інтерфейс для редагування hud елементів.",
   "descriptions.client.mainsettings": "Глобальні налаштування Gombal.",
-  "descriptions.client.media": "Приховує ніки та скіни інших гравців.",
   "descriptions.client.notifications": "Повідомлення про дії Gombal.",
   "descriptions.client.gombalcape": "Видає вам плащ GOMBAL.",
-  "descriptions.client.discordrpc": "Дискорд статус",
-  "descriptions.client.fastlatency": "Обчислює пінг швидше за метод Minecraft.",
   "descriptions.client.waypoints": "Відображає вейпоінти.",
   "descriptions.client.soundfx": "Змінює різні звуки у грі.",
 

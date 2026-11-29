@@ -8,7 +8,6 @@ import thunder.hack.core.manager.client.ModuleManager;
 import thunder.hack.gui.font.FontRenderers;
 import thunder.hack.features.hud.HudElement;
 import thunder.hack.features.modules.client.HudEditor;
-import thunder.hack.features.modules.client.Media;
 import thunder.hack.features.modules.misc.NameProtect;
 import thunder.hack.setting.Setting;
 import thunder.hack.utility.render.Render2DEngine;
@@ -69,9 +68,7 @@ public class WaterMark extends HudElement {
 
     public void onRender2D(DrawContext context) {
         super.onRender2D(context);
-        String username = ((ModuleManager.media.isEnabled() && Media.nickProtect.getValue()) || ModuleManager.nameProtect.isEnabled())
-                ? (ModuleManager.nameProtect.isEnabled() ? NameProtect.getCustomName() : "Protected")
-                : mc.getSession().getUsername();
+        String username = ModuleManager.nameProtect.isEnabled() ? NameProtect.getCustomName() : mc.getSession().getUsername();
 
         if (mode.getValue() == Mode.GlassBlur) {
             boolean nothing = !showName.getValue() && !showNick.getValue() && !showUid.getValue()

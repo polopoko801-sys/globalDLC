@@ -101,10 +101,6 @@ public class PlayerManager implements IManager {
             mc.player.setPitch(pitch);
         }
 
-        // Aim/body/camera are worked out once the packet rotation has been settled, so the aim layer sees
-        // the same truth the server was told.
-        ModuleManager.aimCamera.tick();
-
         ModuleManager.rotations.fixRotation = Float.NaN;
     }
 

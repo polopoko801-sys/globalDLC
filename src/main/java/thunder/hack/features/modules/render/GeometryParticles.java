@@ -445,7 +445,7 @@ public class GeometryParticles extends Module {
             boolean tw = throughWalls.getValue();
             // cubes: BK's look (TargetCubesRenderer) - additive see-through faces, thin glowing 1 px edges, a soft bloom
             if (p.template == CUBE) {
-                drawBkCube(world, centre, scale, color);
+                drawBkCube(world, centre, scale, color, tw);
                 continue;
             }
             // Near band (Quality decides how far it reaches) gets the full neon treatment: halo plus the face
@@ -513,14 +513,14 @@ public class GeometryParticles extends Module {
      * both blended SRC_ALPHA / ONE and depth tested without writing depth, the edges as 1 px lines; then BK's bloom
      * sprite at 15%, in BK's proportion to the cube (0.95 bloom to a 0.12 cube).
      */
-    private void drawBkCube(Vec3d[] world, Vec3d centre, float scale, Color color) {
+    private void drawBkCube(Vec3d[] world, Vec3d centre, float scale, Color color, boolean throughWalls) {
         net.minecraft.util.math.Vec3d cam = mc.gameRenderer.getCamera().getCameraPos();
         org.joml.Matrix4f view = TargetESP.viewMatrix();
         int a = color.getAlpha();
         int faceCol = Render2DEngine.injectAlpha(color, Math.max(1, Math.round(a * 0.16f))).getRGB();
         int lineCol = Render2DEngine.injectAlpha(color, Math.max(1, Math.round(a * 0.7f))).getRGB();
 
-        var faces = TargetESP.colorLayer(true);
+        var faces = TargetESP.colorLayer(!throughWalls);
         var vc = thunder.hack.utility.render.Render3DUtil.buffer(faces);
         for (int[] f : CUBE.faces())
             for (int idx : f) {
@@ -529,7 +529,7 @@ public class GeometryParticles extends Module {
             }
         thunder.hack.utility.render.Render3DUtil.flush(faces);
 
-        var lines = TargetESP.cubeLines();
+        var lines = TargetESP.cubeLines(!throughWalls);
         var lc = thunder.hack.utility.render.Render3DUtil.buffer(lines);
         for (int[] e : CUBE.edges()) {
             Vec3d p0 = world[e[0]].subtract(cam), p1 = world[e[1]].subtract(cam);
@@ -540,7 +540,8 @@ public class GeometryParticles extends Module {
 
         int bloomCol = Render2DEngine.injectAlpha(color, Math.round(a * 0.15f)).getRGB();
         if ((bloomCol >>> 24) > 0) {
-            var sprite = TargetESP.spriteLayer(TargetESP.CUBE_BLOOM, com.mojang.blaze3d.platform.DepthTestFunction.LEQUAL_DEPTH_TEST);
+            var sprite = TargetESP.spriteLayer(TargetESP.CUBE_BLOOM, throughWalls
+                    ? com.mojang.blaze3d.platform.DepthTestFunction.NO_DEPTH_TEST : com.mojang.blaze3d.platform.DepthTestFunction.LEQUAL_DEPTH_TEST);
             var sc = thunder.hack.utility.render.Render3DUtil.buffer(sprite);
             org.joml.Quaternionf rot = mc.gameRenderer.getCamera().getRotation();
             float h = scale * (0.95f / 0.12f) / 2f;

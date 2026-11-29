@@ -60,9 +60,6 @@ public class ServerManager implements IManager {
     public int getPing() {
         if (mc.getNetworkHandler() == null || mc.player == null) return 0;
 
-        if (ModuleManager.fastLatency.isEnabled())
-            return ModuleManager.fastLatency.resolvedPing;
-
         PlayerListEntry playerListEntry = mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
         if (playerListEntry == null) return 0;
         return playerListEntry.getLatency();

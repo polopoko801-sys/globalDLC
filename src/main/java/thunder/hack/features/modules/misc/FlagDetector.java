@@ -37,8 +37,6 @@ public class FlagDetector extends Module {
             featureAlert(ModuleManager.jesus);
         } else if (ModuleManager.timer.isEnabled()) {
             featureAlert(ModuleManager.timer);
-        } else if (ModuleManager.waterSpeed.isEnabled() && inLiquid) {
-            featureAlert(ModuleManager.waterSpeed);
         }
     }
 

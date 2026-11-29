@@ -105,7 +105,8 @@ public class ModuleList extends HudElement {
         }
         float w = GlassPanel.width(glassTitle.getValue(), rows, 90);
         float x = reverse ? getPosX() - w : getPosX();
-        GlassPanel.draw(context, x, getPosY(), w, glassTitle.getValue(), null, rows, thunder.hack.features.modules.client.HudEditor.getColor(0));
+        // on the right half of the screen the panel is mirrored: names right next to the right edge
+        GlassPanel.draw(context, x, getPosY(), w, glassTitle.getValue(), null, rows, thunder.hack.features.modules.client.HudEditor.getColor(0), reverse);
         setBounds(getPosX(), getPosY(), w * (reverse ? -1 : 1), GlassPanel.height(rows));
     }
 
@@ -119,6 +120,10 @@ public class ModuleList extends HudElement {
         return m.isDrawn()
                 // LearnAI runs in the background all the time - it is not something to show off in the list
                 && !(m instanceof thunder.hack.features.modules.misc.LearnAI)
+                // SelfDestruct wipes the client and AutoRynek is a trading bot for one server: neither belongs
+                // in a list that advertises what the client is running, and neither is a cheat module
+                && !(m instanceof thunder.hack.features.modules.client.SelfDestruct)
+                && !(m instanceof thunder.hack.features.modules.misc.automarket.AutoMarketModule)
                 && (!hrender.getValue() || m.getCategory() != Category.RENDER)
                 && (!hhud.getValue() || m.getCategory() != Category.HUD);
     }

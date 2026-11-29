@@ -5,7 +5,6 @@ import thunder.hack.ThunderHack;
 import thunder.hack.core.Managers;
 import thunder.hack.core.manager.client.ModuleManager;
 import thunder.hack.features.modules.Module;
-import thunder.hack.features.modules.misc.AutoBuild;
 import thunder.hack.utility.render.Render3DEngine;
 
 import java.util.ArrayList;
@@ -54,11 +53,6 @@ public class SelfDestruct extends Module {
                 }
         });
         step(() -> {
-            AutoBuild.building = false;
-            AutoBuild.schematic = null;
-            AutoBuild.rebuildQueue();
-        });
-        step(() -> {
             if (mc.currentScreen != null && mc.currentScreen.getClass().getName().startsWith("thunder.hack"))
                 mc.setScreen(null);
         });
@@ -67,7 +61,6 @@ public class SelfDestruct extends Module {
             if (mc.player != null) mc.setCameraEntity(mc.player);
             if (mc.currentScreen == null && mc.player != null) mc.mouse.lockCursor();
         });
-        step(() -> ModuleManager.rpc.disable());
         step(() -> Managers.ASYNC.cancelAll());
         step(() -> {
             Render3DEngine.FILLED_QUEUE.clear();

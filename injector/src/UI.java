@@ -83,7 +83,9 @@ public final class UI {
         public BackgroundPanel() {
             setOpaque(false);
             for (int i = 0; i < 55; i++) stars.add(new Star(rnd));
-            new Timer(33, e -> { t += 0.016f; repaint(); }).start();
+            // only the animated fallback backdrop (no wallpaper) needs a steady repaint; over the static wallpaper
+            // it was 30 full-window repaints a second for nothing
+            new Timer(33, e -> { if (!isStatic()) { t += 0.016f; repaint(); } }).start();
         }
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
@@ -101,18 +103,69 @@ public final class UI {
          */
         public void paintBackdrop(Graphics2D g2, int w, int h) {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            // BK's dark wallpaper, like the client's menu: the BK liquid glass panels refract its curves
+            BufferedImage wall = wallpaper(w, h);
+            if (wall != null) {
+                g2.drawImage(wall, 0, 0, null);
+                return;
+            }
             g2.setPaint(new GradientPaint(0, 0, BG_TOP, 0, h, BG_BOTTOM));
             g2.fillRect(0, 0, w, h);
-            // subtle drifting purple glow for depth (kept faint to match the flat-dark look)
-            float dx = (float) Math.sin(t * 0.22f) * 34f, dy = (float) Math.cos(t * 0.18f) * 24f;
-            radial(g2, w, h, w * 0.20f + dx, h * 0.16f + dy, 460, new Color(168, 85, 247, 30));
-            radial(g2, w, h, w * 0.86f - dx, h * 0.86f - dy, 480, new Color(124, 58, 237, 26));
+            // drifting blobs of colour: the liquid glass panels refract and blur these, so they have to be
+            // there to give the glass something to show (a flat dark backdrop makes glass invisible)
+            float dx = (float) Math.sin(t * 0.22f) * 60f, dy = (float) Math.cos(t * 0.18f) * 40f;
+            float ex = (float) Math.cos(t * 0.15f) * 80f, ey = (float) Math.sin(t * 0.27f) * 50f;
+            radial(g2, w, h, w * 0.18f + dx, h * 0.20f + dy, 520, new Color(168, 85, 247, 150));
+            radial(g2, w, h, w * 0.88f - dx, h * 0.82f - dy, 560, new Color(79, 70, 229, 140));
+            radial(g2, w, h, w * 0.62f + ex, h * 0.38f + ey, 380, new Color(236, 72, 153, 95));
+            radial(g2, w, h, w * 0.30f - ex, h * 0.88f - ey, 420, new Color(34, 211, 238, 80));
             for (Star s : stars) s.draw(g2, w, h, t);
             // vignette: gently darken the edges so the panel pops
             g2.setPaint(new RadialGradientPaint(new Point2D.Float(w / 2f, h / 2f), Math.max(w, h) * 0.72f,
                     new float[]{0f, 1f}, new Color[]{new Color(0, 0, 0, 0), new Color(0, 0, 0, 125)}));
             g2.fillRect(0, 0, w, h);
         }
+        private static BufferedImage wallSrc;
+        private static boolean wallTried;
+        private BufferedImage wallScaled;
+
+        /** True when the backdrop is the still wallpaper (nothing moves - no steady repaint, glass cached). */
+        boolean isStatic() {
+            wallpaper(Math.max(1, getWidth()), Math.max(1, getHeight()));
+            return wallSrc != null;
+        }
+
+        /** app_bg.png (bk-dark.png, put in by Build.bat) scaled to cover the window, cached per size. */
+        private BufferedImage wallpaper(int w, int h) {
+            if (w <= 0 || h <= 0) return null;
+            if (!wallTried) {
+                wallTried = true;
+                try (java.io.InputStream in = UI.class.getResourceAsStream("/app_bg.png")) {
+                    if (in != null) wallSrc = javax.imageio.ImageIO.read(in);
+                } catch (Exception ignored) {
+                }
+                if (wallSrc == null) {
+                    try {
+                        java.io.File f = new java.io.File("../src/main/resources/assets/gombal/backgrounds/bk-dark.png");
+                        if (f.isFile()) wallSrc = javax.imageio.ImageIO.read(f);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            if (wallSrc == null) return null;
+            if (wallScaled != null && wallScaled.getWidth() == w && wallScaled.getHeight() == h) return wallScaled;
+            BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = out.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            double s = Math.max(w / (double) wallSrc.getWidth(), h / (double) wallSrc.getHeight());
+            int dw = (int) Math.ceil(wallSrc.getWidth() * s), dh = (int) Math.ceil(wallSrc.getHeight() * s);
+            g.drawImage(wallSrc, (w - dw) / 2, (h - dh) / 2, dw, dh, null);
+            g.dispose();
+            wallScaled = out;
+            return out;
+        }
+
         void radial(Graphics2D g2, int w, int h, float cx, float cy, float r, Color c) {
             g2.setPaint(new RadialGradientPaint(new Point2D.Float(cx, cy), r,
                     new float[]{0f, 1f},
@@ -122,38 +175,51 @@ public final class UI {
     }
 
     /**
-     * Frosted glass, the way iOS does it: what is behind the panel is blurred, a thin white film is laid
-     * over it, and a hairline edge plus a sheen along the top give it thickness.
+     * BKClient's liquid glass (the client's {@code bk_liquidglass.fsh}, BKClient, MIT, bkubiakdev), done on the
+     * CPU for Swing: the backdrop behind the panel, lightly blurred, refracted through the panel's rounded edge
+     * (rounded-box SDF + Snell's law), split into a slight chromatic fringe, the diagonal "water" glare on the
+     * top-left and bottom-right of the rim - and then BK's {@code drawClientRect} veil: the dark theme colour
+     * (12, 12, 12) over it at 50%.
      *
-     * <p>Swing has no backdrop filter, so the blur is real work: the panel asks the window's
-     * {@link BackgroundPanel} to paint its own slice of the backdrop into a small offscreen image, blurs
-     * that, and stretches it back. Rendering at a sixth of the size is what makes it cheap AND most of
-     * what makes it look blurred - the convolutions on top only smooth out what is left.
-     *
-     * <p>The backdrop drifts slowly, so the blurred copy is cached and only rebuilt a few times a second.
-     * Re-blurring at 30 fps would cost a lot and look identical.
+     * <p>The glass's shape (refraction offset, seam blend, glare, edge alpha per pixel) depends only on the size,
+     * so it is worked out once per size; every rebuild only samples the backdrop through it. The backdrop drifts
+     * slowly, so the result is cached and rebuilt a few times a second.
      */
     public static class GlassPanel extends JPanel {
-        /** How far the backdrop is shrunk before blurring. Higher = softer and cheaper. */
-        private static final int DOWNSCALE = 6;
         private static final long REBUILD_MS = 120;
+        /** Backdrop margin around the panel, so the refraction near the edge has something to bend in. */
+        private static final int MARGIN = 24;
+
+        // BK's Interface defaults (render quality "Best")
+        private static final float DISTORTION = 0.3f;
+        private static final float GLARE_STRENGTH = 0.2f;
+        private static final float CHROMATIC_STRENGTH = 0.05f;
+        private static final float CORNER_SMOOTHNESS = 2f;
+        private static final float SMOOTHNESS = 0.5f;
+        /** BK's dark theme background, laid over the glass at 50%. */
+        private static final Color VEIL = new Color(12, 12, 12, 128);
 
         private static final ConvolveOp BLUR = gaussian();
 
         private final int arc;
-        /** How milky the glass is, 0-255. iOS sits around a tenth of full white. */
-        private final int film;
 
         private BufferedImage cache;
         private long builtAt;
+
+        // per-size glass map
+        private int mapW = -1, mapH = -1;
+        private float[] offX, offY, seam, glare, edgeAlpha;
+        /** Where (in the backdrop) and over what size of backdrop the cached glass was made. */
+        private Point cachedAt;
+        private int cachedBgW, cachedBgH;
 
         public GlassPanel(int arc) {
             this(arc, 26);
         }
 
+        /** {@code film} is kept for the callers; BK's glass has its own fixed veil. */
         public GlassPanel(int arc, int film) {
             this.arc = arc;
-            this.film = film;
             setOpaque(false);
         }
 
@@ -164,69 +230,183 @@ public final class UI {
 
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-
             RoundRectangle2D round = new RoundRectangle2D.Float(0, 0, w, h, arc, arc);
-            Shape oldClip = g2.getClip();
-            g2.clip(round);
 
-            BufferedImage blurred = backdrop(w, h);
-            if (blurred != null) g2.drawImage(blurred, 0, 0, w, h, null);
-            else {
-                // No backdrop to sample (panel not in one of our windows) - fall back to a flat card so
-                // the layout still reads correctly instead of showing a hole.
-                g2.setColor(CARD);
+            BufferedImage glass = glass(w, h);
+            if (glass != null) {
+                g2.drawImage(glass, 0, 0, null);
+            } else {
+                // no backdrop to look through (panel not in one of our windows): BK's fallback, a plain dark pane
+                g2.setColor(new Color(18, 18, 22, 200));
                 g2.fill(round);
             }
-
-            g2.setColor(new Color(255, 255, 255, film));
+            g2.setColor(VEIL);
             g2.fill(round);
-
-            int sheen = Math.min(h, 90);
-            g2.setPaint(new GradientPaint(0, 0, new Color(255, 255, 255, 30), 0, sheen, new Color(255, 255, 255, 0)));
-            g2.fillRect(0, 0, w, sheen);
-
-            g2.setClip(oldClip);
-
-            // Two edges: a bright hairline just inside, and a darker one on the outside. That pair is what
-            // makes a flat fill read as a pane of glass with thickness rather than a rectangle.
-            g2.setStroke(new BasicStroke(1f));
-            g2.setColor(new Color(255, 255, 255, 46));
-            g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 1, h - 1, arc, arc));
-            g2.setColor(new Color(0, 0, 0, 60));
-            g2.draw(new RoundRectangle2D.Float(1.5f, 1.5f, w - 3, h - 3, arc - 2, arc - 2));
 
             g2.dispose();
             super.paintComponent(g);
         }
 
-        private BufferedImage backdrop(int w, int h) {
+        /** The finished glass for this size, rebuilt from the backdrop a few times a second. */
+        private BufferedImage glass(int w, int h) {
             BackgroundPanel bg = findBackground();
             if (bg == null || bg.getWidth() <= 0) return null;
-
-            int sw = Math.max(1, w / DOWNSCALE), sh = Math.max(1, h / DOWNSCALE);
             long now = System.currentTimeMillis();
-            if (cache != null && cache.getWidth() == sw && cache.getHeight() == sh && now - builtAt < REBUILD_MS)
-                return cache;
+            Point at = SwingUtilities.convertPoint(this, 0, 0, bg);
+            boolean same = cache != null && cache.getWidth() == w && cache.getHeight() == h
+                    && at.equals(cachedAt) && bg.getWidth() == cachedBgW && bg.getHeight() == cachedBgH;
+            // over the static wallpaper nothing behind the glass changes: it is worked out once, then only again
+            // when the panel moves or resizes. (Rebuilding it every 120 ms for every panel - per-pixel work on the
+            // Swing thread - is what made the app stop responding.) The animated fallback backdrop still refreshes.
+            if (same && (bg.isStatic() || now - builtAt < REBUILD_MS)) return cache;
+            cachedAt = at;
+            cachedBgW = bg.getWidth();
+            cachedBgH = bg.getHeight();
+            if (w != mapW || h != mapH) buildMap(w, h);
 
-            BufferedImage img = new BufferedImage(sw, sh, BufferedImage.TYPE_INT_RGB);
-            Graphics2D ig = img.createGraphics();
+            // the backdrop behind the panel plus a margin, at half size, blurred (BK: kawase at strength 0.6)
+            int bw = (w + MARGIN * 2) / 2 + 1, bh = (h + MARGIN * 2) / 2 + 1;
+            BufferedImage back = new BufferedImage(bw, bh, BufferedImage.TYPE_INT_RGB);
+            Graphics2D ig = back.createGraphics();
             ig.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            ig.scale(1.0 / DOWNSCALE, 1.0 / DOWNSCALE);
-
+            ig.scale(0.5, 0.5);
             Point origin = SwingUtilities.convertPoint(this, 0, 0, bg);
-            ig.translate(-origin.x, -origin.y);
+            ig.translate(-origin.x + MARGIN, -origin.y + MARGIN);
             bg.paintBackdrop(ig, bg.getWidth(), bg.getHeight());
             ig.dispose();
+            back = BLUR.filter(back, null);
+            back = BLUR.filter(back, null);
+            int[] src = back.getRGB(0, 0, bw, bh, null, 0, bw);
 
-            // Two light passes rather than one heavy kernel: cheaper, and repeated box-ish blurs converge
-            // on a gaussian anyway.
-            img = BLUR.filter(img, null);
-            img = BLUR.filter(img, null);
-
-            cache = img;
+            BufferedImage out = cache != null && cache.getWidth() == w && cache.getHeight() == h
+                    ? cache : new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+            int[] dst = new int[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) {
+                    int i = y * w + x;
+                    float a = edgeAlpha[i];
+                    if (a <= 0.001f) continue;
+                    float ox = offX[i], oy = offY[i];
+                    float px = x + MARGIN, py = y + MARGIN;
+                    // chromatic split: red a touch further along the refraction, blue a touch back
+                    float cx = ox * CHROMATIC_STRENGTH, cy = oy * CHROMATIC_STRENGTH;
+                    int r = channel(src, bw, bh, px + ox + cx, py + oy + cy, 16);
+                    int gg = channel(src, bw, bh, px + ox, py + oy, 8);
+                    int b = channel(src, bw, bh, px + ox - cx, py + oy - cy, 0);
+                    float s = seam[i];
+                    if (s > 0.001f) {
+                        int p = sample(src, bw, bh, px, py);
+                        r = Math.round(r + (((p >> 16) & 255) - r) * s);
+                        gg = Math.round(gg + (((p >> 8) & 255) - gg) * s);
+                        b = Math.round(b + ((p & 255) - b) * s);
+                    }
+                    int gl = Math.round(glare[i] * 255f);
+                    r = clamp(r + gl);
+                    gg = clamp(gg + gl);
+                    b = clamp(b + gl);
+                    dst[i] = (clamp(Math.round(a * 255f)) << 24) | (r << 16) | (gg << 8) | b;
+                }
+            out.setRGB(0, 0, w, h, dst, 0, w);
+            cache = out;
             builtAt = now;
             return cache;
+        }
+
+        private static int channel(int[] src, int bw, int bh, float x, float y, int shift) {
+            return (sample(src, bw, bh, x, y) >> shift) & 255;
+        }
+
+        /** The half-size backdrop at a full-size position. */
+        private static int sample(int[] src, int bw, int bh, float x, float y) {
+            int sx = Math.max(0, Math.min(bw - 1, Math.round(x * 0.5f)));
+            int sy = Math.max(0, Math.min(bh - 1, Math.round(y * 0.5f)));
+            return src[sy * bw + sx];
+        }
+
+        /** BK's shader maths per pixel, for one size: refraction offset, seam blend, glare and edge alpha. */
+        private void buildMap(int w, int h) {
+            mapW = w;
+            mapH = h;
+            int n = w * h;
+            offX = new float[n];
+            offY = new float[n];
+            seam = new float[n];
+            glare = new float[n];
+            edgeAlpha = new float[n];
+            float radius = Math.min(arc / 2f, Math.min(w, h) / 2f - 1);
+            float cxm = w * 0.5f, cym = h * 0.5f;
+            float hx = cxm - 1f, hy = cym - 1f;
+            float refThickness = clamp(Math.min(hx, hy) * 0.35f, 2f, 15f);
+            float ior = 1f + DISTORTION * 4f;
+            float eps = 2f;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) {
+                    int i = y * w + x;
+                    float px = x + 0.5f - cxm, py = y + 0.5f - cym;
+                    float distance = sdf(-px, -py, hx, hy, radius);
+                    float alpha = 1f - smoothstep(1f - SMOOTHNESS, 1f, distance);
+                    edgeAlpha[i] = alpha;
+                    if (alpha <= 0.001f) continue;
+
+                    float sdfC = sdf(px, py, hx, hy, radius);
+                    float gx = sdf(px + eps, py, hx, hy, radius) - sdfC, gy = sdf(px, py + eps, hx, hy, radius) - sdfC;
+                    float gl = (float) Math.sqrt(gx * gx + gy * gy);
+                    float nx = gl > 0.001f ? gx / gl : 0, ny = gl > 0.001f ? gy / gl : 0;
+
+                    float inside = -sdfC;
+                    float xR = clamp(1f - inside / Math.max(refThickness, 1f), 0f, 1f);
+                    double thetaI = Math.asin(xR * xR);
+                    double sinT = Math.max(-1, Math.min(1, Math.sin(thetaI) / Math.max(ior, 1.001f)));
+                    double thetaT = Math.asin(sinT);
+                    float edgeFactor = (float) -Math.tan(thetaT - thetaI);
+                    edgeFactor *= 1f - smoothstep(refThickness * 0.25f, refThickness, inside);
+                    offX[i] = -nx * edgeFactor * DISTORTION * 90f;
+                    offY[i] = -ny * edgeFactor * DISTORTION * 90f;
+                    seam[i] = smoothstep(refThickness * 0.5f, refThickness, inside);
+
+                    // the water glare: a glow on the rim around 45 and 225 degrees
+                    float edgeGlow = (float) Math.exp(-distance * distance * 10f);
+                    double ang = Math.atan2(py, px);
+                    if (ang < 0) ang += Math.PI * 2;
+                    double d = Math.min(Math.abs(ang - 0.785398), Math.abs(ang - 3.92699));
+                    d = Math.min(d, Math.PI * 2 - d);
+                    float angleGlow = (float) Math.exp(-d * d * 1.5);
+                    glare[i] = edgeGlow * angleGlow * GLARE_STRENGTH * alpha;
+                }
+        }
+
+        private static float sdf(float px, float py, float bx, float by, float r) {
+            float qx = Math.abs(px) - bx + r, qy = Math.abs(py) - by + r;
+            float cx = Math.max(qx, 0f), cy = Math.max(qy, 0f);
+            float len = (float) Math.pow(Math.pow(cx, CORNER_SMOOTHNESS) + Math.pow(cy, CORNER_SMOOTHNESS), 1.0 / CORNER_SMOOTHNESS);
+            return Math.min(Math.max(qx, qy), 0f) + len - r;
+        }
+
+        private static float smoothstep(float e0, float e1, float x) {
+            float t = clamp((x - e0) / (e1 - e0), 0f, 1f);
+            return t * t * (3f - 2f * t);
+        }
+
+        private static float clamp(float v, float lo, float hi) {
+            return Math.max(lo, Math.min(hi, v));
+        }
+
+        /** Glass makes colours behind it richer - pushes each pixel away from its grey (the image is tiny). */
+        private static void saturate(BufferedImage img, float k) {
+            for (int y = 0; y < img.getHeight(); y++)
+                for (int x = 0; x < img.getWidth(); x++) {
+                    int p = img.getRGB(x, y);
+                    int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+                    float l = 0.299f * r + 0.587f * g + 0.114f * b;
+                    r = clamp(Math.round(l + (r - l) * k));
+                    g = clamp(Math.round(l + (g - l) * k));
+                    b = clamp(Math.round(l + (b - l) * k));
+                    img.setRGB(x, y, (r << 16) | (g << 8) | b);
+                }
+        }
+
+        private static int clamp(int v) {
+            return Math.max(0, Math.min(255, v));
         }
 
         private BackgroundPanel findBackground() {
@@ -837,6 +1017,8 @@ public final class UI {
                     int index = indexAt(e.getX());
                     if (index < 0 || index == selected) return;
                     selected = index;
+                    lastFrame = 0;
+                    anim.start();
                     repaint();
                     onSelect.accept(index);
                 }
@@ -887,26 +1069,93 @@ public final class UI {
             g2.setFont(new Font("Segoe UI", Font.BOLD, 11));
             FontMetrics fm = g2.getFontMetrics();
 
+            // the selected pill glides like the client's wallpaper tabs (All -> Natural): the edge on the side it
+            // is heading leads on a tight spring, the other trails on a loose one - it stretches, lands and
+            // wobbles back to the tab's width
+            float targetL = 4 + selected * seg, targetR = targetL + seg;
+            long now = System.nanoTime();
+            float step = lastFrame == 0 ? 16f : Math.min(100f, (now - lastFrame) / 1e6f);
+            lastFrame = now;
+            if (left == null) {
+                left = new Spring(300f, 26f, targetL);
+                right = new Spring(300f, 26f, targetR);
+            }
+            boolean toRight = targetL > left.value;
+            left.tune(toRight ? 130f : 320f, toRight ? 19f : 25f);
+            right.tune(toRight ? 320f : 130f, toRight ? 25f : 19f);
+            float pl = left.update(targetL, step), pr = right.update(targetR, step);
+            boolean moving = Math.abs(pl - targetL) > 0.05f || Math.abs(pr - targetR) > 0.05f
+                    || Math.abs(left.velocity) > 0.5f || Math.abs(right.velocity) > 0.5f;
+            if (moving) {
+                if (!anim.isRunning()) anim.start();
+            } else if (anim.isRunning()) anim.stop();
+
             for (int i = 0; i < labels.length; i++) {
                 float x = 4 + i * seg;
-                boolean on = i == selected;
-
-                if (on) {
-                    RoundRectangle2D chip = new RoundRectangle2D.Float(x, 4, seg, h - 8, 8, 8);
-                    g2.setColor(new Color(ACCENT.getRed(), ACCENT.getGreen(), ACCENT.getBlue(), 45));
-                    g2.fill(chip);
-                    g2.setColor(alpha(ACCENT, 170));
-                    g2.draw(chip);
-                } else if (i == hovered) {
+                if (i == hovered && i != selected) {
                     g2.setColor(new Color(255, 255, 255, 12));
-                    g2.fill(new RoundRectangle2D.Float(x, 4, seg, h - 8, 8, 8));
+                    g2.fill(new RoundRectangle2D.Float(x, 4, seg, h - 8, h - 8, h - 8));
                 }
+            }
+            float pw = Math.max(h - 8, pr - pl);
+            RoundRectangle2D chip = new RoundRectangle2D.Float(pl, 4, pw, h - 8, h - 8, h - 8);
+            g2.setColor(new Color(ACCENT.getRed(), ACCENT.getGreen(), ACCENT.getBlue(), 55));
+            g2.fill(chip);
+            g2.setColor(alpha(ACCENT, 180));
+            g2.draw(chip);
 
-                g2.setColor(on ? TEXT : TEXT_DIM);
+            for (int i = 0; i < labels.length; i++) {
+                float x = 4 + i * seg;
+                // how much of this tab the moving pill covers: its text brightens as the pill arrives under it
+                float covered = Math.max(0f, Math.min(x + seg, pl + pw) - Math.max(x, pl)) / seg;
+                g2.setColor(mix(TEXT_DIM, TEXT, Math.min(1f, covered)));
                 g2.drawString(labels[i], x + (seg - fm.stringWidth(labels[i])) / 2f,
                         h / 2f + (fm.getAscent() - fm.getDescent()) / 2f);
             }
             g2.dispose();
+        }
+
+        private Spring left, right;
+        private long lastFrame;
+        /** Repaints while the pill is still moving, stops once it has settled. */
+        private final Timer anim = new Timer(16, e -> repaint());
+
+        private static Color mix(Color a, Color b, float t) {
+            t = Math.max(0f, Math.min(1f, t));
+            return new Color(Math.round(a.getRed() + (b.getRed() - a.getRed()) * t),
+                    Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
+                    Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t),
+                    Math.round(a.getAlpha() + (b.getAlpha() - a.getAlpha()) * t));
+        }
+    }
+
+    /** A damped spring (the client's Spring): pulled to its target with momentum - eases in, overshoots, settles. */
+    static final class Spring {
+        float value, velocity;
+        private float stiffness, damping;
+
+        Spring(float stiffness, float damping, float start) {
+            this.stiffness = stiffness;
+            this.damping = damping;
+            this.value = start;
+        }
+
+        Spring tune(float stiffness, float damping) {
+            this.stiffness = stiffness;
+            this.damping = damping;
+            return this;
+        }
+
+        float update(float target, float deltaMs) {
+            float dt = Math.min(deltaMs, 100f) / 1000f;
+            int steps = Math.max(1, (int) Math.ceil(dt / 0.004f));
+            float hs = dt / steps;
+            for (int i = 0; i < steps; i++) {
+                float accel = stiffness * (target - value) - damping * velocity;
+                velocity += accel * hs;
+                value += velocity * hs;
+            }
+            return value;
         }
     }
 

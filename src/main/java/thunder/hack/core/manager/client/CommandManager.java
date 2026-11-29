@@ -22,8 +22,6 @@ public class CommandManager implements IManager {
     private final List<Command> commands = new ArrayList<>();
 
     public CommandManager() {
-        add(new RpcCommand());
-        add(new KitCommand());
         add(new GpsCommand());
         add(new CfgCommand());
         add(new RctCommand());
@@ -51,7 +49,6 @@ public class CommandManager implements IManager {
         add(new WayPointCommand());
         add(new TabParseCommand());
         add(new BlockESPCommand());
-        add(new BuildCommand());
         add(new AnimCommand());
         add(new BenchMarkCommand());
         add(new HorseSpeedCommand());

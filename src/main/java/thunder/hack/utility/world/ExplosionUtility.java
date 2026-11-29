@@ -72,7 +72,7 @@ public final class ExplosionUtility {
         if (!target.isSpectator() && !target.isInvulnerable()) {
             double distExposure = (float) target.squaredDistanceTo(explosionPos) / 144.;
             if (distExposure <= 1.0) {
-                terrainIgnore = ModuleManager.autoCrystal.ignoreTerrain.getValue();
+                terrainIgnore = true /* terrain ignored (the old AutoCrystal default) */;
                 double exposure = getExposure(explosionPos, target.getBoundingBox(), optimized);
                 terrainIgnore = false;
                 double finalExposure = (1.0 - distExposure) * exposure;
@@ -92,7 +92,7 @@ public final class ExplosionUtility {
 
                 if (toDamage <= 0f) toDamage = 0f;
                 else {
-                    float protAmount = ModuleManager.autoCrystal.assumeBestArmor.getValue() ? 32f : getProtectionAmount(thunder.hack.utility.player.InventoryUtility.getArmor(target));
+                    float protAmount = false ? 32f : getProtectionAmount(thunder.hack.utility.player.InventoryUtility.getArmor(target));
 
                     if (protAmount > 0)
                         toDamage = DamageUtil.getInflictedDamage(toDamage, protAmount);
@@ -121,7 +121,7 @@ public final class ExplosionUtility {
         if (!target.isSpectator() && !target.isInvulnerable()) {
             double distExposure = predict.getCenter().add(0, -0.9, 0).squaredDistanceTo(explosionPos) / 144.;
             if (distExposure <= 1.0) {
-                terrainIgnore = ModuleManager.autoCrystal.ignoreTerrain.getValue();
+                terrainIgnore = true /* terrain ignored (the old AutoCrystal default) */;
                 double exposure = getExposure(explosionPos, predict, optimized);
                 terrainIgnore = false;
                 double finalExposure = (1.0 - distExposure) * exposure;
@@ -141,7 +141,7 @@ public final class ExplosionUtility {
 
                 if (toDamage <= 0f) toDamage = 0f;
                 else {
-                    float protAmount = ModuleManager.autoCrystal.assumeBestArmor.getValue() ? 32f : getProtectionAmount(thunder.hack.utility.player.InventoryUtility.getArmor(target));
+                    float protAmount = false ? 32f : getProtectionAmount(thunder.hack.utility.player.InventoryUtility.getArmor(target));
 
                     if (protAmount > 0) toDamage = DamageUtil.getInflictedDamage(toDamage, protAmount);
                 }
@@ -201,7 +201,7 @@ public final class ExplosionUtility {
         if (!target.isSpectator() && !target.isInvulnerable()) {
             double distExposure = target.squaredDistanceTo(explosionPos) / 144.;
             if (distExposure <= 1.0) {
-                terrainIgnore = ModuleManager.autoCrystal.ignoreTerrain.getValue();
+                terrainIgnore = true /* terrain ignored (the old AutoCrystal default) */;
                 double exposure = getExposureGhost(explosionPos, target, bp);
                 terrainIgnore = false;
                 double finalExposure = (1.0 - distExposure) * exposure;
@@ -224,7 +224,7 @@ public final class ExplosionUtility {
 
                 if (toDamage <= 0f) toDamage = 0f;
                 else {
-                    float protAmount = ModuleManager.autoCrystal.assumeBestArmor.getValue() ? 32f : getProtectionAmount(thunder.hack.utility.player.InventoryUtility.getArmor(target));
+                    float protAmount = false ? 32f : getProtectionAmount(thunder.hack.utility.player.InventoryUtility.getArmor(target));
 
                     if (protAmount > 0) toDamage = DamageUtil.getInflictedDamage(toDamage, protAmount);
                 }
@@ -279,7 +279,7 @@ public final class ExplosionUtility {
                     double o = MathHelper.lerp(l, box.minY, box.maxY);
                     double p = MathHelper.lerp(m, box.minZ, box.maxZ);
                     Vec3d vec3d = new Vec3d(n, o, p);
-                    if (raycast(vec3d, source, ModuleManager.autoCrystal.ignoreTerrain.getValue()) == HitResult.Type.MISS)
+                    if (raycast(vec3d, source, true /* terrain ignored (the old AutoCrystal default) */) == HitResult.Type.MISS)
                         ++miss;
                     ++hit;
                 }
@@ -303,7 +303,7 @@ public final class ExplosionUtility {
                     double o = MathHelper.lerp(l, box.minY, box.maxY);
                     double p = MathHelper.lerp(m, box.minZ, box.maxZ);
                     Vec3d vec3d = new Vec3d(n + 0.045454555306552624, o, p + 0.045454555306552624);
-                    if (raycast(vec3d, source, ModuleManager.autoCrystal.ignoreTerrain.getValue()) == HitResult.Type.MISS)
+                    if (raycast(vec3d, source, true /* terrain ignored (the old AutoCrystal default) */) == HitResult.Type.MISS)
                         ++i;
                     ++j;
                 }

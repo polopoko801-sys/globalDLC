@@ -110,7 +110,8 @@ public class AutoArmor extends Module {
                 if (!InventoryUtility.isElytraUsable(is))
                     return 0;
 
-                boolean ePlus = elytraPriority.is(ElytraPriority.ElytraPlus) && (ModuleManager.elytraRecast.isEnabled() || ModuleManager.elytraPlus.isEnabled());
+                // ElytraPlus / ElytraRecast are gone: the "ElytraPlus" priority now means "while gliding"
+                boolean ePlus = elytraPriority.is(ElytraPriority.ElytraPlus) && mc.player.isGliding();
                 boolean ignore = elytraPriority.is(ElytraPriority.Ignore) && InventoryUtility.isElytra(mc.player.getInventory().getStack(38));
 
                 if (ePlus || ignore || elytraPriority.is(ElytraPriority.Always))

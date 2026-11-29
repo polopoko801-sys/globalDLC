@@ -4,8 +4,6 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.RunArgs;
 import net.minecraft.client.gui.screen.Overlay;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
-import net.minecraft.client.network.ServerInfo;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.util.Icons;
 import net.minecraft.client.util.MacWindowUtil;
@@ -62,17 +60,6 @@ public abstract class MixinMinecraftClient {
 
     @Shadow
     public abstract void setScreen(@Nullable Screen screen);
-
-    @Unique
-    private String[] shittyServers = {
-            "mineblaze",
-            "musteryworld",
-            "dexland",
-            "masedworld",
-            "vimeworld",
-            "hypemc",
-            "vimemc"
-    };
 
     @Inject(method = "<init>", at = @At("TAIL"))
     void postWindowInit(RunArgs args, CallbackInfo ci) {
@@ -150,24 +137,6 @@ public abstract class MixinMinecraftClient {
         EventScreen event = new EventScreen(screen);
         ThunderHack.EVENT_BUS.post(event);
         if (event.isCancelled() || (ClickGUI.close && screen == null)) ci.cancel();
-    }
-
-    @Inject(method = "setScreen", at = @At("RETURN"))
-    public void setScreenHookPost(Screen screen, CallbackInfo ci) {
-        if (Module.fullNullCheck()) return;
-        if (screen instanceof MultiplayerScreen mScreen && ModuleManager.antiServerAdd.isEnabled() && mScreen.getServerList() != null) {
-            for (int i = 0; i < mScreen.getServerList().size(); i++) {
-                ServerInfo info = mScreen.getServerList().get(i);
-                for (String server : shittyServers) {
-                    if (info != null && info.address != null && info.address.toLowerCase().contains(server.toLowerCase())) {
-                        mScreen.getServerList().remove(info);
-                        mScreen.getServerList().saveFile();
-                        setScreen(screen);
-                        break;
-                    }
-                }
-            }
-        }
     }
 
     @Redirect(method = "<init>", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/Window;setIcon(Lnet/minecraft/resource/ResourcePack;Lnet/minecraft/client/util/Icons;)V"))

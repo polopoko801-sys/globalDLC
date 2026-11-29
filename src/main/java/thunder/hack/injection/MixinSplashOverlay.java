@@ -40,7 +40,7 @@ public abstract class MixinSplashOverlay {
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true)
     public void render(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
-        if(ModuleManager.unHook.isEnabled() || !ClientSettings.customLoadingScreen.getValue())
+        if(!ClientSettings.customLoadingScreen.getValue())
             return;
 
         // Our screen replaces the vanilla one entirely, so anything it cannot draw has to hand the frame

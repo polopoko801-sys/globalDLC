@@ -28,7 +28,6 @@ import thunder.hack.ThunderHack;
 import thunder.hack.core.manager.client.ModuleManager;
 import thunder.hack.features.modules.Module;
 import thunder.hack.features.modules.client.ClientSettings;
-import thunder.hack.features.modules.player.NoEntityTrace;
 import thunder.hack.utility.math.FrameRateCounter;
 import thunder.hack.utility.render.BlockAnimationUtility;
 import thunder.hack.utility.render.Render3DEngine;
@@ -170,21 +169,6 @@ public abstract class MixinGameRenderer {
             mc.crosshairTarget = Managers.PLAYER.getRtxTarget(ModuleManager.freeCam.getFakeYaw(), ModuleManager.freeCam.getFakePitch(), ModuleManager.freeCam.getFakeX(), ModuleManager.freeCam.getFakeY(), ModuleManager.freeCam.getFakeZ());
         }
     }
-
-    // 1.21.11: GameRenderer.findCrosshairTarget removed (raycast logic inlined into updateCrosshairTarget).
-    // Disabled -> NoEntityTrace needs a new hook.
-    /*
-    @Inject(method = "findCrosshairTarget", at = @At("HEAD"), cancellable = true)
-    private void findCrosshairTargetHook(Entity camera, double blockInteractionRange, double entityInteractionRange, float tickDelta, CallbackInfoReturnable<HitResult> cir) {
-        if (ModuleManager.noEntityTrace.isEnabled() && (mc.player.getMainHandStack().isIn(net.minecraft.registry.tag.ItemTags.PICKAXES) || !NoEntityTrace.ponly.getValue())) {
-            if (mc.player.getMainHandStack().isIn(net.minecraft.registry.tag.ItemTags.SWORDS) && NoEntityTrace.noSword.getValue()) return;
-            double d = Math.max(blockInteractionRange, entityInteractionRange);
-            Vec3d vec3d = camera.getCameraPosVec(tickDelta);
-            HitResult hitResult = camera.raycast(d, tickDelta, false);
-            cir.setReturnValue(ensureTargetInRangeCustom(hitResult, vec3d, blockInteractionRange));
-        }
-    }
-    */
 
     // 1.21.11: getBasicProjectionMatrix(double)->(float); zoom fields removed.
     @Inject(method = "getBasicProjectionMatrix", at = @At("TAIL"), cancellable = true)

@@ -166,7 +166,7 @@ public final class Store {
 
     /**
      * Tworzy na pulpicie plik .vbs dla danego UID. Po dwukliku odpala
-     * ThunderInjector.jar z tym UID jako argumentem (auto-login, bez terminala).
+     * GlobalDLCInjector.jar (jedyny injector) - bez terminala.
      */
     public static File writeUidFile(License l) {
         File dir = desktopDir();
@@ -177,7 +177,7 @@ public final class Store {
                 "' Klik 2x = otwiera injector zalogowany tym UID, bez terminala.\r\n" +
                 "Set sh = CreateObject(\"WScript.Shell\")\r\n" +
                 "sh.CurrentDirectory = \"" + injDir + "\"\r\n" +
-                "sh.Run \"javaw -jar \"\"ThunderInjector.jar\"\" " + l.uid + "\", 0, False\r\n";
+                "sh.Run \"javaw -jar \"\"GlobalDLCInjector.jar\"\"\", 0, False\r\n";
         try {
             Files.writeString(f.toPath(), content, StandardCharsets.UTF_8);
             return f;

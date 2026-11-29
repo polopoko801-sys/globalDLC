@@ -371,7 +371,9 @@ public class JumpCircles extends Module {
                 // only a real jump: leaving the ground while rising, not walking off a ledge
                 boolean rising = pl.getY() - pl.lastY > 0.02 || (pl == mc.player && pl.getVelocity().y > 0.1);
                 if (rising)
-                    classicCircles.add(new ClassicCircle(new Vec3d(pl.getX(), Math.floor(pl.lastY) + 0.03, pl.getZ()), new thunder.hack.utility.Timer()));
+                    // the exact surface jumped from (lastY = the last tick on the ground): floor() put the ring a
+                    // whole block down on slabs, paths, farmland, soul sand, snow - under the surface, cut by it
+                    classicCircles.add(new ClassicCircle(new Vec3d(pl.getX(), pl.lastY + 0.03, pl.getZ()), new thunder.hack.utility.Timer()));
                 classicCache.remove(pl);
             }
         });

@@ -18,7 +18,8 @@ final class Roles {
     }
 
     static final String OWNER = "👑 Właściciel", MOD = "🔨 Moderator", SUPPORT = "🎧 Support", SELLER = "💎 Seller",
-            CUSTOMER = "⭐ Klient", PARTNER = "🤝 Partner", MEDIA = "🎥 Media", VERIFIED = "✅ Zweryfikowany";
+            CUSTOMER = "⭐ Klient", PARTNER = "🤝 Partner", MEDIA = "🎥 Media", VERIFIED = "✅ Zweryfikowany",
+            CONFIG = "⚙️ Config";
 
     private record Def(String name, int color, boolean hoist) {
     }
@@ -31,6 +32,7 @@ final class Roles {
             new Def(SELLER, 0x9B59B6, true),
             new Def(CUSTOMER, 0x2ECC71, true),
             new Def(PARTNER, 0x1ABC9C, true),
+            new Def(CONFIG, 0x00BCD4, true),
             new Def(MEDIA, 0xE91E63, true),
             new Def(VERIFIED, 0x95A5A6, false));
 
@@ -60,6 +62,11 @@ final class Roles {
         Guild g = e.getGuild();
         if (g == null) return;
         e.deferReply(true).queue();
+        LicenseCommands.offThread(() -> build(e, g));
+    }
+
+    /** The roles themselves - runs on a worker thread, never on JDA's event thread. */
+    private static void build(SlashCommandInteractionEvent e, Guild g) {
         List<String> made = new ArrayList<>(), had = new ArrayList<>();
         try {
             for (Def d : RANKS) {

@@ -38,21 +38,48 @@ if exist out\client.jar (
     echo [UWAGA] Brak jara klienta w ..\build\libs - injector uzyje fallbacku.
 )
 
+REM --- agent wstrzykiwany do DZIALAJACEGO Minecrafta (Attach API) ---
+REM Osobny katalog i osobny jar: agent musi miec wlasny manifest Agent-Class,
+REM a jego klasy nie moga sie mieszac z klasami aplikacji.
+if exist out-agent rmdir /s /q out-agent
+mkdir out-agent
+REM --release 21: agent dziala W SRODKU Minecrafta (Java 21) - klasy pod nowsza Jave zostalyby odrzucone
+javac --release 21 -encoding UTF-8 -d out-agent src-agent\dlc\*.java
+if errorlevel 1 (
+    echo [BLAD] Kompilacja agenta nie powiodla sie.
+    %HOLD%
+    exit /b 1
+)
+echo Agent-Class: dlc.DlcAgent> out-agent\manifest.txt
+echo Can-Retransform-Classes: true>> out-agent\manifest.txt
+jar cfm out\agent.jar out-agent\manifest.txt -C out-agent .
+if errorlevel 1 (
+    echo [BLAD] Nie zapisano out\agent.jar
+    %HOLD%
+    exit /b 1
+)
+echo [OK] Zbudowano agenta: out\agent.jar
+
 REM Kazdy jar sprawdzany osobno: otwarta aplikacja trzyma swoj plik i jar sie na nim wywala.
 REM Bez tego skrypt wypisywal stos bledu, a zaraz pod nim "[OK] Zbudowano" - czyli klamal.
 set "FAILED="
 
-echo Main-Class: ThunderInjector> out\mi.txt
-jar cfm ThunderInjector.jar out\mi.txt -C out .
-if errorlevel 1 set "FAILED=!FAILED! ThunderInjector.jar"
+REM (stary ThunderInjector.jar nie jest juz budowany - jedynym injectorem jest GlobalDLCInjector.jar;
+REM  klasa ThunderInjector zostaje w zrodlach, bo nowy injector bierze z niej elementy wygladu)
 
 REM GlobalDLC App tez niesie klienta: stempluje go UID-em przy eksporcie.
+REM Injector do wstrzykiwania w dzialajaca gre (osobne, male okno).
+echo Main-Class: GlobalDLCInjector> out\mj.txt
+jar cfm GlobalDLCInjector.jar out\mj.txt -C out .
+if errorlevel 1 set "FAILED=!FAILED! GlobalDLCInjector.jar"
+
 echo Main-Class: GlobalDLCApp> out\mg.txt
 jar cfm GlobalDLCApp.jar out\mg.txt -C out .
 if errorlevel 1 set "FAILED=!FAILED! GlobalDLCApp.jar"
 
-REM Panel admina i Watch nie potrzebuja klienta - usun go przed pakowaniem
+REM Panel admina i Watch nie potrzebuja klienta ani agenta - usun je przed pakowaniem
 if exist out\client.jar del /q out\client.jar
+if exist out\agent.jar del /q out\agent.jar
 echo Main-Class: ThunderAdmin> out\ma.txt
 jar cfm ThunderAdmin.jar out\ma.txt -C out .
 if errorlevel 1 set "FAILED=!FAILED! ThunderAdmin.jar"
@@ -68,5 +95,5 @@ if defined FAILED (
     %HOLD%
     exit /b 1
 )
-echo [OK] Zbudowano ThunderInjector.jar i GlobalDLCApp.jar (z wbudowanym klientem), ThunderAdmin.jar oraz ThunderWatch.jar
+echo [OK] Zbudowano GlobalDLCInjector.jar i GlobalDLCApp.jar (z wbudowanym klientem i agentem), ThunderAdmin.jar oraz ThunderWatch.jar
 %HOLD%

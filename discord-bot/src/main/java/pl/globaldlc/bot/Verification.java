@@ -1,6 +1,7 @@
 package pl.globaldlc.bot;
 
 import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.entities.emoji.Emoji;
@@ -59,17 +60,28 @@ public final class Verification extends ListenerAdapter {
             e.reply("❌ Zła odpowiedź - kliknij **Zweryfikuj się** i spróbuj jeszcze raz.").setEphemeral(true).queue();
             return;
         }
-        Role verified = Roles.find(e.getGuild(), Roles.VERIFIED);
-        if (verified == null) {
-            e.reply("Weryfikacja nie jest jeszcze ustawiona - napisz do administracji.").setEphemeral(true).queue();
-            return;
-        }
-        e.getGuild().addRoleToMember(e.getUser(), verified).queue(
-                ok -> {
-                    e.reply("✅ Zweryfikowano! Masz teraz dostęp do całego serwera.").setEphemeral(true).queue();
-                    // no join events (members intent off): greet them now instead
-                    if (!Welcome.onJoin) Welcome.greet(e.getGuild(), e.getUser());
-                },
-                err -> e.reply("Nie mogę nadać rangi - rola bota musi być nad rangą ✅ Zweryfikowany.").setEphemeral(true).queue());
+        // correct answer: finish the job on a worker thread (role creation blocks, and JDA's event thread
+        // must not wait on a REST call). The role is created on demand - a fresh server that never ran
+        // /stworz-rangi used to dead-end here with "napisz do administracji" right after the right answer.
+        Guild guild = e.getGuild();
+        var user = e.getUser();
+        e.deferReply(true).queue(done -> {
+            var hook = e.getHook();
+            LicenseCommands.offThread(() -> {
+                Role verified;
+                try {
+                    verified = Roles.find(guild, Roles.VERIFIED);
+                    if (verified == null) verified = Roles.ensure(guild, Roles.VERIFIED);
+                    guild.addRoleToMember(user, verified).complete();
+                } catch (Exception ex) {
+                    hook.sendMessage("Nie mogę nadać rangi - bot potrzebuje uprawnienia **Zarządzanie rolami** "
+                            + "i własnej roli nad **✅ Zweryfikowany**.").setEphemeral(true).queue();
+                    return;
+                }
+                hook.sendMessage("✅ Zweryfikowano! Masz teraz dostęp do całego serwera.").setEphemeral(true).queue();
+                // no join events (members intent off): greet them now instead
+                if (!Welcome.onJoin) Welcome.greet(guild, user);
+            });
+        });
     }
 }

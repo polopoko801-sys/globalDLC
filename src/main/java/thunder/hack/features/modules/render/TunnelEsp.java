@@ -6,15 +6,22 @@ import net.minecraft.util.math.Box;
 import thunder.hack.features.modules.Module;
 import thunder.hack.setting.Setting;
 import thunder.hack.setting.impl.ColorSetting;
-import thunder.hack.utility.Timer;
 import thunder.hack.utility.render.Render2DEngine;
 import thunder.hack.utility.render.Render3DEngine;
 
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Function;
 
+/**
+ * Highlights dug tunnels: straight corridors one block wide, 1 or 2 high, with solid floor, ceiling and walls -
+ * the shape players leave behind, which caves almost never have. Runs of at least {@code MinLength} blocks are
+ * drawn as one box each.
+ *
+ * <p>Fixed: it only looked between y 0 and 120 (1.21 goes down to -64, where most tunnels are); it filled the
+ * list on a background thread while the frame was drawing it, so drawing threw and nothing showed; and the list
+ * only ever grew. Now every scan builds a fresh list and swaps it in whole.
+ */
 public class TunnelEsp extends Module {
     public TunnelEsp() {
         super("TunnelEsp", Category.RENDER);
@@ -23,156 +30,104 @@ public class TunnelEsp extends Module {
     private final Setting<ColorSetting> color = new Setting<>("Color", new ColorSetting(new Color(0xAE8A8AF6, true)));
     public Setting<Boolean> box = new Setting<>("Box", true);
     public Setting<Boolean> outline = new Setting<>("Outline", true);
-    List<Box> renderBoxes = new ArrayList<>();
-    private Timer delayTimer = new Timer();
+    private final Setting<Integer> range = new Setting<>("Range", 96, 16, 192);
+    private final Setting<Integer> minY = new Setting<>("MinY", -64, -64, 320);
+    private final Setting<Integer> maxY = new Setting<>("MaxY", 80, -64, 320);
+    private final Setting<Integer> minLength = new Setting<>("MinLength", 5, 3, 32);
 
-    // 1.21.11: projected screen-space draw — the 3D fill/outline queues double-rotate on this version.
+    /** The last finished scan; replaced whole, never edited while it may be drawn. */
+    private volatile List<Box> tunnels = List.of();
+    private long lastScan;
+    private volatile boolean scanning;
+
     public void onRender2D(DrawContext context) {
         if (mc.world == null || mc.options.hudHidden) return;
-        try {
-            Color base = color.getValue().getColorObject();
-            Color top = Render2DEngine.injectAlpha(base, base.getAlpha());
-            Color bottom = Render2DEngine.injectAlpha(base, (int) (base.getAlpha() * 0.25f));
-            Color line = Render2DEngine.injectAlpha(base, 255);
-
-            for (Box box_ : renderBoxes) {
-                // рандомные генерации
-                if (box_.getLengthZ() < 5 && box_.getLengthX() < 5)
-                    continue;
-
-                Render3DEngine.drawProjectedBox(context, box_, top, bottom, line, 2f, box.getValue(), outline.getValue());
+        Color base = color.getValue().getColorObject();
+        Color top = Render2DEngine.injectAlpha(base, base.getAlpha());
+        Color bottom = Render2DEngine.injectAlpha(base, (int) (base.getAlpha() * 0.25f));
+        Color line = Render2DEngine.injectAlpha(base, 255);
+        for (Box b : tunnels) {
+            try {
+                Render3DEngine.drawProjectedBox(context, b, top, bottom, line, 2f, box.getValue(), outline.getValue());
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
         }
     }
 
     @Override
     public void onEnable() {
-        renderBoxes.clear();
+        tunnels = List.of();
+        lastScan = 0;
     }
 
     @Override
     public void onThread() {
-        if (delayTimer.passedMs(2000)) {
-            for (int x = (int) (mc.player.getX() - 128); x < mc.player.getX() + 128; ++x) {
-                for (int z = (int) (mc.player.getZ() - 128); z < mc.player.getZ() + 128; ++z) {
-                    for (int y = 0; y < 121; ++y) {
-                        BlockPos bp = new BlockPos(x, y, z);
+        if (mc.world == null || mc.player == null || scanning) return;
+        if (System.currentTimeMillis() - lastScan < 2500) return;
+        scanning = true;
+        try {
+            tunnels = scan();
+        } catch (Exception ignored) {
+            // a chunk unloading mid-scan - the next pass picks it up
+        } finally {
+            lastScan = System.currentTimeMillis();
+            scanning = false;
+        }
+    }
 
-                        if (one_two(bp) && !alreadyIn(new Box(bp.getX(), bp.getY(), bp.getZ(), bp.getX() + 1, bp.getY() + 2, bp.getZ() + 1))) {
-                            Box renderBox = new Box(bp.getX(), bp.getY(), bp.getZ(), bp.getX() + 1, bp.getY() + 2, bp.getZ() + 1);
-                            renderBoxes.add(getFullBox(renderBox, x, y, z, 1));
+    private List<Box> scan() {
+        int r = range.getValue();
+        int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
+        int y0 = Math.max(minY.getValue(), mc.world.getBottomY() + 1);
+        int y1 = Math.min(maxY.getValue(), mc.world.getTopYInclusive() - 2);
+        int min = minLength.getValue();
+        List<Box> out = new ArrayList<>();
+        // straight runs along X and along Z, measured from where they start (the block before is not part of it)
+        for (int y = y0; y <= y1; y++) {
+            for (int x = px - r; x <= px + r; x++) {
+                for (int z = pz - r; z <= pz + r; z++) {
+                    BlockPos p = new BlockPos(x, y, z);
+                    if (!mc.world.isChunkLoaded(x >> 4, z >> 4)) continue;
+                    for (int axis = 0; axis < 2; axis++) {
+                        int h = tunnelHeight(p, axis);
+                        if (h == 0) continue;
+                        BlockPos prev = axis == 0 ? p.west() : p.north();
+                        if (tunnelHeight(prev, axis) == h) continue; // not the start of the run
+                        int len = 1;
+                        BlockPos q = axis == 0 ? p.east() : p.south();
+                        while (len < 256 && tunnelHeight(q, axis) == h) {
+                            len++;
+                            q = axis == 0 ? q.east() : q.south();
                         }
-
-                        if (one_one(bp) && !alreadyIn(new Box(bp))) {
-                            Box renderBox = new Box(bp);
-                            renderBoxes.add(getFullBox(renderBox, x, y, z, 0));
-                        }
-
-                        /*
-                        if (one_three(bp) && !alreadyIn(new Box(bp.getX(), bp.getY(), bp.getZ(), bp.getX() + 1, bp.getY() + 3, bp.getZ() + 1))) {
-                            Box renderBox = new Box(bp.getX(), bp.getY(), bp.getZ(), bp.getX() + 1, bp.getY() + 3, bp.getZ() + 1);
-                            renderBoxes.add(getFullBox(renderBox, x, y, z, 2));
-                        }
-                         */
+                        if (len < min) continue;
+                        out.add(axis == 0
+                                ? new Box(x, y, z, x + len, y + h, z + 1)
+                                : new Box(x, y, z, x + 1, y + h, z + len));
                     }
                 }
             }
-            delayTimer.reset();
         }
+        return out;
     }
 
-    private Box getFullBox(Box raw, int x, int y, int z, int mode) {
-        BlockPos checkBp1 = new BlockPos(x, y, z + 1);
-
-        Function<BlockPos, Boolean> check = getCheckByMode(mode);
-
-        while (check.apply(checkBp1)) {
-            raw = raw.withMaxZ(raw.maxZ + 1);
-            checkBp1 = checkBp1.south();
+    /**
+     * How high the tunnel is at this block along the axis (0 = along X, 1 = along Z): 1 or 2 when it is a
+     * one-wide corridor with a solid floor, ceiling and both side walls, 0 when it is not a tunnel.
+     */
+    private static int tunnelHeight(BlockPos p, int axis) {
+        if (!air(p) || air(p.down())) return 0;
+        int h = air(p.up()) ? 2 : 1;
+        if (h == 2 && air(p.up(2))) return 0; // taller than 2: a cave or a shaft, not a tunnel
+        for (int i = 0; i < h; i++) {
+            BlockPos at = p.up(i);
+            BlockPos s1 = axis == 0 ? at.north() : at.east();
+            BlockPos s2 = axis == 0 ? at.south() : at.west();
+            if (air(s1) || air(s2)) return 0;
         }
-
-        BlockPos checkBp2 = new BlockPos(x + 1, y, z);
-        while (check.apply(checkBp2)) {
-            raw = raw.withMaxX(raw.maxX + 1);
-            checkBp2 = checkBp2.east();
-        }
-
-        BlockPos checkBp3 = new BlockPos(x, y, z - 1);
-        while (check.apply(checkBp3)) {
-            raw = raw.withMinZ(raw.minZ - 1);
-            checkBp3 = checkBp3.north();
-        }
-
-        BlockPos checkBp4 = new BlockPos(x - 1, y, z);
-        while (check.apply(checkBp4)) {
-            raw = raw.withMinX(raw.minX - 1);
-            checkBp4 = checkBp4.west();
-        }
-
-        return raw;
+        return h;
     }
 
-    private Function<BlockPos, Boolean> getCheckByMode(int mode) {
-        return switch (mode) {
-            case 1 -> TunnelEsp::one_two;
-            case 2 -> TunnelEsp::one_three;
-            default -> TunnelEsp::one_one;
-        };
-    }
-
-    private boolean alreadyIn(Box box) {
-        for (Box box2 : renderBoxes) {
-            if (box.intersects(box2))
-                return true;
-        }
-        return false;
-    }
-
-    //1 x 2 check
-    private static boolean one_three(BlockPos pos) {
-        if (!isAir(pos) || !isAir(pos.up()) || !isAir(pos.up().up())) return false;
-        if (isAir(pos.down()) || isAir(pos.up().up().up())) return false;
-
-        if (isAir(pos.up().north()) && isAir(pos.up().south()))
-            return !isAir(pos.up().east()) && !isAir(pos.up().west());
-
-        if (isAir(pos.up().east()) && isAir(pos.up().west()))
-            return !isAir(pos.up().north()) && !isAir(pos.up().south());
-
-        return false;
-    }
-
-    //1 x 2 check
-    private static boolean one_two(BlockPos pos) {
-        if (!isAir(pos) || !isAir(pos.up())) return false;
-        if (isAir(pos.down()) || isAir(pos.up().up())) return false;
-
-        if (isAir(pos.north()) && isAir(pos.south()) && isAir(pos.up().north()) && isAir(pos.up().south()))
-            return !isAir(pos.east()) && !isAir(pos.west()) && !isAir(pos.up().east()) && !isAir(pos.up().west());
-
-        if (isAir(pos.east()) && isAir(pos.west()) && isAir(pos.up().east()) && isAir(pos.up().west()))
-            return !isAir(pos.north()) && !isAir(pos.south()) && !isAir(pos.up().north()) && !isAir(pos.up().south());
-
-        return false;
-    }
-
-    //1 x 1 check
-    private static boolean one_one(BlockPos pos) {
-        if (!isAir(pos)) return false;
-        if (isAir(pos.down()) || isAir(pos.up())) return false;
-
-        if (isAir(pos.north()) && isAir(pos.south()))
-            return !isAir(pos.east()) && !isAir(pos.west()) && !isAir(pos.up().east()) && !isAir(pos.up().west());
-
-        if (isAir(pos.east()) && isAir(pos.west()))
-            return !isAir(pos.north()) && !isAir(pos.south());
-
-        return false;
-    }
-
-
-    private static boolean isAir(BlockPos bp) {
-        return mc.world.isAir(bp);
+    private static boolean air(BlockPos p) {
+        return mc.world.getBlockState(p).isAir();
     }
 }

@@ -12,7 +12,6 @@ import net.minecraft.util.Identifier;
 import thunder.hack.core.manager.IManager;
 import thunder.hack.core.Managers;
 import thunder.hack.features.modules.client.SoundFX;
-import thunder.hack.features.modules.misc.ChatUtils;
 import thunder.hack.utility.Timer;
 import thunder.hack.utility.math.MathUtility;
 
@@ -217,8 +216,4 @@ public class SoundManager implements IManager {
         playSound(SWIPEOUT_SOUNDEVENT);
     }
 
-    public void playPmSound(ChatUtils.PMSound sound) {
-        if (sound == ChatUtils.PMSound.Default) playSound(PM_SOUNDEVENT);
-        else Managers.SOUND.playSound("pmsound");
-    }
 }
