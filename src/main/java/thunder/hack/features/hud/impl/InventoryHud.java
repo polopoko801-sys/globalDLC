@@ -93,9 +93,8 @@ public class InventoryHud extends HudElement {
 
         // panel: miękki cień -> mrożone szkło -> ramka -> ciało 1px w środku ramki
         Render2DEngine.drawBlurredShadow(context, x, y, width, height, 9, new Color(0, 0, 0, 130));
-        Render2DEngine.drawRoundedBlur(context, x, y, width, height, panelRadius, new Color(255, 255, 255, 14));
-        Render2DEngine.drawRound(context, x, y, width, height, panelRadius, FRAME);
-        Render2DEngine.drawRound(context, x + 1f, y + 1f, width - 2f, height - 2f, Math.max(1f, panelRadius - 1f), BODY);
+        Render2DEngine.drawHudGlass(context, x, y, width, height, panelRadius, 0.9f);
+        Render2DEngine.drawGlassRim(context, x, y, width, height, panelRadius, 1f, 0.45f);
 
         if (showHeader.getValue()) {
             FontRenderers.sf_medium.drawString(context, title.getValue(), x + PADDING + 3f, y + 6f,
@@ -217,7 +216,7 @@ public class InventoryHud extends HudElement {
         float tx = Math.min(Math.max(x, 2f), Math.max(2f, screenWidth - width - 2f));
         float ty = Math.min(y, Math.max(2f, screenHeight - height - 2f));
 
-        Render2DEngine.drawRoundedBlur(context, tx, ty, width, height, 3.5f, new Color(255, 255, 255, 14));
+        Render2DEngine.drawHudGlass(context, tx, ty, width, height, 3.5f, 0.9f);
         Render2DEngine.drawRound(context, tx, ty, width, height, 3.5f, BODY);
         FontRenderers.sf_bold_mini.drawString(context, name, tx + 6f, ty + 3f, Color.WHITE.getRGB());
     }

@@ -50,6 +50,8 @@ public class KillEffect extends Module {
     private final Setting<Boolean> ninjaOnlyMine = new Setting<>("OnlyMyKills", true);
     private final Setting<Boolean> ninjaBlood = new Setting<>("Blood", true, v -> mode.getValue() == Mode.Ninja);
     private final Setting<Boolean> ninjaSmoke = new Setting<>("Smoke", true, v -> mode.getValue() == Mode.Ninja);
+    /** Blood and smoke thrown by the Ninja scene, in percent: 100 is the old amount, above that a real shower. */
+    public final Setting<Integer> ninjaParticles = new Setting<>("Particles", 250, 0, 500, v -> mode.getValue() == Mode.Ninja);
     /** The camera leaves your head and orbits the cut while it plays, like a free cam shot. */
     private final Setting<Boolean> ninjaCinematic = new Setting<>("Cinematic", true);
 

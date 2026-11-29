@@ -46,8 +46,7 @@ public class ItemShader extends Module {
     private final Setting<Integer> mistSize = new Setting<>("MistSize", 26, 6, 64, v -> style.is(Style.Mist));
     private final Setting<Float> mistStrength = new Setting<>("MistStrength", 0.85f, 0.1f, 1.5f, v -> style.is(Style.Mist));
     private final Setting<ColorSetting> mistColor = new Setting<>("MistColor", new ColorSetting(0xFF3CF0D2), v -> style.is(Style.Mist));
-    /** Mist: seconds the wave lingers where the item has been. Above 0 only that wave is drawn (no glow around the still item); 0 = the plain glow. */
-    private final Setting<Float> mistTrail = new Setting<>("MistTrail", 0f, 0f, 1.5f, v -> style.is(Style.Mist));
+
     private final Setting<Boolean> rainbow = new Setting<>("Rainbow", false);
     private final Setting<Float> rainbowSpeed = new Setting<>("RainbowSpeed", 0.5f, 0f, 5f, v -> rainbow.getValue());
     private final Setting<Float> rainbowStrength = new Setting<>("RainbowStrength", 0.25f, 0.05f, 2f, v -> rainbow.getValue());
@@ -125,8 +124,10 @@ public class ItemShader extends Module {
                     mist ? 0f : (plasma ? plasmaAlpha.getValue() : fillAlpha.getValue()) / 255f,
                     plasma ? plasmaType.getValue().ordinal() + 1 : 0, plasmaPhase, plasmaScale.getValue(), plasmaIntensity.getValue(),
                     plasmaColor2.getValue().getColorObject(), plasmaColor3.getValue().getColorObject(),
-                    // the trail fades exponentially, so it is given twice the time to stay clearly visible for MistTrail
-                    mist, mistStrength.getValue(), mistTrail.getValue() * 2f);
+                    // No trail: the mist has to sit on the item and nowhere else. With a lingering history
+                    // the fire left a smear behind every swing of the sword, which read as a stain on the
+                    // screen rather than as a glow around the item.
+                    mist, mistStrength.getValue(), 0f);
             return;
         }
         if (!hudGlow.getValue() || mc.player == null || mc.options.hudHidden || mc.currentScreen != null) return;

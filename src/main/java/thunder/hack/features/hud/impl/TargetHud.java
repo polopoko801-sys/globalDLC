@@ -217,7 +217,8 @@ public class TargetHud extends HudElement {
         float hurtPercent = (target.hurtTime) / 6f;
 
         Render2DEngine.drawBlurredShadow(context, getPosX() - 2, getPosY() - 2, 164, 51, 5, color.getValue().getColorObject());
-        Render2DEngine.drawRect(context, getPosX(), getPosY(), 160, 47, new Color(0x66000000, true));
+        Render2DEngine.drawHudGlass(context, getPosX(), getPosY(), 160, 47, 5f, 0.9f);
+        Render2DEngine.drawGlassRim(context, getPosX(), getPosY(), 160, 47, 5f, 1f, 0.45f);
 
         setBounds(getPosX(), getPosY(), 160, 47);
 

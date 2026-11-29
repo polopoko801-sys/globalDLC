@@ -86,15 +86,12 @@ public class GlobalDLCApp extends GlassFrame {
     private final JPanel pageHost = new JPanel(pages);
     private UI.SegTabs pageTabs;
     private StatusPage statusPage;
-    private BotPage botPage;
 
     public GlobalDLCApp() {
         super("GlobalDLC App", "GLOBALDLC", 1000, 800);
-        installTray();
         setBody(buildBody());
         shortcuts();
         load();
-        watchFiles();
         refreshActive();
     }
 
@@ -121,8 +118,6 @@ public class GlobalDLCApp extends GlassFrame {
             for (String uid : new ArrayList<>(all)) out.add(new String[]{uid, rankOf(uid), isBanned(uid) ? "1" : "0"});
             return out;
         }), "update");
-        botPage = new BotPage(this::say);
-        pageHost.add(botPage, "bot");
         // the live link every running client talks to: releases + bans (see LinkServer)
         LinkServer.start(n -> banned.stream().anyMatch(b -> LinkServer.norm(b).equals(n)),
                 n -> banned.stream().filter(b -> LinkServer.norm(b).equals(n)).map(b -> banReasons.getOrDefault(b, "")).findFirst().orElse(""),
@@ -143,12 +138,11 @@ public class GlobalDLCApp extends GlassFrame {
                 onEdt(() -> { String u = resolveUid(uid); if (u != null) setBan(u, false, null); });
             }
         });
-        pageTabs = new UI.SegTabs(new String[]{"UID-Y", "STATUS", "AKTUALIZACJE", "BOT"}, i -> {
-            pages.show(pageHost, i == 0 ? "uid" : i == 1 ? "status" : i == 2 ? "update" : "bot");
+        pageTabs = new UI.SegTabs(new String[]{"UID-Y", "STATUS", "AKTUALIZACJE"}, i -> {
+            pages.show(pageHost, i == 0 ? "uid" : i == 1 ? "status" : "update");
             if (i == 1) statusPage.refresh();
-            if (i == 3) botPage.refresh();
         });
-        pageTabs.setPreferredSize(new Dimension(560, 38));
+        pageTabs.setPreferredSize(new Dimension(440, 38));
         mid.add(left(pageTabs), BorderLayout.NORTH);
         mid.add(pageHost, BorderLayout.CENTER);
         body.add(mid, BorderLayout.CENTER);
@@ -600,7 +594,7 @@ public class GlobalDLCApp extends GlassFrame {
         return null;
     }
 
-    /** Bans (with a reason) or unbans; used by the list menu. */
+    /** Bans (with a reason) or unbans; used by the list menu and by the in-game GlobalPanel. */
     private void setBan(String uid, boolean ban, String reason) {
         if (!ban) {
             if (!banned.remove(uid)) return;
@@ -664,7 +658,7 @@ public class GlobalDLCApp extends GlassFrame {
         for (Map.Entry<String, Path> t : targets.entrySet()) {
             try {
                 clearSiblings(t.getValue());
-                stampClient(t.getValue().resolve("GlobalDLC.jar"), uid); // plain name in the launcher - the UID is inside
+                stampClient(t.getValue().resolve("GlobalDLC-" + uid.replace("CLOUDAN-", "") + ".jar"), uid);
                 ok.add(t.getKey());
             } catch (Exception e) {
                 bad.add(t.getKey() + " (gra otwarta?)");
@@ -1211,38 +1205,6 @@ public class GlobalDLCApp extends GlassFrame {
     /* Storage                                                             */
     /* ------------------------------------------------------------------ */
 
-    /** Newest change time of the UID files this app shares with the Discord bot, at the last load. */
-    private long filesStamp = -1L;
-
-    private long filesStamp() {
-        long newest = 0L;
-        for (Path p : new Path[]{STORE, RANKS, BANNED, BAN_REASONS}) {
-            try {
-                if (Files.exists(p)) newest = Math.max(newest, Files.getLastModifiedTime(p).toMillis());
-            } catch (IOException ignored) {
-            }
-        }
-        return newest;
-    }
-
-    /**
-     * The Discord bot (discord-bot/) writes the same files - a licence made with /stworz, a ban when one runs
-     * out. Checked every 2 s; when they changed the lists are read again, so the UID list and the bans the
-     * LinkServer hands every client are current without restarting the app.
-     */
-    private void watchFiles() {
-        filesStamp = filesStamp();
-        javax.swing.Timer t = new javax.swing.Timer(2000, e -> {
-            long now = filesStamp();
-            if (now != filesStamp) {
-                filesStamp = now;
-                load();
-            }
-        });
-        t.setRepeats(true);
-        t.start();
-    }
-
     private void load() {
         // A set, because importing the same file twice should not leave you with two of everything; the
         // order is kept so the newest stays at the top where it was put.
@@ -1394,45 +1356,6 @@ public class GlobalDLCApp extends GlassFrame {
 
     private void say(String message) {
         status.setText(new SimpleDateFormat("HH:mm:ss").format(new Date()) + "  " + message);
-    }
-
-    /**
-     * Closing the window must not stop the panel: the client asks it about bans, HWID and updates, and the Discord
-     * bot's download links are served by it. The window hides to the tray (icon next to the clock); "Zakończ" there
-     * really quits.
-     */
-    private void installTray() {
-        setDefaultCloseOperation(HIDE_ON_CLOSE);
-        if (!SystemTray.isSupported()) return;
-        try {
-            PopupMenu menu = new PopupMenu();
-            MenuItem open = new MenuItem("Otworz");
-            open.addActionListener(e -> showWindow());
-            MenuItem quit = new MenuItem("Zakoncz (bany i pobieranie przestana dzialac)");
-            quit.addActionListener(e -> System.exit(0));
-            menu.add(open);
-            menu.addSeparator();
-            menu.add(quit);
-            java.util.List<Image> icons = getIconImages();
-            Image img = icons.isEmpty() ? new java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB) : icons.get(Math.min(2, icons.size() - 1));
-            TrayIcon tray = new TrayIcon(img, "GlobalDLC App - panel dziala", menu);
-            tray.setImageAutoSize(true);
-            tray.addActionListener(e -> showWindow());
-            SystemTray.getSystemTray().add(tray);
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void showWindow() {
-        setVisible(true);
-        setState(Frame.NORMAL);
-        toFront();
-    }
-
-    @Override
-    protected void closeRequested() {
-        // hide, keep the server running
-        setVisible(false);
     }
 
     public static void main(String[] args) {

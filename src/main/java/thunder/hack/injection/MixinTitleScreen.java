@@ -39,8 +39,9 @@ public class MixinTitleScreen extends Screen {
         if (ThunderHack.isOutdated && !FabricLoader.getInstance().isDevelopmentEnvironment()) {
             mc.setScreen(new ConfirmScreen(
                     confirm -> {
-                        if (confirm) Util.getOperatingSystem().open(URI.create("https://github.com/Pan4ur/ThunderHack-Recode/releases/download/latest/thunderhack-1.7.jar/"));
-                        else mc.stop();
+                        // The client does not open a browser: the player decides what to do with the news that
+                        // this build is old, and neither button launches anything.
+                        if (!confirm) mc.stop();
                     },
                     Text.of(Formatting.RED + "You are using an outdated version of Gombal Recode"), Text.of("Please update to the latest release"), Text.of("Download"), Text.of("Quit Game")));
             return;

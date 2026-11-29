@@ -140,6 +140,10 @@ public abstract class MixinGameRenderer {
         if ((ModuleManager.itemShader != null && ModuleManager.itemShader.wantsOutline())
                 || (ModuleManager.shaders != null && ModuleManager.shaders.wantsHandOutline()))
             thunder.hack.utility.render.ItemOutlineRenderer.captureBefore();
+
+        // HandsShader's glass mode hides the hand, so it needs this same frame - the one without it
+        if (ModuleManager.handsShader != null && ModuleManager.handsShader.wantsBackground())
+            thunder.hack.utility.render.HandShaderRenderer.captureBefore();
     }
 
     @Inject(method = "renderWorld", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/GameRenderer;renderHand(FZLorg/joml/Matrix4f;)V", shift = At.Shift.AFTER))

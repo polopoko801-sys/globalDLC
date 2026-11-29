@@ -6,6 +6,7 @@ import net.minecraft.client.render.entity.state.LivingEntityRenderState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import thunder.hack.core.manager.client.ModuleManager;
 import thunder.hack.core.rotation.PlayerRotationController;
@@ -24,6 +25,35 @@ import thunder.hack.core.rotation.PlayerRotationController;
  */
 @Mixin(LivingEntityRenderer.class)
 public abstract class MixinLivingEntityRenderer {
+
+    /**
+     * Character cosmetics replace the vanilla skin instead of drawing over it.
+     *
+     * <p>BK does the same thing by swapping the {@code EntityModel.render} call; on our side the whole model
+     * submission is skipped for that player - body, armour, cape and held items all hang off this one call - and
+     * the Cosmetics module draws the character rig in its place. Players without an equipped character, and
+     * every non-player living entity, go through untouched.
+     */
+    // 1.21.11: render(state, matrices, OrderedRenderCommandQueue, CameraRenderState) - the queue replaced the
+    // vertex consumer provider and the light parameter, so the descriptor has to be spelled out.
+    @Inject(method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/render/state/CameraRenderState;)V",
+            at = @At("HEAD"), cancellable = true)
+    private void thCharacterCosmetics(LivingEntityRenderState state,
+                                      net.minecraft.client.util.math.MatrixStack matrices,
+                                      net.minecraft.client.render.command.OrderedRenderCommandQueue queue,
+                                      net.minecraft.client.render.state.CameraRenderState cameraState,
+                                      CallbackInfo ci) {
+        if (!(state instanceof net.minecraft.client.render.entity.state.PlayerEntityRenderState playerState))
+            return;
+        if (ModuleManager.cosmetics == null || !ModuleManager.cosmetics.drawsCharacters()) return;
+
+        net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
+        if (client.world == null) return;
+        if (!(client.world.getEntityById(playerState.id)
+                instanceof net.minecraft.entity.player.PlayerEntity player)) return;
+        if (thunder.hack.systems.cosmetics.render.CharacterCosmeticRenderer.selected(player) == null) return;
+        ci.cancel();
+    }
 
     @Inject(method = "getMixColor", at = @At("RETURN"), cancellable = true)
     private void thChamsMixColor(LivingEntityRenderState state, CallbackInfoReturnable<Integer> cir) {

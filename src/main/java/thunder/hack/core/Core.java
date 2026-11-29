@@ -10,10 +10,7 @@ import net.minecraft.network.packet.Packet;
 import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.network.packet.s2c.play.GameJoinS2CPacket;
-import net.minecraft.network.packet.s2c.play.GameMessageS2CPacket;
 import net.minecraft.network.packet.s2c.play.PlayerPositionLookS2CPacket;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
@@ -34,7 +31,6 @@ import thunder.hack.utility.Timer;
 import thunder.hack.utility.player.InteractionUtility;
 import thunder.hack.utility.render.Render2DEngine;
 import thunder.hack.utility.render.Render3DEngine;
-import thunder.hack.utility.render.TextureStorage;
 import thunder.hack.utility.render.animation.CaptureMark;
 
 import java.util.*;
@@ -45,10 +41,9 @@ import static thunder.hack.features.modules.Module.mc;
 import static thunder.hack.features.modules.client.ClientSettings.isRu;
 
 public final class Core {
-    public static boolean lockSprint, serverSprint, hold_mouse0, showSkull;
+    public static boolean lockSprint, serverSprint, hold_mouse0;
     public static final Map<String, Identifier> HEADS = new ConcurrentHashMap<>();
     public ArrayList<Packet<?>> silentPackets = new ArrayList<>();
-    private final Timer skullTimer = new Timer();
     private final Timer lastPacket = new Timer();
     private final Timer autoSave = new Timer();
     private final Timer setBackTimer = new Timer();
@@ -121,21 +116,11 @@ public final class Core {
 
     public void onRender2D(DrawContext e) {
         drawGps(e);
-        drawSkull(e);
     }
 
     @EventHandler
     public void onPacketReceive(PacketEvent.Receive e) {
         if (fullNullCheck()) return;
-
-        if (e.getPacket() instanceof GameMessageS2CPacket) {
-            final GameMessageS2CPacket packet = e.getPacket();
-            if (packet.content().getString().contains("skull")) {
-                showSkull = true;
-                skullTimer.reset();
-                mc.world.playSound(mc.player, mc.player.getBlockPos(), SoundEvents.ENTITY_SKELETON_DEATH, SoundCategory.BLOCKS, 1f, 1f);
-            }
-        }
 
         if (e.getPacket() instanceof GameJoinS2CPacket)
             Managers.MODULE.onLogin();
@@ -154,17 +139,6 @@ public final class Core {
                 InteractionUtility.awaiting.remove(bp);
         });
     }*/
-
-    public void drawSkull(DrawContext e) {
-        if (showSkull && !skullTimer.passedMs(3000) && ClientSettings.skullEmoji.getValue()) {
-            int xPos = (int) (mc.getWindow().getScaledWidth() / 2f - 150);
-            int yPos = (int) (mc.getWindow().getScaledHeight() / 2f - 150);
-            float alpha = (1f - (skullTimer.getPassedTimeMs() / 3000f));
-            thunder.hack.utility.render.RSCompat.setShaderColor(1f, 1f, 1f, alpha);
-            e.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, TextureStorage.skull, xPos, yPos, 0, 0, 300, 300, 300, 300);
-            thunder.hack.utility.render.RSCompat.setShaderColor(1f, 1f, 1f, 1f);
-        } else showSkull = false;
-    }
 
     public void drawGps(DrawContext e) {
         if (ThunderHack.gps_position != null) {

@@ -73,9 +73,22 @@ public final class HudListStyle {
     public static void drawRow(@NotNull DrawContext context, @NotNull Style style, float x, float y, float w,
                                @NotNull String main, @Nullable String trail, @NotNull TrailAlign align,
                                int offset, @NotNull Color mainColor) {
+        drawRow(context, style, x, y, w, main, trail, align, offset, mainColor, 1f);
+    }
+
+    /**
+     * Same row, faded by {@code alpha} (0..1) - the whole row, plate and text alike, so a list can slide a row
+     * in or out instead of switching it on.
+     */
+    public static void drawRow(@NotNull DrawContext context, @NotNull Style style, float x, float y, float w,
+                               @NotNull String main, @Nullable String trail, @NotNull TrailAlign align,
+                               int offset, @NotNull Color mainColor, float alpha) {
+        float a = Math.clamp(alpha, 0f, 1f);
+        if (a <= 0.004f) return;
+
         FontRenderer font = font(style);
         float h = rowHeight(style) - 1f;
-        Color accent = HudEditor.getColor(offset);
+        Color accent = fade(HudEditor.getColor(offset), a);
         boolean reverse = style.reverse();
 
         if (style.glow() && style.mode() != Mode.Glass)
@@ -85,24 +98,27 @@ public final class HudListStyle {
         // accent edge, which is why turning glass on made every colour disappear: there was simply nothing
         // coloured left on screen. Now it goes down first and the plate, the edge and the text all land on
         // top of it exactly as they would without it.
-        boolean blurred = style.blur() || HudEditor.hudStyle.is(HudEditor.HudStyle.Blurry);
+        // Glass mode's backdrop is one pane drawn behind the whole stack (ModuleList), so a per-row blur here
+        // would blur the pane that is already there - and with nothing drawn on top it would read as fog.
+        boolean blurred = style.mode() != Mode.Glass
+                && (style.blur() || HudEditor.hudStyle.is(HudEditor.HudStyle.Blurry));
         float radius = style.mode() == Mode.Glass ? 4f : 2f;
         if (blurred)
-            Render2DEngine.drawRoundedBlur(context, x, y, w, h, radius, HudEditor.blurColor.getValue().getColorObject());
+            Render2DEngine.drawHudGlass(context, x, y, w, h, radius, 0.9f);
+            Render2DEngine.drawGlassRim(context, x, y, w, h, radius, 1f, 0.45f);
 
         switch (style.mode()) {
             case Glass -> {
-                // Over a blur the plate is only a tint - a solid fill would hide what was just blurred.
-                Color plate = blurred ? Render2DEngine.injectAlpha(style.rectColor(), 90) : style.rectColor();
-                Render2DEngine.drawRound(context, x, y, w, h, radius, plate);
-                Render2DEngine.drawRound(context, reverse ? x + w - 2.2f : x, y, 2.2f, h, 1.1f, accent);
+                // No per-row plate and no per-row accent edge: the stack is ONE glass pane, drawn by the list
+                // before its rows (see ModuleList), exactly like the Potions / KeyBinds panel. Drawing a plate
+                // per row is what made the ArrayList read as a stack of dark bars instead of glass.
             }
             case ColorRect -> {
-                Render2DEngine.drawRect(context, x, y, w, h, blurred ? Render2DEngine.injectAlpha(accent, 170) : accent);
-                Render2DEngine.drawRect(context, reverse ? x + w : x - 2f, y, 2f, h, style.sideRectColor());
+                Render2DEngine.drawRect(context, x, y, w, h, blurred ? Render2DEngine.injectAlpha(accent, Math.round(170 * a)) : accent);
+                Render2DEngine.drawRect(context, reverse ? x + w : x - 2f, y, 2f, h, fade(style.sideRectColor(), a));
             }
             case ColorText -> {
-                if (!blurred) Render2DEngine.drawRect(context, x, y, w, h, style.rectColor());
+                if (!blurred) Render2DEngine.drawRect(context, x, y, w, h, fade(style.rectColor(), a));
                 Render2DEngine.drawRect(context, reverse ? x + w : x - 2f, y, 2f, h, accent);
             }
         }
@@ -110,7 +126,7 @@ public final class HudListStyle {
         float pad = style.mode() == Mode.Glass ? 6f : 3f;
         float textY = y + (h - font.getFontHeight(main)) / 2f + 0.5f;
         int nameColor = switch (style.mode()) {
-            case Glass, ColorRect -> mainColor.getRGB();
+            case Glass, ColorRect -> fade(mainColor, a).getRGB();
             case ColorText -> accent.getRGB();
         };
 
@@ -120,7 +136,13 @@ public final class HudListStyle {
 
         float trailW = font.getStringWidth(trail);
         float trailX = align == TrailAlign.Right ? x + w - trailW - pad : x + pad + font.getStringWidth(main);
-        int trailColor = style.mode() == Mode.ColorRect ? mainColor.getRGB() : accent.getRGB();
+        int trailColor = style.mode() == Mode.ColorRect ? fade(mainColor, a).getRGB() : accent.getRGB();
         font.drawString(context, trail, trailX, textY, trailColor);
+    }
+
+    /** Scales a colour's own alpha by {@code alpha} (0..1). */
+    private static Color fade(@NotNull Color color, float alpha) {
+        if (alpha >= 0.999f) return color;
+        return Render2DEngine.injectAlpha(color, Math.round(color.getAlpha() * Math.clamp(alpha, 0f, 1f)));
     }
 }

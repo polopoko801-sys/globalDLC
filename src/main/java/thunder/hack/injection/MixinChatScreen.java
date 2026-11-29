@@ -37,6 +37,23 @@ public abstract class MixinChatScreen {
     @Unique
     private long thunderHack$lastFrame;
 
+    /**
+     * The chat itself as liquid glass: one pane under the message history and a pill under the input, drawn
+     * before vanilla puts the text on top. Vanilla's flat grey rectangle behind the lines is exactly what made
+     * the chat the one place in the client without the client's material.
+     */
+    @Inject(method = "render", at = @At("HEAD"))
+    private void thunderHack$chatGlass(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+        int w = context.getScaledWindowWidth();
+        int h = context.getScaledWindowHeight();
+        // The history panel and its bubbles belong to MixinChatHud now, which replaces vanilla's chat render; here
+        // only the input field is left, so the two never draw a panel over each other.
+
+        // BK's input field: INPUT_HEIGHT 20 at INPUT_RADIUS 10, on the same HUD glass the bubbles use.
+        Render2DEngine.drawHudGlass(context, 4f, h - 26f, w - 8f, 20f, 10f, 1f);
+        Render2DEngine.drawGlassRim(context, 4f, h - 26f, w - 8f, 20f, 10f, 1f, 0.5f);
+    }
+
     @Inject(method = "render", at = @At("TAIL"))
     private void thunderHack$drawAiBadge(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         long now = System.currentTimeMillis();
@@ -90,6 +107,20 @@ public abstract class MixinChatScreen {
         float w = r * 0.32f;
         Render2DEngine.drawPolygonSmooth(context, new float[]{x, x + w, x, x - w}, new float[]{y - r, y, y + r, y}, c);
         Render2DEngine.drawPolygonSmooth(context, new float[]{x - r, x, x + r, x}, new float[]{y, y - w, y, y + w}, c);
+    }
+
+    /**
+     * BK's chat click: a right click on the chat screen opens the HUD, so the elements can be moved or switched
+     * while you are typing. The AI chip keeps its own corner for its own right click.
+     */
+    @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
+    private void thunderHack$rightClickOpensHud(Click click, boolean doubled, CallbackInfoReturnable<Boolean> cir) {
+        if (click.button() != 1) return;
+        boolean onChip = Render2DEngine.isHovered(click.x(), click.y(), BADGE_X, BADGE_Y, BADGE_W, BADGE_H);
+        if (onChip) return;
+        net.minecraft.client.MinecraftClient.getInstance().setScreen(
+                new thunder.hack.gui.hud.HudEditorGui());
+        cir.setReturnValue(true);
     }
 
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)

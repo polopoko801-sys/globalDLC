@@ -108,6 +108,18 @@ public abstract class MixinHeldItemRenderer {
      * <p>HEAD is also where it has to happen: these are transforms on the matrix the item is about to be
      * drawn with, so they must land before the draw, not after it.
      */
+    /**
+     * A cosmetic weapon replaces the whole first-person hand: the vanilla pass draws the arm AND the item, so
+     * skipping only the item would leave the vanilla arm hanging next to the rig's own authored hand.
+     */
+    /*
+     * The whole hand is no longer cancelled here. Cancelling at HEAD also cancelled the code that applies the
+     * equip offset, the swing and the view-model transform, so the matrix captured for the rig was the camera
+     * origin - which is exactly why the weapon appeared but never in the hand. The item is skipped at the draw
+     * call instead (see thInspectPose), where the matrix IS the hand's; the vanilla arm stays underneath, as it
+     * does in BK, and the rig's own authored hand sits on it.
+     */
+
     @Inject(method = "renderFirstPersonItem", at = @At("HEAD"))
     private void smallItemHook(AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand, float swingProgress, ItemStack item, float equipProgress, MatrixStack matrices, OrderedRenderCommandQueue queue, int light, CallbackInfo ci) {
         if (ModuleManager.swingAnimations != null && ModuleManager.swingAnimations.isEnabled())
@@ -149,6 +161,47 @@ public abstract class MixinHeldItemRenderer {
     }
     */
 
+
+    /**
+     * Item Inspect (1:1 from BK): wraps the single per-item draw call, so the choreography lands on the item's own
+     * pivot - after View Model placement and the resource pack's transforms, exactly like BK's {@code renderItem}
+     * wrap. The pose is pushed and popped here, never left on the stack.
+     */
+    @org.spongepowered.asm.mixin.injection.Redirect(method = "renderFirstPersonItem", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/render/item/HeldItemRenderer;renderItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/item/ItemStack;Lnet/minecraft/item/ItemDisplayContext;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;I)V"))
+    private void thInspectPose(HeldItemRenderer renderer, net.minecraft.entity.LivingEntity entity, ItemStack stack,
+                               net.minecraft.item.ItemDisplayContext displayContext, MatrixStack matrices,
+                               OrderedRenderCommandQueue queue, int light) {
+        // A cosmetic weapon owns the first-person draw: the rig is emitted by the Cosmetics module in camera
+        // space and the vanilla item would otherwise be drawn inside it.
+        thunder.hack.features.modules.render.Cosmetics cosmetics = ModuleManager.cosmetics;
+        if (cosmetics != null && cosmetics.drawsMelee()
+                && thunder.hack.systems.cosmetics.render.MeleeCosmeticRenderer.replacesVanillaHand(stack)) {
+            // HERE the matrix is the hand's: HEAD of renderFirstPersonItem is still the camera origin, the
+            // equip offset, the swing and the view-model transforms are applied between the two - which is
+            // why the rig stood next to the hand instead of in it. displayContext names the hand.
+            Hand cosmeticHand = displayContext == net.minecraft.item.ItemDisplayContext.FIRST_PERSON_LEFT_HAND
+                    ? Hand.OFF_HAND : Hand.MAIN_HAND;
+            thunder.hack.systems.cosmetics.render.MeleeCosmeticRenderer.captureHand(cosmeticHand,
+                    new org.joml.Matrix4f(matrices.peek().getPositionMatrix()));
+            return;
+        }
+
+        thunder.hack.features.modules.render.ItemInspect inspect = ModuleManager.itemInspect;
+        thunder.hack.utility.render.InspectAnimation.Pose pose =
+                inspect == null ? null : inspect.renderPose(entity, stack, displayContext);
+        if (pose == null) {
+            renderItem(entity, stack, displayContext, matrices, queue, light);
+            return;
+        }
+        matrices.push();
+        try {
+            thunder.hack.features.modules.render.ItemInspect.apply(matrices, pose);
+            renderItem(entity, stack, displayContext, matrices, queue, light);
+        } finally {
+            matrices.pop();
+        }
+    }
 
     /**
      * Right before the item is drawn - the matrix is already in the hand, after vanilla's swing and equip

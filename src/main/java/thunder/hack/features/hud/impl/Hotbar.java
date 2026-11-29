@@ -59,16 +59,16 @@ public class Hotbar extends HudElement {
         float px = merged ? cx - 111 : cx - 90, pw = merged ? 201 : 180;
 
         // panel: blur + dark glass + a faint top highlight
-        Render2DEngine.drawRoundedBlur(context, px, y, pw, 20, 6f, new Color(255, 255, 255, 16));
-        Render2DEngine.drawRound(context, px, y, pw, 20, 6f, new Color(14, 14, 19, 135));
+        Render2DEngine.drawHudGlass(context, px, y, pw, 20, 6f, 0.9f);
+        Render2DEngine.drawGlassRim(context, px, y, pw, 20, 6f, 1f, 0.45f);
         Render2DEngine.drawRound(context, px + 3, y + 0.5f, pw - 6, 1f, 0.5f, new Color(255, 255, 255, 22));
 
         // offhand cell
         if (merged) {
             slotCell(context, cx - 109, y + 2, player.getOffHandStack(), false);
         } else if (off) {
-            Render2DEngine.drawRoundedBlur(context, cx - 112.5f, y, 20, 20, 6f, new Color(255, 255, 255, 16));
-            Render2DEngine.drawRound(context, cx - 112.5f, y, 20, 20, 6f, new Color(14, 14, 19, 135));
+            Render2DEngine.drawHudGlass(context, cx - 112.5f, y, 20, 20, 6f, 0.9f);
+            Render2DEngine.drawGlassRim(context, cx - 112.5f, y, 20, 20, 6f, 1f, 0.45f);
             slotCell(context, cx - 110.5f, y + 2, player.getOffHandStack(), false);
         }
 

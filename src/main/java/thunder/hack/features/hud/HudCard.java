@@ -6,6 +6,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import thunder.hack.features.modules.client.HudEditor;
 import thunder.hack.gui.font.FontRenderers;
+import thunder.hack.utility.render.IconTextures;
 import thunder.hack.utility.render.Render2DEngine;
 
 import java.awt.Color;
@@ -161,7 +162,8 @@ public final class HudCard {
         float left = reverse ? x - w : x;
 
         if (blur) {
-            Render2DEngine.drawRoundedBlur(context, left, y, w, h, 4f, HudEditor.blurColor.getValue().getColorObject());
+            Render2DEngine.drawHudGlass(context, left, y, w, h, 4f, 0.9f);
+            Render2DEngine.drawGlassRim(context, left, y, w, h, 4f, 1f, 0.45f);
             // The plate went on top of the glass at its own alpha - ~208 by default - and buried it, so
             // "Blur" looked like it did nothing. Over glass the plate is only a veil.
             plate = Render2DEngine.injectAlpha(plate, Math.min(plate.getAlpha(), 90));
@@ -178,7 +180,12 @@ public final class HudCard {
             // Tinted with the accent: the icon is the one part of the card that is allowed to carry the
             // client colour, so a column of cards is readable in greyscale and still feels like yours.
             float size = 8f;
-            Render2DEngine.renderTexture(context, icon, left + w - pad - size, y + header / 2f - size / 2f,
+            // The icons ship at 512x512 and used to be sampled straight down to eight pixels, which threw
+            // away most of their strokes; crisp() hands over a pre-shrunk copy instead. Whole pixels for
+            // the same reason - a linear filter on a half-pixel edge is a blurred icon.
+            Identifier art = IconTextures.crisp(icon);
+            Render2DEngine.renderTexture(context, art,
+                    Math.round(left + w - pad - size), Math.round(y + header / 2f - size / 2f),
                     size, size, 0, 0, size, size, size, size, HudEditor.getColor(0));
         }
 

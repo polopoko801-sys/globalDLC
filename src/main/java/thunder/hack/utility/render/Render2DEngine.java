@@ -379,6 +379,55 @@ public class Render2DEngine {
         drawGlassRim(context, x, y, w, h, radius, Math.min(1.2f, Math.min(w, h) / 6f), alpha);
     }
 
+    /**
+     * The material every HUD panel wears: BK's liquid glass (refracted backdrop, Fresnel rim, glare) under the
+     * smoked veil, with a flat pane only where the shader cannot run at all.
+     */
+    public static void drawHudGlass(DrawContext context, float x, float y, float w, float h, float radius, float alpha) {
+        if (alpha <= 0.01f || w <= 0f || h <= 0f) return;
+        if (LiquidGlass.draw(context, x, y, w, h, radius, alpha)) {
+            drawRoundSmooth(context, x, y, w, h, radius, new Color(10, 11, 15, Math.round(112 * alpha)));
+            drawGlassRim(context, x, y, w, h, radius, 1f, 0.55f * alpha);
+            return;
+        }
+        drawRoundedBlur(context, x, y, w, h, radius, new Color(10, 11, 15, Math.round(150 * alpha)));
+    }
+
+    /** A surface inside a pane - a field, a tab, a button. The same glass, one step quieter. */
+    public static void drawSurface(DrawContext context, float x, float y, float w, float h, float radius, float alpha) {
+        if (alpha <= 0.01f || w <= 0f || h <= 0f) return;
+        if (!LiquidGlass.draw(context, x, y, w, h, radius, alpha * 0.9f))
+            drawRoundSmooth(context, x, y, w, h, radius, new Color(18, 19, 25, Math.round(210 * alpha)));
+    }
+
+    /**
+     * The glass with a theme accent under it, so a window can answer the current colour without a second pass of
+     * its own: the accent is laid over the pane, not mixed into the refraction.
+     */
+    public static void drawLiquidGlass(DrawContext context, float x, float y, float w, float h, float radius,
+                                       float alpha, Color accent) {
+        if (alpha <= 0.01f || w <= 0f || h <= 0f) return;
+        if (!LiquidGlass.draw(context, x, y, w, h, radius, alpha)) {
+            drawRoundSmooth(context, x, y, w, h, radius, new Color(18, 19, 25, Math.round(210 * alpha)));
+            return;
+        }
+        if (accent != null)
+            drawRoundSmooth(context, x, y, w, h, radius, injectAlpha(accent, Math.round(18 * alpha)));
+    }
+
+    /** True while the client is drawing matte surfaces instead of glass. There is no matte mode here. */
+    public static boolean matteOn() {
+        return false;
+    }
+
+    /** Glass without a drop shadow: for joins between two panes, where a shadow would draw a dark seam. */
+    public static void drawRoundedBlurNoShadow(DrawContext context, float x, float y, float w, float h, float radius,
+                                               float strength) {
+        if (w <= 0f || h <= 0f) return;
+        if (!LiquidGlass.draw(context, x, y, w, h, radius, MathHelper.clamp(strength, 0f, 1f)))
+            drawRoundSmooth(context, x, y, w, h, radius, new Color(18, 19, 25, Math.round(190 * strength)));
+    }
+
     /** One physical screen pixel in GUI units. */
     public static float pixel() {
         return 1f / (float) Math.max(1.0, mc.getWindow().getScaleFactor());

@@ -110,7 +110,9 @@ public class BackgroundScreen extends Screen {
             float cx = x0 + (i % COLUMNS) * (CARD_W + GAP);
             float cy = GRID_TOP + (float) (i / COLUMNS) * (CARD_H + GAP + 14f);
             if (Render2DEngine.isHovered(mx, my, cx, cy, CARD_W, CARD_H)) {
-                MenuBackground.select(i == 0 ? null : files.get(i - 1));
+                // A crossfade, not a bare select: the fade also queues the full-size decode, and without it a
+                // click looked like it had done nothing while the old wallpaper stayed up.
+                MenuBackground.crossfadeTo(i == 0 ? null : files.get(i - 1), 650L);
                 return true;
             }
         }

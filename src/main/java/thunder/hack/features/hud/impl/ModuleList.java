@@ -94,7 +94,8 @@ public class ModuleList extends HudElement {
 
         List<GlassPanel.Row> rows = new java.util.ArrayList<>();
         for (Module m : all) {
-            float p = slide.update(m, m.isEnabled() && shouldRender(m));
+            // the wardrobe is enabled without being a switch, so it never belongs in the list
+            float p = slide.update(m, m.isToggleable() && m.isEnabled() && shouldRender(m));
             if (p <= 0f) continue;
             String info = showInfo.getValue() ? m.getDisplayInfo() : null;
             rows.add(new GlassPanel.Row(null, m.getDisplayName(), info == null ? "" : info, p));

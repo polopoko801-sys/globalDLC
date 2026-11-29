@@ -143,7 +143,14 @@ public class NameTags extends Module {
     private final Setting<Health> health = new Setting<>("Health", Health.Number);
 
 
-    public void onRender2D(DrawContext context) {
+    /**
+     * Runs in the UNDER-HUD layer on purpose: the HUD pass draws modules alphabetically, so "KeyBinds" was
+     * painted first, its glass panel was crossed by the tags and "Potions" (after "NameTags") covered them -
+     * the same panel, opposite treatment. Tags are world labels like Trails, so they go under every HUD
+     * widget now: Potions over them, KeyBinds over them, everything else the same way.
+     */
+    @Override
+    public void onRenderUnderHud(DrawContext context) {
         if (mc.options.hudHidden) return;
         if (tagStyle.getValue() == TagStyle.Global) {
             GlobalNametags.render(context, new GlobalNametags.Options(gSize.getValue(), gHead.getValue(), gArmor.getValue(),

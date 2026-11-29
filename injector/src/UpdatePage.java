@@ -27,7 +27,14 @@ public final class UpdatePage extends JPanel {
     private final JTextField target = new JTextField();
     private final JLabel current = new JLabel(" ");
     private final JLabel server = new JLabel(" ");
+    /** Relay state: address, whether the tunnel is up, and how many requests came through it. */
+    private final JLabel relay = new JLabel(" ");
     private final JLabel source = new JLabel(" ");
+    /** Build progress while publishing: the bar the app already animates, not a second progress bar. */
+    private final UI.ProgressBar bar = new UI.ProgressBar();
+    private UI.GlowButton publishButton;
+    /** True between pressing the button and the release being written (or failing). */
+    private volatile boolean publishing;
 
     /** Every UID as {uid, rank, banned 0/1} - the table "Dla kogo" is picked from. */
     private final java.util.function.Supplier<java.util.List<String[]>> users;
@@ -109,10 +116,15 @@ public final class UpdatePage extends JPanel {
         sp.setBorder(BorderFactory.createLineBorder(UI.BORDER));
         StatusPage.styleScroll(sp);
         left.add(sp, BorderLayout.CENTER);
-        UI.GlowButton publish = new UI.GlowButton("WYDAJ AKTUALIZACJE", UI.ACCENT, UI.ACCENT2);
-        publish.setPreferredSize(new Dimension(10, 44));
-        publish.addActionListener(e -> publish());
-        left.add(publish, BorderLayout.SOUTH);
+        publishButton = new UI.GlowButton("WYDAJ AKTUALIZACJE", UI.ACCENT, UI.ACCENT2);
+        publishButton.setPreferredSize(new Dimension(10, 44));
+        publishButton.addActionListener(e -> publish());
+        bar.setVisible(false);
+        JPanel south = new JPanel(new BorderLayout(0, 6));
+        south.setOpaque(false);
+        south.add(bar, BorderLayout.NORTH);
+        south.add(publishButton, BorderLayout.SOUTH);
+        left.add(south, BorderLayout.SOUTH);
         add(left, BorderLayout.CENTER);
 
         UI.GlassPanel right = new UI.GlassPanel(20, 18);
@@ -142,10 +154,54 @@ public final class UpdatePage extends JPanel {
             }
         });
         right.add(copy);
+        right.add(Box.createRigidArea(new Dimension(0, 16)));
+
+        // ---- the relay: what makes the app reachable when it is not on the player's machine ----
+        right.add(caption("RELAY  ·  gra łączy się z aplikacją z każdego komputera"));
+        right.add(Box.createRigidArea(new Dimension(0, 6)));
+        style(relay, false);
+        right.add(relay);
+        right.add(Box.createRigidArea(new Dimension(0, 10)));
+
+        UI.GhostButton setRelay = new UI.GhostButton("Ustaw adres relay");
+        setRelay.setAlignmentX(Component.LEFT_ALIGNMENT);
+        setRelay.addActionListener(e -> {
+            String a = JOptionPane.showInputDialog(this,
+                    "Adres relay z tokenem, np. http://moj-vps:7333/t/9f2c1b\n(puste = relay wyłączony)",
+                    LinkServer.relayAddress());
+            if (a == null) return;
+            LinkServer.setRelayAddress(a.trim());
+            RelayClient.restart();
+            say.accept(a.isBlank()
+                    ? "Relay wyłączony - gra łączy się tylko z tego komputera."
+                    : "Relay ustawiony. Trafi do następnego wydania i eksportu karty.");
+            refresh();
+        });
+        right.add(setRelay);
+        right.add(Box.createRigidArea(new Dimension(0, 6)));
+
+        UI.GhostButton copyRelay = new UI.GhostButton("Kopiuj polecenie relay");
+        copyRelay.setAlignmentX(Component.LEFT_ALIGNMENT);
+        copyRelay.addActionListener(e -> {
+            String cmd = "java -cp GlobalDLCApp.jar Relay --port 7333";
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(cmd), null);
+            say.accept("Skopiowane - uruchom to na maszynie z publicznym adresem (VPS).");
+        });
+        right.add(copyRelay);
+        right.add(Box.createRigidArea(new Dimension(0, 10)));
+
+        JLabel relayHelp = new JLabel("<html><body style='width:280px'>Relay to mały serwer, który stoi gdzieś pod publicznym adresem. "
+                + "Aplikacja sama się do niego łączy (nic nie przekierowujesz na routerze), a gracze rozmawiają z nią przez niego. "
+                + "Bez relay gra łączy się tylko, jeśli komputer gracza widzi ten komputer po sieci. "
+                + "Uruchom relay skryptem <b>Relay.bat</b> na VPS i wklej tu wypisany adres.</body></html>");
+        style(relayHelp, false);
+        right.add(relayHelp);
         right.add(Box.createRigidArea(new Dimension(0, 10)));
         JLabel help = new JLabel("<html><body style='width:280px'>Ten adres jest wbudowany w każdy wydany jar i kartę UID - gracze nic nie ustawiają. "
-                + "Gra łączy się przy starcie i co 20 s (aktualizacje, bany, avatar). Aplikacja musi być włączona, "
-                + "a port " + LinkServer.port() + " przekierowany na routerze.</body></html>");
+                + "Gra łączy się przy starcie i co 20 s (aktualizacje, bany, avatar), próbując po kolei: ostatni działający adres, "
+                + "ten adres, potem relay. Aplikacja musi być włączona. Port " + LinkServer.port()
+                + " trzeba przekierować na routerze tylko wtedy, gdy nie używasz relay. "
+                + "Bany i wydania robisz też w grze: moduł GlobalPanel.</body></html>");
         style(help, false);
         right.add(help);
         add(right, BorderLayout.EAST);
@@ -269,37 +325,169 @@ public final class UpdatePage extends JPanel {
         }
     }
 
+    /**
+     * Builds the mod and publishes the result.
+     *
+     * <p>The button used to publish whatever jar happened to be lying in {@code build/libs}, which is how a
+     * release could carry a fresh changelog and month-old code: the notes are typed here, the jar is not.
+     * Now Gradle runs first, so the release is the code in the repo at the moment the button is pressed; if
+     * the build fails, nothing is published.
+     */
     private void publish() {
+        if (publishing) return;
         String text = notes.getText().trim();
         if (text.isEmpty() || text.replace("-", "").isBlank()) {
             say.accept("Napisz najpierw, co dodałeś.");
             return;
         }
-        try {
-            Path jar = newestBuild();
-            if (jar == null) {
-                say.accept("Nie znalazłem jara klienta (zbuduj moda).");
-                return;
+
+        java.util.List<String> who = new java.util.ArrayList<>();
+        for (String s : target.getText().split("[,;\\s]+")) if (!s.isBlank()) who.add(s.trim());
+
+        publishing = true;
+        publishButton.setEnabled(false);
+        publishButton.setText("BUDUJĘ MODA...");
+        bar.reset();
+        bar.setVisible(true);
+        bar.setTarget(6);
+        say.accept("Buduję moda (gradlew build) - wydanie ruszy, gdy build się uda.");
+
+        new Thread(() -> {
+            try {
+                Path jar = rebuild(task -> SwingUtilities.invokeLater(() -> {
+                    int at = Math.min(80, (int) Math.round(barPercent()) + 8);
+                    bar.setTarget(at);
+                    say.accept(task);
+                }));
+                if (jar == null) jar = newestBuild();
+                if (jar == null) throw new IllegalStateException("brak jara klienta - zbuduj moda (gradlew build)");
+
+                Path built = jar;
+                SwingUtilities.invokeLater(() -> bar.setTarget(92));
+                int n = LinkServer.publish(built, text, who);
+                SwingUtilities.invokeLater(() -> {
+                    bar.setSuccess(true);
+                    bar.setTarget(100);
+                    say.accept("Wydano #" + n + " z " + built.getFileName() + " dla: " + LinkServer.targetsText()
+                            + " - gry pobiorą ją przy najbliższym starcie.");
+                    done();
+                    refresh();
+                });
+            } catch (Exception ex) {
+                String why = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+                SwingUtilities.invokeLater(() -> {
+                    bar.setSuccess(false);
+                    bar.setTarget(100);
+                    say.accept("Nie wydano: " + why);
+                    done();
+                });
             }
-            java.util.List<String> who = new java.util.ArrayList<>();
-            for (String s : target.getText().split("[,;\\s]+")) if (!s.isBlank()) who.add(s.trim());
-            int n = LinkServer.publish(jar, text, who);
-            say.accept("Wydano aktualizację #" + n + " dla: " + LinkServer.targetsText() + " - dostaną ją przy następnym starcie gry.");
-            refresh();
-        } catch (Exception ex) {
-            say.accept("Nie udało się wydać: " + ex.getMessage());
+        }, "globaldlc-publish").start();
+    }
+
+    /** Where the bar is right now, so progress can step forward from it instead of restarting. */
+    private double barPercent() {
+        return bar.progress();
+    }
+
+    private void done() {
+        publishing = false;
+        publishButton.setEnabled(true);
+        publishButton.setText("WYDAJ AKTUALIZACJE");
+        new javax.swing.Timer(1400, e -> {
+            ((javax.swing.Timer) e.getSource()).stop();
+            bar.setVisible(false);
+            bar.reset();
+        }).start();
+    }
+
+    /**
+     * Runs {@code gradlew build} in the repo this app lives next to.
+     *
+     * @return the freshly built jar, or null when there is no repo to build (the app was copied somewhere
+     *         on its own) - then the newest jar that does exist is published instead
+     */
+    private static Path rebuild(java.util.function.Consumer<String> status) {
+        Path root = repoRoot();
+        if (root == null) return null;
+
+        boolean win = System.getProperty("os.name", "").toLowerCase().contains("win");
+        java.util.List<String> cmd = new java.util.ArrayList<>();
+        if (win) {
+            cmd.add("cmd");
+            cmd.add("/c");
+            cmd.add("gradlew.bat");
+        } else {
+            cmd.add(root.resolve("gradlew").toAbsolutePath().toString());
+        }
+        cmd.add("--offline");
+        cmd.add("build");
+        cmd.add("-x");
+        cmd.add("test");
+
+        try {
+            ProcessBuilder pb = new ProcessBuilder(cmd);
+            pb.directory(root.toFile());
+            pb.redirectErrorStream(true);
+            Process p = pb.start();
+            StringBuilder tail = new StringBuilder();
+            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                    p.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    if (line.startsWith("> Task")) status.accept(line.trim());
+                    tail.append(line).append('\n');
+                    if (tail.length() > 4000) tail.delete(0, tail.length() - 4000);
+                }
+            }
+            if (p.waitFor() != 0) {
+                String last = tail.toString().trim();
+                throw new IllegalStateException("build nie przeszedł: "
+                        + last.substring(Math.max(0, last.length() - 260)).replace('\n', ' '));
+            }
+            return newestBuild();
+        } catch (IllegalStateException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("build nie wystartował: " + e.getMessage());
         }
     }
 
-    /** The freshest client jar: ../build/libs (newest, not -sources), else the client carried inside this app. */
+    /** The repo root: the nearest folder above the app (or the working directory) that has gradlew. */
+    private static Path repoRoot() {
+        java.util.List<Path> starts = new java.util.ArrayList<>();
+        starts.add(Paths.get("").toAbsolutePath());
+        try {
+            Path own = Paths.get(UpdatePage.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            starts.add(Files.isDirectory(own) ? own : own.getParent());
+        } catch (Exception ignored) {
+        }
+        for (Path start : starts) {
+            if (start == null) continue;
+            for (Path p = start; p != null; p = p.getParent()) {
+                if (Files.isRegularFile(p.resolve("gradlew.bat")) || Files.isRegularFile(p.resolve("gradlew")))
+                    return p;
+            }
+        }
+        return null;
+    }
+
+    /** The freshest client jar: build/libs of the repo (newest, not -sources), else the client carried inside this app. */
     static Path newestBuild() throws Exception {
-        File libs = Paths.get("..", "build", "libs").toFile();
+        java.util.List<Path> libs = new java.util.ArrayList<>();
+        Path root = repoRoot();
+        if (root != null) libs.add(root.resolve("build").resolve("libs"));
+        libs.add(Paths.get("..", "build", "libs"));
+        libs.add(Paths.get("build", "libs"));
+
         File best = null;
-        File[] files = libs.listFiles((d, n) -> n.endsWith(".jar") && !n.contains("sources")
-                && (n.startsWith("GombalBeta") || n.startsWith("thunderhack")));
-        if (files != null)
+        for (Path dir : libs) {
+            File[] files = dir.toFile().listFiles((d, n) -> n.endsWith(".jar") && !n.contains("sources")
+                    && (n.startsWith("GombalBeta") || n.startsWith("thunderhack")));
+            if (files == null) continue;
             for (File f : files)
                 if (best == null || f.lastModified() > best.lastModified()) best = f;
+        }
         if (best != null) return best.toPath();
         try (InputStream in = UpdatePage.class.getResourceAsStream("/client.jar")) {
             if (in == null) return null;
@@ -328,6 +516,19 @@ public final class UpdatePage extends JPanel {
             server.setText("<html>" + address() + "<br>" + (ago < 0 ? "jeszcze nikt się nie połączył"
                     : "ostatnie połączenie " + ago + " s temu  ·  zapytań: " + LinkServer.requests()) + "</html>");
             server.setForeground(ago >= 0 && ago < 30 ? UI.OK : UI.TEXT);
+        }
+
+        String relayText = LinkServer.relayAddress();
+        if (relayText.isBlank()) {
+            relay.setText("<html>wyłączony - gra łączy się tylko z tego komputera</html>");
+            relay.setForeground(UI.TEXT_DIM);
+        } else if (RelayClient.connected()) {
+            relay.setText("<html>" + relayText + "<br>tunel żywy  ·  przez relay: " + RelayClient.handled() + "</html>");
+            relay.setForeground(UI.OK);
+        } else {
+            relay.setText("<html>" + relayText + "<br>" + (RelayClient.error().isBlank()
+                    ? "łączę..." : RelayClient.error()) + "</html>");
+            relay.setForeground(UI.ORANGE);
         }
     }
 

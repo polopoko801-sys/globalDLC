@@ -82,6 +82,16 @@ public final class Lyrics {
         return !CACHE.containsKey(key);
     }
 
+    /**
+     * True when this track has been looked up and there are no lyrics for it - as opposed to still being fetched.
+     * {@link #get(String, String, long)} returns null in both cases, so the difference has to be asked for here.
+     */
+    public static boolean missing(String title, String artist) {
+        if (title == null || title.isBlank()) return false;
+        Track cached = CACHE.get((artist + " - " + title).toLowerCase());
+        return cached != null && !cached.found();
+    }
+
     /** True when the last lookup for this track failed because lrclib (or the network) was down - it is being retried. */
     public static boolean unavailable(String title, String artist) {
         if (title == null || title.isBlank()) return false;

@@ -104,6 +104,8 @@ jar {
 		attributes(
 				'Implementation-Title': project.name,
 				'Implementation-Version': project.version,
+				'Main-Class': 'thunder.hack.ThunderHack',
+				'Manifest-Version': '1.0',
 				'Built-By': System.getProperty('user.name'),
 		)
 	}
@@ -199,3 +201,104 @@ tasks.register('installModrinth') {
 	}
 }
 tasks.named('build') { finalizedBy 'installModrinth' }
+
+// ---------------------------------------------------------------------------------------------------------
+// Publishing to Modrinth
+//
+// Every build replaces what is on Modrinth: each version already published for the project is deleted, then the
+// jar from this build is uploaded in its place, so the page always carries exactly one build - the newest.
+//
+// Modrinth has no endpoint for deleting a whole project, only its versions; deleting every version leaves the
+// project page itself (its URL, icon and members) intact, which is what you want anyway - a fresh project per
+// build would break every existing download link.
+//
+// Credentials never go in this file. Put them in modrinth.properties (untracked) or the environment:
+//     token=<personal access token with VERSION_READ, VERSION_CREATE, VERSION_WRITE and PROJECT_READ>
+//     project=<project id or slug>
+// -PnoPublish skips it for one build; -PstrictPublish turns an upload failure into a failed build (by default a
+// network or API error is only a warning, so a broken connection cannot lose you a finished compile).
+
+tasks.register('publishModrinth') {
+	dependsOn remapJar
+	onlyIf { !project.hasProperty('noPublish') }
+
+	doLast {
+		def cfgFile = file('modrinth.properties')
+		def cfgProps = new Properties()
+		if (cfgFile.isFile()) cfgFile.withInputStream { cfgProps.load(it) }
+
+		def token = (System.getenv('MODRINTH_TOKEN') ?: cfgProps.getProperty('token') ?: '').trim()
+		def projectId = (System.getenv('MODRINTH_PROJECT') ?: cfgProps.getProperty('project') ?: '').trim()
+		if (token.isEmpty() || projectId.isEmpty()) {
+			logger.lifecycle('publishModrinth: no token/project in modrinth.properties - skipped')
+			return
+		}
+
+		def api = 'https://api.modrinth.com/v2'
+		def version = project.version.toString()
+		def agent = "pan4ur/GlobalDLC/${version} (Gradle publishModrinth)"
+		def client = java.net.http.HttpClient.newBuilder()
+				.connectTimeout(java.time.Duration.ofSeconds(20))
+				.build()
+
+		def call = { String method, String path, byte[] body, String contentType ->
+			def builder = java.net.http.HttpRequest.newBuilder(java.net.URI.create(api + path))
+					.header('Authorization', token)
+					.header('User-Agent', agent)
+					.timeout(java.time.Duration.ofMinutes(3))
+			if (body == null) builder.method(method, java.net.http.HttpRequest.BodyPublishers.noBody())
+			else {
+				builder.header('Content-Type', contentType)
+				builder.method(method, java.net.http.HttpRequest.BodyPublishers.ofByteArray(body))
+			}
+			def response = client.send(builder.build(), java.net.http.HttpResponse.BodyHandlers.ofString())
+			if (response.statusCode() < 200 || response.statusCode() >= 300)
+				throw new GradleException("Modrinth ${method} ${path} -> HTTP ${response.statusCode()}: ${response.body().take(400)}")
+			response
+		}
+
+		try {
+			// 1. clear the old versions
+			def listed = call('GET', "/project/${projectId}/version", null, null)
+			def existing = new groovy.json.JsonSlurper().parseText(listed.body()) as List
+			existing.each { v ->
+				call('DELETE', "/version/${v.id}", null, null)
+				logger.lifecycle("publishModrinth: removed ${v.version_number} (${v.id})")
+			}
+			if (existing.isEmpty()) logger.lifecycle('publishModrinth: nothing on Modrinth to remove')
+
+			// 2. upload this build in its place
+			def jar = remapJar.archiveFile.get().asFile
+			def data = [
+				project_id    : projectId,
+				name          : "GlobalDLC ${version}",
+				version_number: version,
+				changelog     : (project.findProperty('changelog') ?: "Build ${version} - ${new Date().format('yyyy-MM-dd HH:mm')}"),
+				dependencies  : [],
+				game_versions : [project.minecraft_version],
+				version_type  : version.toLowerCase().contains('beta') ? 'beta' : 'release',
+				loaders       : ['fabric'],
+				featured      : false,
+				status        : 'listed'
+			]
+
+			def boundary = '----GlobalDLC' + System.nanoTime()
+			def body = new java.io.ByteArrayOutputStream()
+			def write = { String s -> body.write(s.getBytes('UTF-8')) }
+			write("--${boundary}\r\nContent-Disposition: form-data; name=\"data\"\r\nContent-Type: application/json\r\n\r\n")
+			write(groovy.json.JsonOutput.toJson(data))
+			write("\r\n--${boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"${jar.name}\"\r\nContent-Type: application/java-archive\r\n\r\n")
+			body.write(jar.bytes)
+			write("\r\n--${boundary}--\r\n")
+
+			def created = call('POST', '/version', body.toByteArray(), "multipart/form-data; boundary=${boundary}")
+			def id = new groovy.json.JsonSlurper().parseText(created.body()).id
+			logger.lifecycle("publishModrinth: ${jar.name} uploaded as ${version} (${id})")
+		} catch (Throwable t) {
+			if (project.hasProperty('strictPublish')) throw t
+			logger.warn("publishModrinth: ${t.message}")
+		}
+	}
+}
+
+tasks.named('build') { finalizedBy 'publishModrinth' }

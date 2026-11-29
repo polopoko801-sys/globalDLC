@@ -111,8 +111,9 @@ public class CreditsScreen extends Screen {
         for (Contributor contributor : contributors) {
             float cX = (float) (halfOfWidth + offset - globalOffset + Render2DEngine.interpolate(scroll, scroll + 1, Render3DEngine.getTickDelta()));
             float cY = halfOfHeight - 120;
+            // The link goes to the clipboard, not to a browser the client would open on its own.
             if (Render2DEngine.isHovered(mouseX, mouseY, cX, cY, 140, 240) && !Objects.equals(contributor.clickAction, "none"))
-                Util.getOperatingSystem().open(URI.create(contributor.clickAction));
+                mc.keyboard.setClipboard(contributor.clickAction);
             offset += 150;
         }
 

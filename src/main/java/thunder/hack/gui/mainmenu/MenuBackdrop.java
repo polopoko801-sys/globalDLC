@@ -66,7 +66,9 @@ public final class MenuBackdrop {
         smoothY += (targetY - smoothY) * follow;
         float panX = smoothX, panY = smoothY;
 
-        boolean drawn = MenuBackground.render(context, width, height, zoom, panX, panY);
+        // While the music video covers the screen the chosen wallpaper is not drawn at all: the clip is the
+        // background for that moment, so nothing of the picked image can bleed through at the edges.
+        boolean drawn = MusicVideo.covering() || MenuBackground.render(context, width, height, zoom, panX, panY);
 
         if (!drawn) {
             // Nothing to show yet (still decoding) or nothing chosen: a plain dark gradient.
@@ -77,6 +79,10 @@ public final class MenuBackdrop {
             // was still loading.
             Render2DEngine.verticalGradient(context, 0, 0, width, height, new Color(14, 14, 22), new Color(4, 4, 8));
         }
+
+        // Music video: with a song playing the clip covers the wallpaper, under the same veil and vignette,
+        // so the menu keeps its ending rather than looking like a player glued on top of a background.
+        MusicVideo.render(context, width, height, zoom);
 
         veil(context, width, height, dim);
         return drawn;

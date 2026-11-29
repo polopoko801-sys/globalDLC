@@ -1405,4 +1405,72 @@ public class ESP extends Module {
         double z = vec.y - mc.player.getEntityPos().z;
         return (float) -(Math.atan2(x, z) * (180 / Math.PI));
     }
+
+    /* ------------------------------------------------------------------ */
+    /* Editor                                                              */
+    /* ------------------------------------------------------------------ */
+
+    /** Every setting the editor tab for this entity kind edits, both columns, in declaration order. */
+    public java.util.List<Setting<?>> editorSettings(int tab) {
+        return editorSettings(tab, null);
+    }
+
+    /**
+     * The settings of one editor tab, split into the two columns the editor lays out: appearance (the box, its
+     * colours, the fill and the glow) on the left, the labels over the box (name, HP, items, armour) on the right.
+     *
+     * @param appearance true for the left column, false for the labels one, null for all of them
+     */
+    public java.util.List<Setting<?>> editorSettings(int tab, Boolean appearance) {
+        Setting<SettingGroup> group = switch (tab) {
+            case 1 -> mobsGroup;
+            case 2 -> animalsGroup;
+            case 3 -> extras;
+            default -> playersGroup;
+        };
+        java.util.List<Setting<?>> out = new java.util.ArrayList<>();
+        for (Setting<?> setting : getSettings()) {
+            if (setting == group || setting.group != group) continue;
+            if (appearance != null && isLabelSetting(setting.getName()) != !appearance) continue;
+            out.add(setting);
+        }
+        return out;
+    }
+
+    /** Label settings draw text or bars over the box; everything else dresses the box itself. */
+    private static boolean isLabelSetting(String name) {
+        String n = name.toLowerCase(java.util.Locale.ROOT);
+        return n.contains("name") || n.contains("hp") || n.contains("health") || n.contains("item")
+                || n.contains("armor") || n.contains("armour") || n.contains("durability") || n.contains("enchant")
+                || n.contains("count") || n.contains("ping") || n.contains("distance") || n.contains("label");
+    }
+
+    /**
+     * The ESP drawn in 2D around the editor's model, so the box and its labels can be tuned while they are on
+     * screen instead of over a live player somewhere behind the GUI.
+     */
+    public void drawPreview(DrawContext context, net.minecraft.entity.LivingEntity entity, float x, float y,
+                            float w, float h) {
+        if (entity == null || w <= 0f || h <= 0f) return;
+        if (box.getValue() && boxColor != null) {
+            Color c = boxColor.getValue().getColorObject();
+            Render2DEngine.drawRound(context, x, y, w, h, 1.5f, Render2DEngine.injectAlpha(c, 26));
+            Render2DEngine.drawRound(context, x, y, w, 1f, 0.5f, Render2DEngine.injectAlpha(c, 210));
+            Render2DEngine.drawRound(context, x, y + h - 1f, w, 1f, 0.5f, Render2DEngine.injectAlpha(c, 210));
+            Render2DEngine.drawRound(context, x, y, 1f, h, 0.5f, Render2DEngine.injectAlpha(c, 210));
+            Render2DEngine.drawRound(context, x + w - 1f, y, 1f, h, 0.5f, Render2DEngine.injectAlpha(c, 210));
+        }
+        if (name.getValue()) {
+            String label = entity.getName().getString();
+            Render2DEngine.drawRound(context, x + w / 2f - 2f, y - 11f, 4f, 4f, 1f, Render2DEngine.injectAlpha(Color.WHITE, 0));
+            FontRenderers.sf_medium_mini.drawCenteredString(context, label, x + w / 2f, y - 10f, Color.WHITE.getRGB());
+        }
+        if (hp.getValue()) {
+            float max = Math.max(1f, entity.getMaxHealth());
+            float ratio = MathHelper.clamp(entity.getHealth() / max, 0f, 1f);
+            Render2DEngine.drawRound(context, x, y + h + 1.5f, w, 2.5f, 1f, new Color(20, 20, 24, 200));
+            Render2DEngine.drawRound(context, x, y + h + 1.5f, w * ratio, 2.5f, 1f,
+                    new Color(Math.round(255 * (1f - ratio)), Math.round(255 * ratio), 60, 255));
+        }
+    }
 }

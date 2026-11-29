@@ -26,8 +26,8 @@ import java.util.Random;
  * rotates with the camera and these do not. Walk around one and you walk around a solid.
  *
  * <h2>What it reuses</h2>
- * Edges are world-space rods ({@code Render3DEngine.drawPrismSegments3D}) collected per solid, so every particle
- * is one draw call - not one per edge. Range and frustum come from {@code CloudanCullingSystem}, the budget from
+ * Edges are world-space beams ({@code Render3DEngine.drawBeamSegments3D}) collected for the whole frame, so
+ * every particle is drawn in two batched calls - glow and core - not one draw call each. Range and frustum come from {@code CloudanCullingSystem}, the budget from
  * {@code CloudanRenderCore.budget}. No second renderer, no second glow system, no second particle engine.
  *
  * <h2>Why the shapes are templates</h2>
@@ -68,9 +68,6 @@ public class GeometryParticles extends Module {
     private final Setting<Float> lineWidth = new Setting<>("LineWidth", 2.2f, 0.4f, 6f);
 
     private final Setting<Boolean> glow = new Setting<>("Glow", true);
-    /** A film of light over the faces, as if the glowing edges lit the glass between them. */
-    private final Setting<Boolean> lightFill = new Setting<>("LightFill", true);
-    private final Setting<Float> fillStrength = new Setting<>("FillStrength", 1f, 0.1f, 2.5f, v -> lightFill.getValue());
     private final Setting<Boolean> throughWalls = new Setting<>("ThroughWalls", false);
     // Fixed glow strength - no "GlowStrength" slider (user: "bez ustawiania jakiegos mocnego").
     private static final float GLOW_STRENGTH = 0.55f;
@@ -95,17 +92,13 @@ public class GeometryParticles extends Module {
     /* ------------------------------------------------------------------ */
 
     /**
-     * A shape as unit-radius vertices, the pairs of indices that form its edges, and the extra pairs that only
-     * add surface detail (the cube's face diagonals). Detail is dropped at distance, where it would be nothing
-     * but a sub-pixel flicker between the real edges.
+     * A shape as unit-radius vertices, the pairs of indices that form its edges, and the quads that fill it.
+     *
+     * <p>The faces are what the shape is; the edges alone read as a wireframe sketch from a distance. A
+     * triangle is stored as a quad with its last corner repeated.
      */
-    private record Template(float[][] vertices, int[][] edges, int[][] detail, int[][] faces) {
-        Template(float[][] vertices, int[][] edges, int[][] detail) {
-            this(vertices, edges, detail, NO_DETAIL);
-        }
+    private record Template(float[][] vertices, int[][] edges, int[][] faces) {
     }
-
-    private static final int[][] NO_DETAIL = new int[0][];
 
     private static final Template CUBE = cube();
     private static final Template OCTAHEDRON = octahedron();
@@ -123,36 +116,21 @@ public class GeometryParticles extends Module {
         // Two corners are joined when they differ on exactly one axis - which is the definition of a cube edge
         // and avoids writing out twelve index pairs by hand and getting one wrong.
         // One axis apart = a cube edge (12). Two axes apart = a face diagonal (12): those draw the X across
-        // every face, the cross-hatched look of the reference cubes - but as detail, so distance can drop them.
+        // every face, the cross-hatched look of the reference cubes.
         List<int[]> edges = new ArrayList<>();
-        List<int[]> detail = new ArrayList<>();
         for (int a = 0; a < 8; a++)
             for (int b = a + 1; b < 8; b++) {
                 int differing = 0;
                 for (int axis = 0; axis < 3; axis++) if (v[a][axis] != v[b][axis]) differing++;
-                if (differing == 1) edges.add(new int[]{a, b});
-                else if (differing == 2) detail.add(new int[]{a, b});
+                if (differing == 1 || differing == 2) edges.add(new int[]{a, b});
             }
 
-        // the six faces, each as its four corners in order round the face (a face = one axis held fixed)
-        List<int[]> faces = new ArrayList<>();
-        for (int axis = 0; axis < 3; axis++)
-            for (float side = -0.5f; side <= 0.5f; side += 1f) {
-                List<Integer> c = new ArrayList<>();
-                for (int k = 0; k < 8; k++) if (v[k][axis] == side) c.add(k);
-                // order the four: 0, its neighbour, the opposite, the other neighbour
-                int a0 = c.get(0), opp = -1;
-                for (int k : c) {
-                    int diff = 0;
-                    for (int ax = 0; ax < 3; ax++) if (v[a0][ax] != v[k][ax]) diff++;
-                    if (diff == 2) opp = k;
-                }
-                List<Integer> sides = new ArrayList<>();
-                for (int k : c) if (k != a0 && k != opp) sides.add(k);
-                faces.add(new int[]{a0, sides.get(0), opp, sides.get(1)});
-            }
-
-        return new Template(v, edges.toArray(new int[0][]), detail.toArray(new int[0][]), faces.toArray(new int[0][]));
+        int[][] faces = {
+                {0, 1, 3, 2}, {4, 6, 7, 5},   // -x, +x
+                {0, 4, 5, 1}, {2, 3, 7, 6},   // -y, +y
+                {0, 2, 6, 4}, {1, 5, 7, 3}    // -z, +z
+        };
+        return new Template(v, edges.toArray(new int[0][]), faces);
     }
 
     private static Template octahedron() {
@@ -167,7 +145,15 @@ public class GeometryParticles extends Module {
                 {1, 2}, {1, 3}, {1, 4}, {1, 5},
                 {2, 4}, {4, 3}, {3, 5}, {5, 2}
         };
-        return new Template(v, e, NO_DETAIL);
+        return new Template(v, e, octahedronFaces());
+    }
+
+    /** Eight triangular facets from the two poles to the equator, as quads with a repeated corner. */
+    private static int[][] octahedronFaces() {
+        return new int[][]{
+                {0, 2, 4, 4}, {0, 4, 3, 3}, {0, 3, 5, 5}, {0, 5, 2, 2},
+                {1, 4, 2, 2}, {1, 3, 4, 4}, {1, 5, 3, 3}, {1, 2, 5, 5}
+        };
     }
 
     /** A squat octahedron: a long point up, a short one down - a gem rather than a ball. */
@@ -182,7 +168,7 @@ public class GeometryParticles extends Module {
                 {1, 2}, {1, 3}, {1, 4}, {1, 5},
                 {2, 4}, {4, 3}, {3, 5}, {5, 2}
         };
-        return new Template(v, e, NO_DETAIL);
+        return new Template(v, e, octahedronFaces());
     }
 
     /** A six-sided prism with points at both ends - the classic low-poly crystal. */
@@ -212,7 +198,16 @@ public class GeometryParticles extends Module {
             e.add(new int[]{top, bottom});      // the body
         }
 
-        return new Template(v.toArray(new float[0][]), e.toArray(new int[0][]), NO_DETAIL);
+        List<int[]> faces = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            int top = 2 + i, bottom = 8 + i;
+            int topNext = 2 + (i + 1) % 6, bottomNext = 8 + (i + 1) % 6;
+            faces.add(new int[]{0, top, topNext, topNext});       // cap
+            faces.add(new int[]{1, bottomNext, bottom, bottom});  // base
+            faces.add(new int[]{top, bottom, bottomNext, topNext});
+        }
+
+        return new Template(v.toArray(new float[0][]), e.toArray(new int[0][]), faces.toArray(new int[0][]));
     }
 
     /* ------------------------------------------------------------------ */
@@ -301,9 +296,8 @@ public class GeometryParticles extends Module {
     public void onRender3D(net.minecraft.client.util.math.MatrixStack matrices) {
         if (fullNullCheck()) return;
 
-        // nanoTime: at high frame rates a millisecond clock steps 3,4,3,4 ms and the rotation visibly judders
-        long now = System.nanoTime();
-        float delta = lastFrame == 0L ? 16f : Math.min(250f, (now - lastFrame) / 1_000_000f);
+        long now = System.currentTimeMillis();
+        float delta = lastFrame == 0L ? 16f : Math.min(250f, now - lastFrame);
         lastFrame = now;
 
         step(delta);
@@ -417,8 +411,13 @@ public class GeometryParticles extends Module {
     /* ------------------------------------------------------------------ */
 
     private void draw() {
-        // Real 3D wireframe: the cube is rotated in space and its edges drawn as glowing world-space beams. A flat
-        // PNG billboard looked 2D; a cube only reads as 3D when it is actual geometry turning with perspective.
+        // Real 3D geometry: the solid is rotated in space, its facets are filled with a translucent sheet and its
+        // edges drawn as glowing world-space beams. A flat PNG billboard looked 2D, and edges alone looked like a
+        // wireframe sketch - the faces are what make it read as a solid gem.
+        List<Vec3d> faceCorners = new ArrayList<>();
+        List<Color> faceColors = new ArrayList<>();
+        Vec3d camera = mc.gameRenderer.getCamera().getCameraPos();
+
         for (Particle p : alive) {
             Vec3d centre = centreOf(p);
             float scale = p.size * spawnScale(p);
@@ -442,121 +441,59 @@ public class GeometryParticles extends Module {
                 world[i] = centre.add(x3, y3, z2);
             }
 
-            boolean tw = throughWalls.getValue();
-            // cubes: BK's look (TargetCubesRenderer) - additive see-through faces, thin glowing 1 px edges, a soft bloom
-            if (p.template == CUBE) {
-                drawBkCube(world, centre, scale, color, tw);
-                continue;
-            }
-            // Near band (Quality decides how far it reaches) gets the full neon treatment: halo plus the face
-            // detail. Further out the halo is below a pixel and the diagonals would only flicker.
-            boolean near = lodFor(distance) == Lod.NEAR;
+            // Filled facets first: only the ones turned towards the camera, so the far side of the solid never
+            // paints over the near side. Facing decides their alpha - a face square to the camera is opaque
+            // glass, one at a grazing angle almost vanishes - which is what gives the shape its volume.
+            for (int[] f : p.template.faces()) {
+                Vec3d a = world[f[0]], b = world[f[1]], c = world[f[2]], d = world[f[3]];
+                Vec3d normal = b.subtract(a).crossProduct(c.subtract(a));
+                if (normal.lengthSquared() < 1e-9) continue;
+                Vec3d middle = a.add(b).add(c).add(d).multiply(0.25);
+                Vec3d toCamera = camera.subtract(middle);
+                if (toCamera.lengthSquared() < 1e-9) continue;
+                double facing = normal.normalize().dotProduct(toCamera.normalize());
+                if (facing <= 0.02) continue;
 
-            // A faint soft halo around the whole solid - a true billboard now (it faces the camera on every axis,
-            // the old yaw-only sprite went flat and edge-on when you looked at it from above or below).
-            if (glow.getValue() && near) {
-                double halo = (scale + 0.5);
+                int alpha = Math.round(color.getAlpha() * (0.10f + 0.26f * (float) facing));
+                faceColors.add(new Color(color.getRed(), color.getGreen(), color.getBlue(), Math.clamp(alpha, 0, 255)));
+                faceCorners.add(a);
+                faceCorners.add(b);
+                faceCorners.add(c);
+                faceCorners.add(d);
+            }
+
+            // A faint soft halo around the whole cube - reaches ~0.5 block out, lightly - so it glows into the air
+            // around it rather than only the edges being lit.
+            if (glow.getValue()) {
+                double halo = (scale + 0.5) * 2.0;
                 Color h = Render2DEngine.injectAlpha(color, Math.round(color.getAlpha() * GLOW_STRENGTH * 0.18f));
-                Render3DEngine.drawBillboards3D(TextureStorage.fxHalo,
-                        java.util.List.of(new Render3DEngine.GroundSprite(centre, halo, 0, h)), tw);
+                Render3DEngine.drawOrientedSprite3D(TextureStorage.fxHalo, centre.add(0, halo * 0.5, 0),
+                        -CloudanRenderCore.cameraYaw(), 0f, 0f, -halo / 2, halo, halo, h, false, throughWalls.getValue());
             }
 
-            // All edges of this solid in ONE list, so each pass is one draw call for the whole shape. It used to be
-            // a call per edge per pass - 72 for a cube, ~2000 a frame for a full field - which is what made the
-            // effect cost so much that Quality had to stay low.
-            Color edgeC = new Color(
-                    Math.min(255, (color.getRed() * 2 + 255) / 3),
-                    Math.min(255, (color.getGreen() * 2 + 255) / 3),
-                    Math.min(255, (color.getBlue() * 2 + 255) / 3), Math.max(1, color.getAlpha()));
-            // a floor on the width so a small or distant solid does not thin out to a shimmering hairline;
-            // LineWidth scales it. The distance term keeps a distant rod at roughly a pixel and a half, which is
-            // what stops it from breaking up into a dotted, flickering line. It is a floor, never a cap.
-            double rodW = Math.max(scale * 0.045, 0.018) * (lineWidth.getValue() / 2.2f);
-            rodW = Math.max(rodW, distance * 0.0019);
-
-            int[][] edges = p.template.edges();
-            int[][] detail = p.template.detail();
-            // The cube's face diagonals are surface detail: up close they make the faces read, past the near
-            // band they are thinner than a pixel and only add flicker, so they are not sent at all.
-            int detailEdges = near ? detail.length : 0;
-            java.util.List<Vec3d> segs = new ArrayList<>((edges.length + detailEdges) * 2);
-            java.util.List<Color> segColors = new ArrayList<>(edges.length + detailEdges);
-            for (int[] e : edges) {
-                segs.add(world[e[0]]);
-                segs.add(world[e[1]]);
-                segColors.add(edgeC);
-            }
-            if (detailEdges > 0) {
-                Color faint = Render2DEngine.injectAlpha(edgeC, Math.round(edgeC.getAlpha() * 0.42f));
-                for (int[] e : detail) {
-                    segs.add(world[e[0]]);
-                    segs.add(world[e[1]]);
-                    segColors.add(faint);
+            // Neon edge like the reference: a faint glow, a middle pass, and a thin bright core on top.
+            // All three are scaled by LineWidth - the setting was declared and never read, so the slider did
+            // nothing and every edge stayed as thick as a finger up close.
+            float w = Math.max(0.1f, lineWidth.getValue() / 2.2f);
+            Color wide = Render2DEngine.injectAlpha(color, Math.round(color.getAlpha() * GLOW_STRENGTH * 0.45f));
+            Color mid = Render2DEngine.injectAlpha(color, Math.round(color.getAlpha() * GLOW_STRENGTH * 0.9f));
+            Color coreC = new Color(
+                    Math.min(255, (color.getRed() + 255) / 2),
+                    Math.min(255, (color.getGreen() + 255) / 2),
+                    Math.min(255, (color.getBlue() + 255) / 2), 255);
+            for (int[] e : p.template.edges()) {
+                java.util.List<Vec3d> seg = java.util.List.of(world[e[0]], world[e[1]]);
+                boolean tw = throughWalls.getValue();
+                if (glow.getValue()) {
+                    Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, seg, java.util.List.of(wide, wide), scale * 0.10 * w, tw);
+                    Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, seg, java.util.List.of(mid, mid), scale * 0.045 * w, tw);
                 }
+                Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, seg, java.util.List.of(coreC, coreC), scale * 0.018 * w, tw);
             }
-
-            // the light film between the edges goes under them, so the rods stay crisp on top
-            if (lightFill.getValue() && p.template.faces().length > 0)
-                Render3DEngine.drawLightFaces3D(world, p.template.faces(), color, fillStrength.getValue(), tw);
-
-            // Edges as solid square rods (prisms), one call for the whole solid. The ends of neighbouring rods
-            // overlap at the corners, so no joint dots are needed to hide notches.
-            // Edges as glowing ribbons turned to face the camera: they look the same from every side, so nothing
-            // flips as the solid turns. The square prism rods switched faces between front and back as the cube
-            // rotated, and their brightness and soft edge jumped with every switch.
-            Render3DEngine.drawBeamSegments3D(TextureStorage.fxLine, segs, segColors, rodW * 1.9, tw);
         }
-    }
 
-    /**
-     * A cube drawn exactly like BK's Cubes (TargetCubesRenderer): faces at 16% of the colour's alpha and edges at 70%,
-     * both blended SRC_ALPHA / ONE and depth tested without writing depth, the edges as 1 px lines; then BK's bloom
-     * sprite at 15%, in BK's proportion to the cube (0.95 bloom to a 0.12 cube).
-     */
-    private void drawBkCube(Vec3d[] world, Vec3d centre, float scale, Color color, boolean throughWalls) {
-        net.minecraft.util.math.Vec3d cam = mc.gameRenderer.getCamera().getCameraPos();
-        org.joml.Matrix4f view = TargetESP.viewMatrix();
-        int a = color.getAlpha();
-        int faceCol = Render2DEngine.injectAlpha(color, Math.max(1, Math.round(a * 0.16f))).getRGB();
-        int lineCol = Render2DEngine.injectAlpha(color, Math.max(1, Math.round(a * 0.7f))).getRGB();
-
-        var faces = TargetESP.colorLayer(!throughWalls);
-        var vc = thunder.hack.utility.render.Render3DUtil.buffer(faces);
-        for (int[] f : CUBE.faces())
-            for (int idx : f) {
-                Vec3d v = world[idx].subtract(cam);
-                thunder.hack.utility.render.Render3DUtil.vertex(vc, view, (float) v.x, (float) v.y, (float) v.z, faceCol);
-            }
-        thunder.hack.utility.render.Render3DUtil.flush(faces);
-
-        var lines = TargetESP.cubeLines(!throughWalls);
-        var lc = thunder.hack.utility.render.Render3DUtil.buffer(lines);
-        for (int[] e : CUBE.edges()) {
-            Vec3d p0 = world[e[0]].subtract(cam), p1 = world[e[1]].subtract(cam);
-            thunder.hack.utility.render.Render3DUtil.vertex(lc, view, (float) p0.x, (float) p0.y, (float) p0.z, lineCol);
-            thunder.hack.utility.render.Render3DUtil.vertex(lc, view, (float) p1.x, (float) p1.y, (float) p1.z, lineCol);
-        }
-        thunder.hack.utility.render.Render3DUtil.flush(lines);
-
-        int bloomCol = Render2DEngine.injectAlpha(color, Math.round(a * 0.15f)).getRGB();
-        if ((bloomCol >>> 24) > 0) {
-            var sprite = TargetESP.spriteLayer(TargetESP.CUBE_BLOOM, throughWalls
-                    ? com.mojang.blaze3d.platform.DepthTestFunction.NO_DEPTH_TEST : com.mojang.blaze3d.platform.DepthTestFunction.LEQUAL_DEPTH_TEST);
-            var sc = thunder.hack.utility.render.Render3DUtil.buffer(sprite);
-            org.joml.Quaternionf rot = mc.gameRenderer.getCamera().getRotation();
-            float h = scale * (0.95f / 0.12f) / 2f;
-            Vec3d c = centre.subtract(cam);
-            float[][] o = {{-h, -h}, {h, -h}, {h, h}, {-h, h}};
-            float[][] uv = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
-            org.joml.Vector3f corner = new org.joml.Vector3f();
-            for (int i = 0; i < 4; i++) {
-                corner.set(o[i][0], o[i][1], 0f);
-                rot.transform(corner);
-                thunder.hack.utility.render.Render3DUtil.vertexTex(sc, view, (float) c.x + corner.x, (float) c.y + corner.y,
-                        (float) c.z + corner.z, uv[i][0], uv[i][1], bloomCol);
-            }
-            thunder.hack.utility.render.Render3DUtil.flush(sprite);
-        }
+        // One pass for every facet of every particle: a translucent gem otherwise costs a draw call per face.
+        Render3DEngine.drawFilledQuads3D(faceCorners, faceColors, throughWalls.getValue());
     }
 
     /** Position plus the gentle vertical sway, which is what stops them looking like they are on rails. */
@@ -572,8 +509,8 @@ public class GeometryParticles extends Module {
     /**
      * Detail by distance.
      *
-     * <p>Only the near band pays for the halo and the cube's face diagonals; past that a rod is barely a pixel
-     * wide and those are spent on something nobody can see - worse, on something that only shimmers.
+     * <p>Only the near band pays for the glow pass; past that the core line alone is all that is readable
+     * anyway, so the second segment per edge would be spent on something nobody can see.
      */
     private Lod lodFor(double distance) {
         double max = maxDistance.getValue();

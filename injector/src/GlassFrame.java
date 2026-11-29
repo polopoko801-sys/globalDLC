@@ -29,9 +29,68 @@ public abstract class GlassFrame extends JFrame {
                 setShape(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 28, 28));
             }
         });
+
+        // Photograph the desktop while the window is still invisible: this is the picture every pane
+        // frosts, and it can only be taken before the window covers it.
+        LiquidGlass.prepare(this);
+
+        // The window arrives instead of appearing: a fifth of a second of opacity, which on an already
+        // translucent undecorated window costs one compositor call per frame and no layout at all.
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowOpened(WindowEvent e) {
+                fadeIn();
+            }
+        });
+
+        // Moved somewhere else? The glass is now showing the wallpaper from the old spot, so it is
+        // re-sampled once the window has settled. Debounced, because a drag fires this on every pixel.
+        addComponentListener(new ComponentAdapter() {
+            private javax.swing.Timer pending;
+
+            @Override
+            public void componentMoved(ComponentEvent e) {
+                if (pending != null) pending.stop();
+                pending = new javax.swing.Timer(650, ev -> {
+                    pending.stop();
+                    LiquidGlass.refresh(GlassFrame.this);
+                });
+                pending.setRepeats(false);
+                pending.start();
+            }
+        });
     }
 
-    protected void setBody(JComponent body) { rootPanel.add(body, BorderLayout.CENTER); }
+    protected void setBody(JComponent body) {
+        rootPanel.add(body, BorderLayout.CENTER);
+    }
+
+    /**
+     * Fades the window in when it is first shown.
+     *
+     * <p>Per-window opacity is only available on some platforms; where it is refused the catch keeps the
+     * window visible and nothing else happens, which is the same result as not trying at all.
+     */
+    private void fadeIn() {
+        try {
+            setOpacity(0.02f);
+        } catch (Throwable unsupported) {
+            return;
+        }
+        long start = System.currentTimeMillis();
+        javax.swing.Timer t = new javax.swing.Timer(16, null);
+        t.addActionListener(e -> {
+            float k = Math.min(1f, (System.currentTimeMillis() - start) / 220f);
+            float eased = 1f - (1f - k) * (1f - k) * (1f - k);
+            try {
+                setOpacity(0.02f + 0.98f * eased);
+            } catch (Throwable ignored) {
+                t.stop();
+            }
+            if (k >= 1f) t.stop();
+        });
+        t.start();
+    }
 
     /**
      * Ikona aplikacji (pasek zadań / Alt+Tab): logo GlobalDLC (app_icon.png wbudowane przez Build.bat) na

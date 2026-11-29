@@ -77,11 +77,9 @@ public final class CircleButton {
 
         boolean over = progress > 0.75f && inside(mouseX, mouseY, drawX, cy, size / 2f + 3f);
         hover = CloudanAnimationEngine.approach(hover, over ? 1f : 0f, 90f, delta);
-        // the size rides a spring: it swells past its hover size a touch and settles, and a click squashes it
-        float swell = growSpring.update(over ? 1f : 0f, delta);
 
-        // Grows by a tenth at most. Anything more and the row visibly reflows under the cursor.
-        float radiusNow = (size / 2f) * (1f + swell * 0.1f) * pressSpring.update(1f, delta);
+        // Grows only slightly: a glass control should feel like it leans towards the cursor, not jump.
+        float radiusNow = (size / 2f) * (1f + hover * 0.06f);
 
         this.x = drawX;
         this.y = cy;
@@ -90,43 +88,23 @@ public final class CircleButton {
         float diameter = radiusNow * 2f;
         float left = drawX - radiusNow, top = cy - radiusNow;
 
-        /* Shadow, then the disc, then the rim, then the glyph. */
-        // A ROUND shadow. drawBlurredShadow blurs a filled rectangle, so under a circle it left a dark square
-        // haze around every button - the "black square" behind them. Stacked translucent discs fade out as a
-        // circle and need no texture at all.
-        int shadowAlpha = Math.round((70 + 40 * hover) * shown);
-        for (int ring = 5; ring >= 1; ring--) {
-            float grow = ring * 2.2f;
-            float r = radiusNow + grow;
-            int a = Math.round(shadowAlpha * 0.22f * (1f - ring / 6f));
-            if (a <= 0) continue;
-            Render2DEngine.drawRoundSmooth(context, drawX - r, cy - r + 2f, r * 2f, r * 2f, r, new Color(0, 0, 0, a));
-        }
-
-        // Frosted glass, the same as every other menu panel: the wallpaper blurred under a neutral veil. No rim
-        // and no accent colour - the button takes its colour from the wallpaper behind it, nothing else.
+        /* The same pane as every other panel in the menu: the wallpaper blurred under a neutral smoky veil. */
         MenuGlass.draw(context, left, top, diameter, diameter, radiusNow, shown, hover);
 
-
-        // the glyph grows and lifts a little on hover - the button "leans in"
-        float glyph = diameter * 0.56f * (1f + 0.07f * hover);
-        Color icon = new Color(255, 255, 255, Math.round((226 + 29 * hover) * shown));
-        drawGlyph(context, drawX, cy - hover * 1f, glyph, icon);
+        float glyph = diameter * 0.58f;
+        Color icon = new Color(255, 255, 255, Math.round((228 + 27 * hover) * shown));
+        drawGlyph(context, drawX, cy, glyph, icon);
 
         /* The label fades in under the button only while hovered - a row of five permanent captions is
-         * clutter, and the icons are recognisable enough to not need them at rest. It rises into place. */
+         * clutter, and the icons are recognisable enough to not need them at rest. */
         if (hover > 0.02f) {
             float labelAlpha = hover * shown;
             float width = FontRenderers.sf_medium_mini.getStringWidth(label);
             FontRenderers.sf_medium_mini.drawString(context, label,
-                    drawX - width / 2f, cy + radiusNow + 7f + (1f - hover) * 5f,
+                    drawX - width / 2f, cy + radiusNow + 7f,
                     new Color(255, 255, 255, Math.round(230 * labelAlpha)).getRGB());
         }
     }
-
-    private final thunder.hack.utility.render.core.Spring growSpring = new thunder.hack.utility.render.core.Spring(260f, 20f, 0f);
-    private final thunder.hack.utility.render.core.Spring pressSpring = new thunder.hack.utility.render.core.Spring(420f, 16f, 1f);
-
 
     /* ------------------------------------------------------------------ */
     /* Glyphs                                                              */
@@ -169,46 +147,43 @@ public final class CircleButton {
                 stroke(size), color);
     }
 
-    /**
-     * A circular stroke, or part of one, centred on a grid point.
-     *
-     * <p>Drawn with {@code drawArc}, which sweeps a band between an inner and an outer radius - a real ring.
-     * The engine cannot cut a hole in a filled circle (a transparent fill draws nothing rather than cutting),
-     * so an outline has to be drawn as an outline.
-     *
-     * @param from degrees, 0 straight up, running clockwise
-     */
     /** A filled disc centred on a grid point. */
     private static void disc(DrawContext context, float cx, float cy, float size,
                              float gx, float gy, float radius, Color color) {
         float r = radius / GRID * size;
         float x = at(cx, size, gx), y = at(cy, size, gy);
-        Render2DEngine.drawRoundSmooth(context, x - r, y - r, r * 2f, r * 2f, r, color);
+        Render2DEngine.drawRound(context, x - r, y - r, r * 2f, r * 2f, r, color);
     }
 
     /**
-     * A ring - or an arc of one - made of overlapping dots laid along its middle line.
+     * A ring, stamped out of small discs along its centreline.
      *
-     * <p>Not {@code drawArc}: at this size its band of thin triangles renders as nothing. And not a disc with
-     * the middle painted back over it: on glass there is no flat colour to paint the middle with, and redrawing
-     * the blur there showed as a grey dot. Dots always resolve, however small, and leave the middle genuinely
-     * empty so the glass shows through.
+     * <p>This is the only way to get a ring with an open middle out of filled primitives. Drawing a disc and
+     * painting its centre back over works only when the colour behind is known, and here it is not: the
+     * button is glass over the wallpaper, so that "hole" always came out as a black dot in the middle of the
+     * icon. A chain of overlapping discs follows the circle and leaves the middle alone, so the glass shows
+     * straight through - a real hole, not a dark one.
      *
-     * @param from degrees, 0 straight up, running clockwise
+     * @param radius  centreline radius, in grid units
+     * @param from    start of the sweep in degrees, 0 = three o'clock (screen y is down)
+     * @param to      end of the sweep in degrees; 360 sweeps the full circle
      */
-    private static void ring(DrawContext context, float cx, float cy, float size,
-                             float gx, float gy, float radius, float thickness, float from, float to, Color color) {
-        float scale = size / GRID;
-        float mid = (radius - thickness / 2f) * scale;
-        float dot = thickness / 2f * scale;
-        float x = at(cx, size, gx), y = at(cy, size, gy);
-        // dense enough that neighbouring dots overlap by most of their width, so the band reads as one line
-        float length = (float) (Math.PI * 2 * mid * (to - from) / 360f);
-        int steps = Math.max(16, Math.round(length / Math.max(0.35f, dot * 0.45f)));
-        for (int i = 0; i <= steps; i++) {
-            double a = Math.toRadians(from + (to - from) * i / (double) steps);
-            float px = x + (float) Math.sin(a) * mid, py = y - (float) Math.cos(a) * mid;
-            Render2DEngine.drawRoundSmooth(context, px - dot, py - dot, dot * 2f, dot * 2f, dot, color);
+    private static void band(DrawContext context, float cx, float cy, float size,
+                             float gx, float gy, float radius, float thickness,
+                             float from, float to, Color color) {
+        float r = radius / GRID * size;
+        float width = Math.max(1f, thickness / GRID * size);
+        float dot = width / 2f;
+        float centreX = at(cx, size, gx), centreY = at(cy, size, gy);
+        float sweep = to - from;
+        // one stamp every 0.6 of a disc: spaced further apart and the ring turns into a dotted line
+        float stepDegrees = (float) Math.toDegrees(dot * 0.6 / Math.max(0.5f, r));
+        int stamps = Math.max(3, Math.round(Math.abs(sweep) / Math.max(2f, stepDegrees)));
+        for (int i = 0; i <= stamps; i++) {
+            double a = Math.toRadians(from + sweep * i / (float) stamps);
+            float x = centreX + (float) Math.cos(a) * r;
+            float y = centreY + (float) Math.sin(a) * r;
+            Render2DEngine.drawRound(context, x - dot, y - dot, dot * 2f, dot * 2f, dot, color);
         }
     }
 
@@ -217,7 +192,7 @@ public final class CircleButton {
                             float gx, float gy, float w, float h, float round, Color color) {
         float x = at(cx, size, gx), y = at(cy, size, gy);
         float ww = w / GRID * size, hh = h / GRID * size;
-        Render2DEngine.drawRoundSmooth(context, x - ww / 2f, y - hh / 2f, ww, hh, round / GRID * size, color);
+        Render2DEngine.drawRound(context, x - ww / 2f, y - hh / 2f, ww, hh, round / GRID * size, color);
     }
 
     /* ------------------------------------------------------------------ */
@@ -254,7 +229,7 @@ public final class CircleButton {
         bar(context, cx, cy, size, 12f, 17.5f, 13f, 8f, 3.6f, color);
     }
 
-    /** A cog: a thick ring with eight teeth, the middle left open. */
+    /** A cog: a band with an open middle, plus eight teeth. */
     private static void gear(DrawContext context, float cx, float cy, float size, Color color) {
         for (int i = 0; i < 8; i++) {
             double angle = Math.toRadians(i * 45.0);
@@ -262,18 +237,21 @@ public final class CircleButton {
             bar(context, cx, cy, size, 12f + dx * 8.6f, 12f + dy * 8.6f, 4.2f, 4.2f, 1.2f, color);
         }
 
-        ring(context, cx, cy, size, 12f, 12f, 7.4f, 3.1f, 0f, 360f, color);
+        // 7.4 outer, 3.1 thick -> a centreline of 5.85, so the band spans 4.3 .. 7.4 and the middle stays open
+        band(context, cx, cy, size, 12f, 12f, 5.85f, 3.1f, 0f, 360f, color);
     }
 
-    /** The power symbol: a thick ring broken at the top, with a stem standing in the gap. */
+    /** The power symbol: a thick broken ring with a stem standing in the gap. */
     private static void power(DrawContext context, float cx, float cy, float size, Color color) {
-        ring(context, cx, cy, size, 12f, 13f, 7.6f, 2.9f, 38f, 322f, color);
+        // 7.6 outer, 2.9 thick -> centreline 6.15; the sweep skips the top 50 degrees where the stem sits
+        band(context, cx, cy, size, 12f, 13f, 6.15f, 2.9f, -65f, 245f, color);
         bar(context, cx, cy, size, 12f, 7.4f, 2.9f, 9f, 1.4f, color);
     }
 
     /** A person inside a ring - a profile picture, which is what distinguishes it from Singleplayer. */
     private static void badge(DrawContext context, float cx, float cy, float size, Color color) {
-        ring(context, cx, cy, size, 12f, 12f, 11f, 2.4f, 0f, 360f, color);
+        // 11 outer, 2.4 thick -> centreline 9.8
+        band(context, cx, cy, size, 12f, 12f, 9.8f, 2.4f, 0f, 360f, color);
         disc(context, cx, cy, size, 12f, 9.4f, 3f, color);
         bar(context, cx, cy, size, 12f, 16.6f, 9.4f, 5.8f, 2.6f, color);
     }
@@ -293,7 +271,6 @@ public final class CircleButton {
 
     public boolean click(double mx, double my) {
         if (!covers(mx, my)) return false;
-        pressSpring.velocity = -2.4f;   // a press: squash, then bounce back
         action.run();
         return true;
     }
@@ -303,7 +280,5 @@ public final class CircleButton {
         hover = 0f;
         lastFrame = 0L;
         radius = 0f;
-        growSpring.snap(0f);
-        pressSpring.snap(1f);
     }
 }

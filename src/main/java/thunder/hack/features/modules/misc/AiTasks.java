@@ -2051,7 +2051,7 @@ final class AiTasks {
     /** Polish (and loose English) words for modules, to their names. */
     private static final String[][] MODULE_WORDS = {
             {"niebo|nieba|sky", "CustomSky"}, {"jasnosc|fullbright|rozjasn|ciemno", "Fullbright"},
-            {"smug|trail", "Trails"}, {"napis|tekst|lyrics|karaoke", "TextInMinecraft"},
+            {"smug|trail", "Trails"}, {"napis|tekst|lyrics|karaoke", "Lyrics3D"},
             {"muzyk|music|spotify", "MusicWidget"}, {"wysp|island|pigulk", "DynamicIsland"},
             {"zbroj|armor", "ArmorHud"}, {"mikstur|potion|efekt", "PotionHud"}, {"czasteczk|particle", "Particles"},
             {"kolor|color grading|grading", "ColorGrading"}, {"obrys|esp", "ESP"}, {"tracer|linie", "Tracers"},

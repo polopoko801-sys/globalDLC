@@ -61,8 +61,9 @@ public class FloorWeather extends Module {
     private final Setting<Weather> weather = new Setting<>("Weather", Weather.Water);
     /** How many drops land at once. Low leaves a ring here and there, high is a downpour. */
     private final Setting<Float> rainDensity = new Setting<>("RainDensity", 0.25f, 0.05f, 1f, v -> weather.getValue() == Weather.Rain);
-    /** How far the wet patch reaches, in blocks. */
-    private final Setting<Float> radius = new Setting<>("Radius", 18f, 2f, 48f);
+    /** How far the wet patch reaches, in blocks. Large values cover a whole valley - the shader pass is
+     * screen-space, so the cost does not grow with the radius. */
+    private final Setting<Float> radius = new Setting<>("Radius", 18f, 2f, 150f);
     /** Overall strength of the water. */
     private final Setting<Integer> opacity = new Setting<>("Opacity", 215, 10, 255);
     /** Blocks per texture repeat. Larger means wider swells, smaller means tighter ripples. */

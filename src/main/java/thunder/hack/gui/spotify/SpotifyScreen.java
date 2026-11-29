@@ -1464,12 +1464,13 @@ public class SpotifyScreen extends Screen {
         return parts.length < 3 ? "" : "https://open.spotify.com/" + parts[1] + "/" + parts[2];
     }
 
+    /** Links are copied, never launched: the client does not open a browser. */
     private void openLink(String link) {
         if (link == null || link.isEmpty()) return;
         try {
-            Util.getOperatingSystem().open(URI.create(link));
+            net.minecraft.client.MinecraftClient.getInstance().keyboard.setClipboard(link);
         } catch (Throwable ignored) {
-            // No handler for the scheme; nothing useful to say about it.
+            // No clipboard available; the link simply stays on screen.
         }
     }
 

@@ -192,12 +192,58 @@ public final class Render3DUtil {
             .withBlend(BlendFunction.TRANSLUCENT)
             .build();
 
+    /**
+     * Additive, non depth-writing twin of the skin pipeline: a glowing cosmetic drawn once more on top of itself
+     * brightens where its texture is bright, which reads as the blade lighting up without a second shader.
+     */
+    private static final RenderPipeline TH_GLOW_PIPELINE = RenderPipeline.builder(RenderPipelines.POSITION_TEX_COLOR_SNIPPET)
+            .withLocation(Identifier.of("gombal", "pipeline/skin_glow"))
+            .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
+            .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withCull(false)
+            .withBlend(BlendFunction.ADDITIVE)
+            .build();
+
+    private static final Map<Identifier, RenderLayer> GLOW_LAYERS = new HashMap<>();
+
+    /** Additive geometry with the texture's own sampler; used for the holy glow of a cosmetic. */
+    public static RenderLayer glowLayer(Identifier texture) {
+        return GLOW_LAYERS.computeIfAbsent(texture, id -> RenderLayer.of("th_glow_" + id.getPath(),
+                RenderSetup.builder(TH_GLOW_PIPELINE)
+                        .texture("Sampler0", id)
+                        .build()));
+    }
+
     private static final Map<Identifier, RenderLayer> SKIN_LAYERS = new HashMap<>();
 
     /** A skin (or any pixel-art texture) on solid, depth-writing world geometry, with the texture's own sampler. */
     public static RenderLayer skinLayer(Identifier texture) {
         return SKIN_LAYERS.computeIfAbsent(texture, id -> RenderLayer.of("th_skin_" + id.getPath(),
                 RenderSetup.builder(TH_SKIN_PIPELINE)
+                        .texture("Sampler0", id)
+                        .build()));
+    }
+
+    /**
+     * The same skin geometry with the depth test off, for drawing a rig INTO A SCREEN: the wardrobe's previews
+     * sit in GUI space, where the depth buffer belongs to the interface, and a depth-tested rig there simply
+     * does not appear.
+     */
+    private static final RenderPipeline TH_SKIN_PIPELINE_NO_DEPTH = RenderPipeline.builder(RenderPipelines.POSITION_TEX_COLOR_SNIPPET)
+            .withLocation(Identifier.of("gombal", "pipeline/skin_solid_nodepth"))
+            .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withCull(false)
+            .withBlend(BlendFunction.TRANSLUCENT)
+            .build();
+
+    private static final Map<Identifier, RenderLayer> SKIN_LAYERS_NO_DEPTH = new HashMap<>();
+
+    public static RenderLayer skinLayerNoDepth(Identifier texture) {
+        return SKIN_LAYERS_NO_DEPTH.computeIfAbsent(texture, id -> RenderLayer.of("th_skin_nd_" + id.getPath(),
+                RenderSetup.builder(TH_SKIN_PIPELINE_NO_DEPTH)
                         .texture("Sampler0", id)
                         .build()));
     }

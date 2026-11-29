@@ -70,6 +70,17 @@ public abstract class Module {
     public void onRender2D(DrawContext event) {
     }
 
+    /**
+     * World-projected overlay that must stay BEHIND every HUD widget: trails, target ESP, ground circles.
+     *
+     * <p>These are not widgets - they are the world drawn on top of the frame - yet they were rendered in the
+     * same pass as the HUD and in alphabetical module order, so "Trails" landed after "InventoryHud" and
+     * "Kilaura" and painted its ribbon over their panels. Everything emitted here is submitted before the
+     * HUD pass, so panels and text always win over it.
+     */
+    public void onRenderUnderHud(DrawContext event) {
+    }
+
 
     public void onRender3D(MatrixStack event) {
     }
@@ -120,6 +131,16 @@ public abstract class Module {
     public void onThread() {
     }
 
+    /**
+     * Enables without the toggle sound, the notification or the island announcement - for features that are not
+     * a user switch (the wardrobe), which still need their world pass and their update loop to run.
+     */
+    public void silentEnable() {
+        enabled.setValue(true);
+        if (!fullNullCheck()) onEnable();
+        ThunderHack.EVENT_BUS.subscribe(this);
+    }
+
     public void enable() {
         enabled.setValue(true);
 
@@ -134,7 +155,13 @@ public abstract class Module {
 
         if (!ignoreSoundList.contains(getDisplayName())) {
             NOTIFICATION.publicity(getDisplayName(), isRu() ? "Модуль включен!" : "Was Enabled!", 2, Notification.Type.ENABLED);
-            Managers.SOUND.playEnable();
+            // one toggle, one sound: when the Dynamic Island is set to chime for toggles (ClientSound's
+            // "DynamicIsland" switch), the island IS the announcement and SoundFX's enable sound skips
+            var di = thunder.hack.core.manager.client.ModuleManager.dynamicIsland;
+            if (di == null || !di.willChimeOnToggle()) {
+                // The ported BK sound pack replaces the enable sound when its module is on.
+                if (!thunder.hack.features.modules.render.BkSounds.playToggle(true)) Managers.SOUND.playEnable();
+            }
             if (thunder.hack.core.manager.client.ModuleManager.dynamicIsland != null)
                 thunder.hack.core.manager.client.ModuleManager.dynamicIsland.onToggle(this, true);
         }
@@ -166,7 +193,11 @@ public abstract class Module {
 
         if (!ignoreSoundList.contains(getDisplayName())) {
             NOTIFICATION.publicity(getDisplayName(), isRu() ? "Модуль выключен!" : "Was Disabled!", 2, Notification.Type.DISABLED);
-            Managers.SOUND.playDisable();
+            // the same one-toggle-one-sound rule as in enable(), mirrored for the disable sound
+            var di = thunder.hack.core.manager.client.ModuleManager.dynamicIsland;
+            if (di == null || !di.willChimeOnToggle()) {
+                if (!thunder.hack.features.modules.render.BkSounds.playToggle(false)) Managers.SOUND.playDisable();
+            }
             if (thunder.hack.core.manager.client.ModuleManager.dynamicIsland != null)
                 thunder.hack.core.manager.client.ModuleManager.dynamicIsland.onToggle(this, false);
         }
@@ -359,6 +390,7 @@ public abstract class Module {
         public static final Category PLAYER = new Category("Player");
         public static final Category WAYPOINTS = new Category("Waypoints");
         public static final Category HUD = new Category("HUD");
+        public static final Category CLIENT = new Category("Client");
 
         // Initialize predefined categories
         static {
@@ -369,6 +401,7 @@ public abstract class Module {
             CATEGORIES.put("Player", PLAYER);
             CATEGORIES.put("Waypoints", WAYPOINTS);
             CATEGORIES.put("HUD", HUD);
+            CATEGORIES.put("Client", CLIENT);
         }
 
         // Private constructor to control creation
@@ -390,7 +423,7 @@ public abstract class Module {
         }
 
         public static boolean isCustomCategory(Category category) {
-            Set<String> predefinedCategoryNames = Set.of("Combat", "Misc", "Render", "Movement", "Player", "Waypoints", "HUD");
+            Set<String> predefinedCategoryNames = Set.of("Combat", "Misc", "Render", "Movement", "Player", "Waypoints", "HUD", "Client");
 
             return !predefinedCategoryNames.contains(category.getName());
         }

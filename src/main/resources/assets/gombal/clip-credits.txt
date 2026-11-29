@@ -1,0 +1,19 @@
+Bundled video wallpapers - attribution
+=====================================
+
+clip-big-buck-bunny.mp4
+    "Big Buck Bunny" (c) Blender Foundation | peach.blender.org
+    Licensed CC BY 3.0 - https://creativecommons.org/licenses/by/3.0/
+    Clip excerpt: first 10 seconds, 1080p.
+
+clip-sintel.mp4
+    "Sintel" (c) Blender Foundation | durian.blender.org
+    Licensed CC BY 3.0 - https://creativecommons.org/licenses/by/3.0/
+    Clip excerpt: first 10 seconds, 720p.
+
+Both files are excerpts of films that may be used, shared and adapted freely
+including commercially, provided the attribution above is kept. Nothing else
+in this folder is derived from them.
+
+Playing a clip needs ffmpeg on PATH: the client asks it for the frames and
+caches them in GlobalDLC/misc/backgrounds_cache.

@@ -50,8 +50,16 @@ injector/data/
 injector/META-INF/
 injector/*.txt
 
+# dane publikacji (token Modrintha) - nigdy do repo
+modrinth.properties
+
 # narzedzia AI / podglady
 .claude/
 .freebuff/
 preview/
 playit/
+
+# binaria ffmpeg i archiwa - setki MB, GitHub odrzuca pushe >100 MB
+MISC_FALLBACK_FFMPEG/lib/*.so*
+ffmpeg-*.tar.xz
+ffmpeg-*linux64*/

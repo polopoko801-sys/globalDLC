@@ -115,8 +115,10 @@ public final class LinkServer {
     public static synchronized int publish(Path jar, String notes) throws IOException {
         Files.createDirectories(RELEASE_DIR);
         int next = release() + 1;
-        // stamped with the app address, so whoever installs it connects back here without any setup
-        stampAddress(jar, RELEASE_DIR.resolve("mod.jar.tmp"));
+        // Stamped with the app address, so whoever installs it connects back here without any setup, and
+        // with the release number, so a client can tell which code it is actually running instead of
+        // trusting a text file that the swap may never have honoured.
+        stamp(jar, RELEASE_DIR.resolve("mod.jar.tmp"), next);
         Files.move(RELEASE_DIR.resolve("mod.jar.tmp"), RELEASE_DIR.resolve("mod.jar"), StandardCopyOption.REPLACE_EXISTING);
         Files.writeString(RELEASE_DIR.resolve("changelog.txt"), notes.trim(), StandardCharsets.UTF_8);
         Files.writeString(RELEASE_DIR.resolve("release.txt"), next + "\n");
@@ -130,6 +132,36 @@ public final class LinkServer {
     static final Path ADDRESS_FILE = Paths.get("data", "public-address.txt");
     /** Entry name the client reads its built-in app address from. */
     static final String ADDRESS_ENTRY = "gombal_app_address.txt";
+
+    /**
+     * The relay through which clients reach this app when it is not on their machine.
+     *
+     * <p>Address of the relay including the tunnel token, e.g. {@code http://relay.example.com:7333/t/9f2c1b}.
+     * A client that is handed a jar with this inside it talks to the app over the internet; the app
+     * reaches the relay by connecting out, so nothing has to be forwarded on the owner's router.
+     */
+    static final Path RELAY_FILE = Paths.get("data", "relay-address.txt");
+    /** Entry name the client reads its built-in relay address from. */
+    static final String RELAY_ENTRY = "gombal_relay_address.txt";
+
+    /** The relay address (with the token in the path), or empty when the relay is not configured. */
+    public static synchronized String relayAddress() {
+        try {
+            String s = Files.readString(RELAY_FILE).trim();
+            return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public static synchronized void setRelayAddress(String address) {
+        try {
+            Files.createDirectories(RELAY_FILE.getParent());
+            Files.writeString(RELAY_FILE,
+                    address == null ? "" : address.trim().replaceAll("/+$", "") + "\n");
+        } catch (IOException ignored) {
+        }
+    }
 
     /**
      * The address written into every jar this app hands out, so players never configure anything:
@@ -166,14 +198,26 @@ public final class LinkServer {
         }
     }
 
+    /** Entry name the client reads the release it is running from. */
+    static final String RELEASE_ENTRY = "gombal_release.txt";
+
     /** Copies {@code in} to {@code out} with the app address entry (re)written into it. */
     public static void stampAddress(Path in, Path out) throws IOException {
+        stamp(in, out, release() + 1);
+    }
+
+    /** The same, also writing {@code release} into the jar as {@link #RELEASE_ENTRY}. */
+    public static void stamp(Path in, Path out, int release) throws IOException {
         try (java.util.zip.ZipInputStream zis = new java.util.zip.ZipInputStream(Files.newInputStream(in));
              java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(out))) {
             java.util.zip.ZipEntry e;
             java.util.Set<String> seen = new java.util.HashSet<>();
             while ((e = zis.getNextEntry()) != null) {
-                if (e.getName().equals(ADDRESS_ENTRY) || !seen.add(e.getName())) continue;
+                // Both of ours go first, whatever the source jar carried: a jar that was stamped before
+                // (a card, or an older release) already has the address entries in it, and re-adding
+                // them would throw "duplicate entry" and lose the whole publish.
+                if (e.getName().equals(ADDRESS_ENTRY) || e.getName().equals(RELAY_ENTRY)
+                        || e.getName().equals(RELEASE_ENTRY) || !seen.add(e.getName())) continue;
                 zos.putNextEntry(new java.util.zip.ZipEntry(e.getName()));
                 zis.transferTo(zos);
                 zos.closeEntry();
@@ -181,11 +225,24 @@ public final class LinkServer {
             zos.putNextEntry(new java.util.zip.ZipEntry(ADDRESS_ENTRY));
             zos.write(publicAddress().getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
+
+            // and the relay, when one is configured: the client prefers it over an address on this
+            // machine, because it is the one that works wherever the player happens to be
+            String relay = relayAddress();
+            if (!relay.isEmpty()) {
+                zos.putNextEntry(new java.util.zip.ZipEntry(RELAY_ENTRY));
+                zos.write(relay.getBytes(StandardCharsets.UTF_8));
+                zos.closeEntry();
+            }
+
+            zos.putNextEntry(new java.util.zip.ZipEntry(RELEASE_ENTRY));
+            zos.write(String.valueOf(Math.max(1, release)).getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
         }
     }
 
     /* ------------------------------------------------------------------ */
-    /* Admin API - used by the GlobalDLC App, from THIS machine only */
+    /* Admin API - used by the in-game GlobalPanel, from THIS machine only */
     /* ------------------------------------------------------------------ */
 
     /** What the in-game panel can do, implemented by the app (the UID book lives there). */
@@ -235,82 +292,118 @@ public final class LinkServer {
             server = null;
             return;
         }
-        server.createContext("/api/check", ex -> {
+        bannedUids = isBanned;
+        banReasonOf = banReason;
+        avatarSeen = onAvatar;
+        server.createContext("/api/", ex -> {
             count();
-            String uid = query(ex, "uid");
+            Relay.answered(ex, handle(ex.getRequestMethod(), ex.getRequestURI().getPath(),
+                    ex.getRequestURI().getRawQuery(), bodyOf(ex), loopback(ex)));
+        });
+        server.createContext("/mod.jar", ex -> {
+            count();
+            Relay.answered(ex, handle(ex.getRequestMethod(), ex.getRequestURI().getPath(),
+                    ex.getRequestURI().getRawQuery(), bodyOf(ex), loopback(ex)));
+        });
+        server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(4, r -> {
+            Thread t = new Thread(r, "globaldlc-server");
+            t.setDaemon(true);
+            return t;
+        }));
+        server.start();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* One request, answered without an HttpExchange                       */
+    /* ------------------------------------------------------------------ */
+
+    /** A status, a content type and bytes - everything the routes below can produce. */
+    public record Response(int status, String type, byte[] body) {
+        public static Response text(String s) {
+            return new Response(200, "text/plain; charset=utf-8", s.getBytes(StandardCharsets.UTF_8));
+        }
+
+        public static Response of(int status, String type, byte[] body) {
+            return new Response(status, type, body);
+        }
+    }
+
+    private static boolean loopback(HttpExchange ex) {
+        try {
+            return ex.getRemoteAddress().getAddress().isLoopbackAddress();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    static byte[] bodyOf(HttpExchange ex) {
+        try {
+            if ("GET".equalsIgnoreCase(ex.getRequestMethod())) return new byte[0];
+            return ex.getRequestBody().readAllBytes();
+        } catch (IOException e) {
+            return new byte[0];
+        }
+    }
+
+    /**
+     * The whole public API in one place.
+     *
+     * <p>Split out of the HTTP handlers because there are now two ways in: a client on this machine
+     * talking to the local port, and a client anywhere talking through the relay. Both must get exactly
+     * the same answers, so both call this. {@code loopback} is what keeps the admin routes - publishing
+     * and banning - reachable only from this computer: the relay always calls this with it false.
+     */
+    public static Response handle(String method, String path, String rawQuery, byte[] body, boolean loopback) {
+        if (path == null) return new Response(404, "text/plain", new byte[0]);
+
+        if (path.equals("/api/check")) {
+            String uid = queryParam(rawQuery, "uid");
             String n = uid == null || uid.equals("none") ? "" : norm(uid);
-            boolean banned = !n.isEmpty() && isBanned.test(n);
-            // a release meant for somebody else is simply not offered
+            boolean banned = !n.isEmpty() && bannedUids != null && bannedUids.test(n);
             java.util.Set<String> targets = targets();
             int rel = targets.isEmpty() || targets.contains(n) ? release() : -1;
-            String reason = banned ? String.valueOf(banReason.apply(n)) : "";
-            // HWID lock: the first computer a UID runs on is remembered; another one is told "mismatch" until the
-            // binding is reset (Discord bot: /resethwid) - then the next computer to run it is remembered instead
-            String hwid = query(ex, "hwid");
-            String hwidState = n.isEmpty() || hwid == null || hwid.isBlank() ? "none" : Hwid.check(n, hwid.trim());
-            if (!n.isEmpty()) Hwid.nick(n, query(ex, "nick"));
-            String body = "release=" + rel + "\n"
-                    + "hwid=" + hwidState + "\n"
+            String reason = banned ? String.valueOf(banReasonOf.apply(n)) : "";
+            return Response.text("release=" + rel + "\n"
                     + "banned=" + (banned ? 1 : 0) + "\n"
                     + "banReason=" + reason.replace("\r", "").replace("\n", " ") + "\n"
-                    + "changelog=" + changelog().replace("\r", "").replace("\n", "\\n") + "\n";
-            send(ex, 200, "text/plain; charset=utf-8", body.getBytes(StandardCharsets.UTF_8));
-        });
-        // a mod made for one licence by the Discord bot (/stworz): data/downloads/<token>.jar, served as GlobalDLC.jar.
-        // The token is a long random name the bot hands out in the link, so a jar is only found by whoever got it.
-        server.createContext("/dl/", ex -> {
-            count();
-            String path = ex.getRequestURI().getPath().substring("/dl/".length());
-            int slash = path.indexOf('/');
-            String token = slash >= 0 ? path.substring(0, slash) : path;
-            if (token.endsWith(".jar")) token = token.substring(0, token.length() - 4);
-            Path file = token.matches("[A-Za-z0-9]{16,64}") ? Paths.get("data", "downloads", token + ".jar") : null;
-            if (file == null || !Files.isRegularFile(file)) {
-                send(ex, 404, "text/plain; charset=utf-8", "Link wygasl albo jest bledny - popros o nowy na Discordzie.".getBytes(StandardCharsets.UTF_8));
-                return;
-            }
-            ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"GlobalDLC.jar\"");
-            send(ex, 200, "application/java-archive", Files.readAllBytes(file));
-        });
-        server.createContext("/api/avatar", ex -> {
-            count();
-            String uid = query(ex, "uid");
-            if (uid == null || uid.equals("none") || !"POST".equalsIgnoreCase(ex.getRequestMethod())) {
-                send(ex, 400, "text/plain", new byte[0]);
-                return;
-            }
-            byte[] png = ex.getRequestBody().readNBytes(512 * 1024);
+                    + "changelog=" + changelog().replace("\r", "").replace("\n", "\\n") + "\n");
+        }
+
+        if (path.equals("/api/avatar")) {
+            String uid = queryParam(rawQuery, "uid");
+            if (uid == null || uid.equals("none") || !"POST".equalsIgnoreCase(method))
+                return new Response(400, "text/plain", new byte[0]);
+            byte[] png = body == null ? new byte[0] : body;
             if (png.length > 8 && (png[0] & 0xFF) == 0x89 && png[1] == 0x50) {
-                Files.createDirectories(AVATAR_DIR);
-                Files.write(AVATAR_DIR.resolve(norm(uid) + ".png"), png);
-                String name = query(ex, "name");
-                if (name != null) Files.writeString(AVATAR_DIR.resolve(norm(uid) + ".txt"), name, StandardCharsets.UTF_8);
-                onAvatar.run();
+                try {
+                    Files.createDirectories(AVATAR_DIR);
+                    Files.write(AVATAR_DIR.resolve(norm(uid) + ".png"), png);
+                    String name = queryParam(rawQuery, "name");
+                    if (name != null)
+                        Files.writeString(AVATAR_DIR.resolve(norm(uid) + ".txt"), name, StandardCharsets.UTF_8);
+                    if (avatarSeen != null) avatarSeen.run();
+                } catch (IOException e) {
+                    return new Response(500, "text/plain", String.valueOf(e.getMessage()).getBytes(StandardCharsets.UTF_8));
+                }
             }
-            send(ex, 200, "text/plain", "ok".getBytes(StandardCharsets.UTF_8));
-        });
-        server.createContext("/api/avatar/get", ex -> {
-            String uid = query(ex, "uid");
+            return Response.text("ok");
+        }
+
+        if (path.equals("/api/avatar/get")) {
+            String uid = queryParam(rawQuery, "uid");
             Path p = uid == null ? null : avatarOf(uid);
-            if (p == null) {
-                send(ex, 404, "text/plain", new byte[0]);
-                return;
+            if (p == null) return new Response(404, "text/plain", new byte[0]);
+            try {
+                return Response.of(200, "image/png", Files.readAllBytes(p));
+            } catch (IOException e) {
+                return new Response(404, "text/plain", new byte[0]);
             }
-            send(ex, 200, "image/png", Files.readAllBytes(p));
-        });
-        server.createContext("/api/admin/", ex -> {
+        }
+
+        if (path.startsWith("/api/admin/")) {
             // the panel in the game on THIS computer only - nobody else can ban or publish
-            // A tunnel / reverse proxy also connects from 127.0.0.1, so loopback alone is not proof it is this PC:
-            // anything that came through one (it adds these headers) is refused.
-            var h = ex.getRequestHeaders();
-            boolean proxied = h.containsKey("Cf-Connecting-Ip") || h.containsKey("Cf-Ray") || h.containsKey("X-Forwarded-For")
-                    || h.containsKey("X-Real-Ip") || h.containsKey("Forwarded");
-            if (!ex.getRemoteAddress().getAddress().isLoopbackAddress() || proxied || admin == null) {
-                send(ex, 403, "text/plain", "forbidden".getBytes(StandardCharsets.UTF_8));
-                return;
-            }
-            String path = ex.getRequestURI().getPath();
-            String out = "ok";
+            if (!loopback || admin == null)
+                return new Response(403, "text/plain", "forbidden".getBytes(StandardCharsets.UTF_8));
             try {
                 switch (path) {
                     case "/api/admin/users" -> {
@@ -321,54 +414,72 @@ public final class LinkServer {
                                     .append(u[3].replace("|", "/")).append('|').append(name == null ? "" : name.replace("|", "/"))
                                     .append('\n');
                         }
-                        out = sb.toString();
+                        return Response.text(sb.toString());
                     }
-                    case "/api/admin/info" -> out = "release=" + release() + "\ntargets=" + targetsText() + "\naddress=" + publicAddress()
-                            + "\nchangelog=" + changelog().replace("\r", "").replace("\n", "\\n") + "\n";
-                    case "/api/admin/ban" -> admin.ban(query(ex, "uid"), new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-                    case "/api/admin/unban" -> admin.unban(query(ex, "uid"));
+                    case "/api/admin/info" -> {
+                        return Response.text("release=" + release() + "\ntargets=" + targetsText()
+                                + "\naddress=" + publicAddress()
+                                + "\nrelay=" + relayAddress()
+                                + "\nchangelog=" + changelog().replace("\r", "").replace("\n", "\\n") + "\n");
+                    }
+                    case "/api/admin/ban" -> {
+                        admin.ban(queryParam(rawQuery, "uid"), body == null ? "" : new String(body, StandardCharsets.UTF_8));
+                        return Response.text("ok");
+                    }
+                    case "/api/admin/unban" -> {
+                        admin.unban(queryParam(rawQuery, "uid"));
+                        return Response.text("ok");
+                    }
                     case "/api/admin/publish" -> {
-                        String notes = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                        String notes = body == null ? "" : new String(body, StandardCharsets.UTF_8);
                         java.util.List<String> who = new java.util.ArrayList<>();
-                        String t = query(ex, "targets");
+                        String t = queryParam(rawQuery, "targets");
                         if (t != null) for (String s : t.split("[,;\\s]+")) if (!s.isBlank()) who.add(s.trim());
                         Path jar = UpdatePage.newestBuild();
                         if (jar == null) throw new IOException("brak jara klienta");
-                        out = "release=" + publish(jar, notes, who);
+                        return Response.text("release=" + publish(jar, notes, who));
                     }
                     default -> {
-                        send(ex, 404, "text/plain", new byte[0]);
-                        return;
+                        return new Response(404, "text/plain", new byte[0]);
                     }
                 }
             } catch (Exception e) {
-                send(ex, 500, "text/plain; charset=utf-8", String.valueOf(e.getMessage()).getBytes(StandardCharsets.UTF_8));
-                return;
+                return new Response(500, "text/plain; charset=utf-8",
+                        String.valueOf(e.getMessage()).getBytes(StandardCharsets.UTF_8));
             }
-            send(ex, 200, "text/plain; charset=utf-8", out.getBytes(StandardCharsets.UTF_8));
-        });
-        server.createContext("/mod.jar", ex -> {
-            count();
+        }
+
+        if (path.equals("/mod.jar")) {
             Path jar = RELEASE_DIR.resolve("mod.jar");
-            if (!Files.exists(jar)) {
-                send(ex, 404, "text/plain", "no release".getBytes(StandardCharsets.UTF_8));
-                return;
+            if (!Files.exists(jar)) return new Response(404, "text/plain", "no release".getBytes(StandardCharsets.UTF_8));
+            try {
+                return Response.of(200, "application/java-archive", Files.readAllBytes(jar));
+            } catch (IOException e) {
+                return new Response(500, "text/plain", new byte[0]);
             }
-            ex.getResponseHeaders().set("Content-Type", "application/java-archive");
-            ex.sendResponseHeaders(200, Files.size(jar));
-            try (OutputStream os = ex.getResponseBody(); InputStream in = Files.newInputStream(jar)) {
-                in.transferTo(os);
-            }
-        });
-        server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(4, r -> {
-            Thread t = new Thread(r, "globaldlc-server");
-            t.setDaemon(true);
-            return t;
-        }));
-        server.start();
+        }
+
+        return new Response(404, "text/plain", new byte[0]);
     }
 
-    private static void count() {
+    /** The ban predicate, ban-reason lookup and avatar ping the app handed to {@link #start}. */
+    private static Predicate<String> bannedUids;
+    private static java.util.function.Function<String, String> banReasonOf;
+    private static Runnable avatarSeen;
+
+    /** One parameter out of a raw query string. */
+    public static String queryParam(String rawQuery, String key) {
+        if (rawQuery == null) return null;
+        for (String part : rawQuery.split("&")) {
+            int i = part.indexOf('=');
+            if (i > 0 && part.substring(0, i).equals(key))
+                return URLDecoder.decode(part.substring(i + 1), StandardCharsets.UTF_8);
+        }
+        return null;
+    }
+
+    /** Counts one request served, however it arrived: the local port or the relay. */
+    public static void count() {
         requests++;
         lastRequest = System.currentTimeMillis();
     }
