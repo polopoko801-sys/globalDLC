@@ -50,7 +50,6 @@ public class ModuleManager implements IManager {
     public static DurabilityAlert durabilityAlert = new DurabilityAlert();
     public static PearlBlockThrow pearlBlockThrow = new PearlBlockThrow();
     public static ChatTranslator chatTranslator = new ChatTranslator();
-    public static ClientSettings clientSettings = new ClientSettings();
     public static BreakHighLight breakHighLight = new BreakHighLight();
     public static BlockOverlay blockOverlay = new BlockOverlay();
     public static AntiBadEffects antiBadEffects = new AntiBadEffects();
@@ -122,6 +121,8 @@ public class ModuleManager implements IManager {
     public static HitBubbles hitBubbles = new HitBubbles();
     public static Particles particles = new Particles();
     public static WayPoints wayPoints = new WayPoints();
+    public static thunder.hack.features.modules.waypoints.Waypoints waypoints = new thunder.hack.features.modules.waypoints.Waypoints();
+    public static thunder.hack.features.modules.waypoints.DeathCords deathCords = new thunder.hack.features.modules.waypoints.DeathCords();
     public static WaterMark waterMark = new WaterMark();
     public static ViewModel viewModel = new ViewModel();
     public static TunnelEsp tunnelEsp = new TunnelEsp();
@@ -226,6 +227,7 @@ public class ModuleManager implements IManager {
     public static Step step = new Step();
     public static Aura aura = new Aura();
     public static Kilaura kilaura = new Kilaura();
+    public static thunder.hack.features.modules.combat.Komar komar = new thunder.hack.features.modules.combat.Komar();
     public static thunder.hack.features.modules.combat.Backtrack backtrack = new thunder.hack.features.modules.combat.Backtrack();
     public static MaceAura maceAura = new MaceAura();
     public static SpearHelping spearHelping = new SpearHelping();
@@ -267,7 +269,8 @@ public class ModuleManager implements IManager {
                     // Retired modules: the objects stay because other code still reads their state or
                     // extends them (BlockJump IS a HitBlock), but they are not registered, so they never
                     // show up in any menu and never run.
-                    if (module == aura || module == hitBlock) {
+                    // (the old WayPoints is replaced by BK's Waypoints, which also draws its ".waypoint" points)
+                    if (module == aura || module == hitBlock || module == wayPoints) {
                         module.setEnabled(false);
                         continue;
                     }

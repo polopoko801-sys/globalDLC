@@ -357,7 +357,7 @@ public abstract class Module {
         public static final Category RENDER = new Category("Render");
         public static final Category MOVEMENT = new Category("Movement");
         public static final Category PLAYER = new Category("Player");
-        public static final Category CLIENT = new Category("Client");
+        public static final Category WAYPOINTS = new Category("Waypoints");
         public static final Category HUD = new Category("HUD");
 
         // Initialize predefined categories
@@ -367,7 +367,7 @@ public abstract class Module {
             CATEGORIES.put("Render", RENDER);
             CATEGORIES.put("Movement", MOVEMENT);
             CATEGORIES.put("Player", PLAYER);
-            CATEGORIES.put("Client", CLIENT);
+            CATEGORIES.put("Waypoints", WAYPOINTS);
             CATEGORIES.put("HUD", HUD);
         }
 
@@ -390,7 +390,7 @@ public abstract class Module {
         }
 
         public static boolean isCustomCategory(Category category) {
-            Set<String> predefinedCategoryNames = Set.of("Combat", "Misc", "Render", "Movement", "Player", "Client", "HUD");
+            Set<String> predefinedCategoryNames = Set.of("Combat", "Misc", "Render", "Movement", "Player", "Waypoints", "HUD");
 
             return !predefinedCategoryNames.contains(category.getName());
         }

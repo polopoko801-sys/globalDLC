@@ -101,7 +101,9 @@ public final class ModBuilder {
             jar.closeEntry();
         }
         Files.move(tmp, out);
-        return new Built(out, address + "/dl/" + token + "/GlobalDLC.jar");
+        // the link goes through the bot's own tunnel (reachable from anywhere); the panel's address only as a fallback
+        String base = DownloadServer.awaitPublicUrl(20_000);
+        return new Built(out, (base != null ? base : address) + "/dl/" + token + "/GlobalDLC.jar");
     }
 
     private static String token() {

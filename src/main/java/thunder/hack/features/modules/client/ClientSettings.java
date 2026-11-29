@@ -1,9 +1,12 @@
 package thunder.hack.features.modules.client;
 
-import thunder.hack.features.modules.Module;
 import thunder.hack.setting.Setting;
 
-public final class ClientSettings extends Module {
+/**
+ * Client-wide settings. Not a module any more (not in the ClickGUI): the values stay at their defaults,
+ * commands such as prefix can still change them for the session.
+ */
+public final class ClientSettings {
     public static Setting<Boolean> futureCompatibility = new Setting<>("FutureCompatibility", false);
     public static Setting<Boolean> customMainMenu = new Setting<>("CustomMainMenu", true);
     public static Setting<Boolean> customPanorama = new Setting<>("CustomPanorama", true);
@@ -86,16 +89,10 @@ public final class ClientSettings extends Module {
         Matrix
     }
 
-    public ClientSettings() {
-        super("ClientSettings", Category.CLIENT);
+    private ClientSettings() {
     }
 
     public static boolean isRu() {
         return language.is(Language.RU);
-    }
-
-    @Override
-    public boolean isToggleable() {
-        return false;
     }
 }

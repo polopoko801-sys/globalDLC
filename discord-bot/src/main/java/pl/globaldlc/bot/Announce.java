@@ -174,11 +174,14 @@ final class Announce extends ListenerAdapter {
                 .setTimestamp(Instant.now());
         if (!title.isEmpty()) b.setTitle(kind == Kind.BRAK ? title : kind.icon + "  " + title);
         if (image != null) b.setImage(image);
+        // acknowledge at once: Discord drops an interaction not answered within 3 s ("Unknown interaction"),
+        // and sending the announcement (with @everyone / an image) can take longer than that
+        e.deferReply(true).queue();
         var msg = ch.sendMessageEmbeds(b.build());
         if (ping) msg = msg.setContent("@everyone");
-        msg.queue(ok -> e.reply("✅ Wysłano na " + ch.getAsMention() + " - poprawisz je: prawy klik → Aplikacje → **" + EDIT_COMMAND + "**")
+        msg.queue(ok -> e.getHook().sendMessage("✅ Wysłano na " + ch.getAsMention() + " - poprawisz je: prawy klik → Aplikacje → **" + EDIT_COMMAND + "**")
                         .setEphemeral(true).queue(),
-                err -> e.reply("Nie mogę wysłać na " + ch.getAsMention() + " - bot nie ma tam uprawnień.").setEphemeral(true).queue());
+                err -> e.getHook().sendMessage("Nie mogę wysłać na " + ch.getAsMention() + " - bot nie ma tam uprawnień.").setEphemeral(true).queue());
     }
 
     /** The edit form came back: same embed, new title and text, "edytowano" in the footer. */

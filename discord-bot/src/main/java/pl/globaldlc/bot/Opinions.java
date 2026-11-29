@@ -1,6 +1,8 @@
 package pl.globaldlc.bot;
 
 import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.Permission;
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.events.interaction.ModalInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
@@ -33,13 +35,25 @@ final class Opinions extends ListenerAdapter {
                 .addChoice("⚙️ Config", "config");
         OptionData stars = new OptionData(OptionType.INTEGER, "gwiazdki", "Ile gwiazdek dajesz", true);
         for (int i = 5; i >= 1; i--) stars.addChoice(starsText(i) + " (" + i + ")", i);
-        OptionData author = new OptionData(OptionType.USER, "autor", "Config: czyj config oceniasz (osoba z rangą " + Roles.CONFIG + ")", false);
-        return Commands.slash("opinie", "Wystaw opinię o modzie albo o configu (tylko na kanale opinii)").addOptions(type, stars, author);
+        OptionData author = new OptionData(OptionType.USER, "autor",
+                "Config: czyją pracę oceniasz (osoba z rangą Seller / Admin / HeadAdmin)", false);
+        return Commands.slash("opinie", "Wystaw opinię o modzie albo o configu (tylko na kanale opinii)")
+                .addOptions(type, stars, author);
     }
 
-    /** Whether the member has the config makers' rank (by name, so a hand-made "Config" role counts too). */
-    private static boolean hasConfigRank(net.dv8tion.jda.api.entities.Member m) {
-        return m != null && m.getRoles().stream().anyMatch(r -> r.getName().toLowerCase().contains("config"));
+    /**
+     * Kogo można wskazać jako autora configu: Seller (Sprzedawca) albo ktoś z uprawnieniami admina -
+     * ranga po nazwie zawiera "admin"/"head" lub członek ma uprawnienie ADMINISTRATOR.
+     */
+    private static boolean isConfigAuthor(Member m) {
+        if (m == null) return false;
+        if (m.hasPermission(Permission.ADMINISTRATOR)) return true;
+        return m.getRoles().stream().anyMatch(r -> {
+            String n = r.getName().toLowerCase();
+            // "admin" łapie też "headadmin" / "head admin"
+            return r.getName().equals(Roles.SELLER) || n.contains("seller") || n.contains("sprzedaw")
+                    || n.contains("admin");
+        });
     }
 
     static boolean isOpinionChannel(net.dv8tion.jda.api.entities.channel.Channel ch) {
@@ -67,17 +81,18 @@ final class Opinions extends ListenerAdapter {
         boolean config = "config".equals(e.getOption("typ", "mod", OptionMapping::getAsString));
         long authorId = 0;
         if (config) {
-            // a config opinion is about someone's config: they must be picked, and they must have the Config rank
-            var author = e.getOption("autor", null, OptionMapping::getAsMember);
+            // opinia o configu dotyczy czyjejś pracy: autor jest wymagany i musi mieć rangę Seller / Admin / HeadAdmin
+            Member author = e.getOption("autor", null, OptionMapping::getAsMember);
             if (author == null) {
                 e.replyEmbeds(LicenseCommands.embed(LicenseCommands.WARN, "Czyj config?",
-                        "Przy opinii o configu wybierz w opcji **autor** osobę z rangą **" + Roles.CONFIG + "**.")).setEphemeral(true).queue();
+                        "Przy opinii o configu wybierz w opcji **autor** osobę z rangą **" + Roles.SELLER
+                                + "**, Admin albo HeadAdmin.")).setEphemeral(true).queue();
                 return;
             }
-            if (!hasConfigRank(author)) {
+            if (!isConfigAuthor(author)) {
                 e.replyEmbeds(LicenseCommands.embed(LicenseCommands.BAD, "To nie twórca configów",
-                        author.getAsMention() + " nie ma rangi **" + Roles.CONFIG + "** - opinię o configu wystawisz tylko jej posiadaczom."))
-                        .setEphemeral(true).queue();
+                        author.getAsMention() + " nie ma rangi **" + Roles.SELLER
+                                + "**, Admin ani HeadAdmin - opinię o configu wystawisz tylko im.")).setEphemeral(true).queue();
                 return;
             }
             if (author.getIdLong() == e.getUser().getIdLong()) {
@@ -87,12 +102,16 @@ final class Opinions extends ListenerAdapter {
             }
             authorId = author.getIdLong();
         }
+        e.replyModal(opinionModal(stars, config, authorId)).queue();
+    }
+
+    private static Modal opinionModal(int stars, boolean config, long authorId) {
         TextInput text = TextInput.create("text", config ? "Opinia o configu" : "Twoja opinia", TextInputStyle.PARAGRAPH)
                 .setPlaceholder(config ? "Jak się na nim gra? Co jest dobre, co poprawić?" : "Co Ci się podoba, a co można poprawić?")
                 .setRequiredRange(5, 1000).build();
-        e.replyModal(Modal.create("opinia:" + stars + ":" + (config ? "config" : "mod") + ":" + authorId,
+        return Modal.create("opinia:" + stars + ":" + (config ? "config" : "mod") + ":" + authorId,
                         (config ? "Config - " : "Opinia - ") + starsText(stars))
-                .addActionRow(text).build()).queue();
+                .addActionRow(text).build();
     }
 
     @Override

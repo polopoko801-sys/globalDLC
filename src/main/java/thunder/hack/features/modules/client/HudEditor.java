@@ -40,7 +40,7 @@ public final class HudEditor extends Module {
     public static final Setting<Float> glassTint = new Setting<>("GlassTint", 0.28f, 0f, 0.8f);
 
     public HudEditor() {
-        super("HudEditor", Module.Category.CLIENT);
+        super("HudEditor", Module.Category.MISC);
     }
 
     /**

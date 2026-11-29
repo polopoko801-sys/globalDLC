@@ -30,7 +30,8 @@ tasks.withType(JavaCompile).configureEach {
 
 // One runnable jar with everything inside: java -jar GlobalDLC-Bot.jar
 tasks.register('botJar', Jar) {
-    archiveFileName = 'GlobalDLC-Bot.jar'
+    // -PbotJarName=... builds the next version beside the running one (the running jar is locked on Windows)
+    archiveFileName = (project.findProperty('botJarName') ?: 'GlobalDLC-Bot.jar') as String
     destinationDirectory = layout.projectDirectory
     manifest { attributes 'Main-Class': 'pl.globaldlc.bot.Main' }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE

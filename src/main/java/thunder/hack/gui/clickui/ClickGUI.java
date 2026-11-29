@@ -124,7 +124,7 @@ public class ClickGUI extends Screen {
             case "render" -> "render";
             case "movement" -> "movement";
             case "player" -> "player";
-            case "client" -> "client";
+            case "waypoints" -> "client";
             case "misc" -> "misc";
             case "hud" -> "hud";
             default -> "star";

@@ -11,7 +11,7 @@ import static thunder.hack.features.modules.client.ClientSettings.isRu;
 
 public final class BaritoneSettings extends Module {
     public BaritoneSettings() {
-        super("BaritoneSettings", Category.CLIENT);
+        super("BaritoneSettings", Category.MISC);
     }
 
     public final Setting<Boolean> allowBreakBlock = new Setting<>("AllowBreakBlock", true);

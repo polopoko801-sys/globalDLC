@@ -28,7 +28,7 @@ import static org.apache.commons.lang3.StringEscapeUtils.unescapeHtml4;
 
 public class ChatTranslator extends Module {
     public ChatTranslator() {
-        super("ChatTranslator", Category.CLIENT);
+        super("ChatTranslator", Category.MISC);
     }
 
     private final Setting<Lang> urLang = new Setting<>("YourLanguage", Lang.ru);

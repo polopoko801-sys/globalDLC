@@ -14,7 +14,7 @@ import thunder.hack.setting.Setting;
 
 public class Rotations extends Module {
     public Rotations() {
-        super("Rotations", Category.CLIENT);
+        super("Rotations", Category.MISC);
     }
 
     private final Setting<MoveFix> moveFix = new Setting<>("MoveFix", MoveFix.Off);

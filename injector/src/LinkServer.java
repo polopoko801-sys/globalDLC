@@ -300,7 +300,12 @@ public final class LinkServer {
         });
         server.createContext("/api/admin/", ex -> {
             // the panel in the game on THIS computer only - nobody else can ban or publish
-            if (!ex.getRemoteAddress().getAddress().isLoopbackAddress() || admin == null) {
+            // A tunnel / reverse proxy also connects from 127.0.0.1, so loopback alone is not proof it is this PC:
+            // anything that came through one (it adds these headers) is refused.
+            var h = ex.getRequestHeaders();
+            boolean proxied = h.containsKey("Cf-Connecting-Ip") || h.containsKey("Cf-Ray") || h.containsKey("X-Forwarded-For")
+                    || h.containsKey("X-Real-Ip") || h.containsKey("Forwarded");
+            if (!ex.getRemoteAddress().getAddress().isLoopbackAddress() || proxied || admin == null) {
                 send(ex, 403, "text/plain", "forbidden".getBytes(StandardCharsets.UTF_8));
                 return;
             }

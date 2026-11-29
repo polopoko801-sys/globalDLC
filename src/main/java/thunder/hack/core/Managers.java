@@ -54,7 +54,7 @@ public class Managers {
         MACRO.onLoad();
         WAYPOINT.onLoad();
         PROXY.onLoad();
-        SOUND.registerSounds();
+        // SOUND.registerSounds() runs in layer 1 (ThunderHack.onInitialize): the registry freezes after start-up
 
         ASYNC.run(() -> {
             ThunderUtility.syncContributors();

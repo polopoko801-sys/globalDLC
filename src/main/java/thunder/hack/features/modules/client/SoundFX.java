@@ -12,7 +12,7 @@ import thunder.hack.setting.Setting;
 
 public final class SoundFX extends Module {
     public SoundFX() {
-        super("SoundFX", Category.CLIENT);
+        super("SoundFX", Category.MISC);
     }
 
     public final Setting<Integer> volume = new Setting<>("Volume", 100, 0, 100);

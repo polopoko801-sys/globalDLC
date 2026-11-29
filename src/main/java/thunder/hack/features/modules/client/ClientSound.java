@@ -10,7 +10,7 @@ import thunder.hack.setting.Setting;
  */
 public final class ClientSound extends Module {
     public ClientSound() {
-        super("ClientSound", Category.CLIENT);
+        super("ClientSound", Category.MISC);
         setEnabled(true); // on from the start; a saved config still wins
     }
 

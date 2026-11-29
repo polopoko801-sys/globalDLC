@@ -15,7 +15,7 @@ import thunder.hack.utility.render.TextureStorage;
 
 public final class WayPoints extends Module {
     public WayPoints() {
-        super("WayPoints", Category.CLIENT);
+        super("WayPoints", Category.MISC);
     }
 
     @Override

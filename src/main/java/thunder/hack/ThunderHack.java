@@ -49,6 +49,19 @@ public class ThunderHack implements ModInitializer {
         MOD_META = FabricLoader.getInstance().getModContainer(MOD_ID).orElseThrow().getMetadata();
     }
 
+    /**
+     * Layer 2 is running: config loaded, modules / binds / HUD / commands / menus live. Until then (inject mode)
+     * every hook of layer 1 stays inert - see {@link #onInitialize} and {@link thunder.hack.agent.AgentBootstrap}.
+     */
+    public static volatile boolean active;
+
+    /** Inject mode marker: with this file in the config folder the client starts asleep and waits for the injector. */
+    public static final String INJECT_FLAG = "globaldlc-inject.flag";
+
+    /**
+     * LAYER 1 - runs at game start, always: only what can't be done later (sound registry, shaders, GUI element
+     * renderer) and nothing anyone can see. Without the inject flag layer 2 follows straight away (normal mod).
+     */
     @Override
     public void onInitialize() {
         mc = MinecraftClient.getInstance();
@@ -56,25 +69,51 @@ public class ThunderHack implements ModInitializer {
 
         BUILD_DATE = ThunderUtility.readManifestField("Build-Timestamp");
         GITHUB_HASH = ThunderUtility.readManifestField("Git-Commit");
-        ThunderUtility.syncVersion();
 
         EVENT_BUS.registerLambdaFactory("thunder.hack",
                 (lookupInMethod, klass) -> (MethodHandles.Lookup) lookupInMethod.invoke(null, klass, MethodHandles.lookup()));
+
+        // registries freeze after start-up and the renderers are collected once: these can't wait for the injector
+        Managers.SOUND.registerSounds();
+        Render2DEngine.initShaders();
+        // cosmetics (ported from BKClient): GUI preview renderer, asset reload hook, melee tick hook
+        thunder.hack.features.cosmetics.render.CosmeticPreviewGui.register();
+
+        if (injectMode()) {
+            LOGGER.info("[GlobalDLC] Inject mode: layer 1 loaded, waiting for the injector");
+        } else {
+            activate();
+        }
+    }
+
+    public static boolean injectMode() {
+        try {
+            return java.nio.file.Files.exists(FabricLoader.getInstance().getConfigDir().resolve(INJECT_FLAG));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * LAYER 2 - the client itself: config, modules, managers, panel link. At start-up in normal mode, or later from
+     * the injector's agent on the game thread. Runs once.
+     */
+    public static synchronized void activate() {
+        if (active) return;
+        long start = System.currentTimeMillis();
+        ThunderUtility.syncVersion();
         EVENT_BUS.subscribe(core);
 
         Managers.init();
         Managers.subscribe();
 
-        Render2DEngine.initShaders();
-        // cosmetics (ported from BKClient): GUI preview renderer, asset reload hook, melee tick hook
-        thunder.hack.features.cosmetics.render.CosmeticPreviewGui.register();
         WatchReporter.start();
         thunder.hack.core.manager.client.AppLink.start();
-
-        LOGGER.info("[Cloudan] Init time: {} ms.", System.currentTimeMillis() - initTime);
-        initTime = System.currentTimeMillis();
-
         RUNTIME.addShutdownHook(new ManagerShutdownHook());
+        active = true;
+
+        LOGGER.info("[GlobalDLC] Layer 2 active in {} ms.", System.currentTimeMillis() - start);
+        initTime = System.currentTimeMillis();
     }
 
     public static boolean isFuturePresent() {

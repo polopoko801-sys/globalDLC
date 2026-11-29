@@ -16,7 +16,7 @@ public class AntiCrash extends Module { //https://github.com/Bram1903/MinecraftP
     private Timer debugTimer = new Timer();
 
     public AntiCrash() {
-        super("AntiCrash", Category.CLIENT);
+        super("AntiCrash", Category.MISC);
     }
 
     @EventHandler

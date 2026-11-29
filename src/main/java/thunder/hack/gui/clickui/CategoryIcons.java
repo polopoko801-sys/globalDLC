@@ -38,7 +38,7 @@ public final class CategoryIcons {
             case "cat:render" -> eye(context, x, y, u, color);
             case "cat:movement" -> chevrons(context, x, y, u, color);
             case "cat:player" -> person(context, x, y, u, color);
-            case "cat:client" -> sliders(context, x, y, u, color);
+            case "cat:waypoints" -> pin(context, x, y, u, color);
             case "cat:misc" -> blocks(context, x, y, u, color);
             case "cat:hud" -> layout(context, x, y, u, color);
             case "act:configs" -> folder(context, x, y, u, color);
@@ -98,6 +98,14 @@ public final class CategoryIcons {
         Render2DEngine.drawRound(c, x + 0.2f * u, y + 6.6f * u, 4.4f * u, 2.6f * u, 1.3f * u, col);
         Render2DEngine.drawRound(c, x + 4.8f * u, y + 1.5f * u, 3.8f * u, 3.8f * u, 1.9f * u, col);
         Render2DEngine.drawRound(c, x + 4.1f * u, y + 6.0f * u, 5.7f * u, 2.8f * u, 1.4f * u, col);
+    }
+
+    /** Waypoints: a map pin - round head over a point, with a hole in the head. */
+    private static void pin(DrawContext c, float x, float y, float u, Color col) {
+        Render2DEngine.drawRound(c, x + 2.0f * u, y + 0.6f * u, 6f * u, 6f * u, 3f * u, col);
+        Render2DEngine.drawPolygonSmooth(c, new float[]{x + 2.5f * u, x + 7.5f * u, x + 5f * u},
+                new float[]{y + 4.6f * u, y + 4.6f * u, y + 9.4f * u}, col);
+        Render2DEngine.drawRound(c, x + 4.0f * u, y + 2.6f * u, 2f * u, 2f * u, 1f * u, new Color(0, 0, 0, col.getAlpha()));
     }
 
     /** Client: three sliders. */

@@ -32,6 +32,9 @@ public class MixinTitleScreen extends Screen {
 
     @Inject(method = "init", at = @At("RETURN"))
     public void postInitHook(CallbackInfo ci) {
+        // Inject mode (layer 1 only): no custom menu and no P bind until the injector wakes layer 2.
+        if (!ThunderHack.active) return;
+
         // Outdated check first (blocks everything else).
         if (ThunderHack.isOutdated && !FabricLoader.getInstance().isDevelopmentEnvironment()) {
             mc.setScreen(new ConfirmScreen(

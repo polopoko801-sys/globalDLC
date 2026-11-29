@@ -77,6 +77,10 @@ public final class Main {
             System.exit(1);
             return;
         }
+        // /download links: served by the bot itself through a Cloudflare tunnel, so they work from outside this network
+        DownloadServer.start(config.dataDir());
+        // a change to the bot's code rebuilds and restarts it by itself (with Start-Bot.bat)
+        UpdateWatcher.start();
         // how big a file the bot may upload here - the mod is ~58 MB, so this decides file or link
         System.out.println("[Bot] Limit załącznika na serwerze: " + (guild.getMaxFileSize() / 1024 / 1024) + " MB");
         // guild commands show up at once (global ones can take an hour)

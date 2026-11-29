@@ -5,7 +5,7 @@ import thunder.hack.setting.Setting;
 
 public final class Notifications extends Module {
     public Notifications() {
-        super("Notifications", Category.CLIENT);
+        super("Notifications", Category.MISC);
     }
 
     public final Setting<Mode> mode = new Setting<>("Mode", Mode.CrossHair);

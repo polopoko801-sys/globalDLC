@@ -34,7 +34,7 @@ public class Category extends AbstractCategory {
         buttons = new ArrayList<>();
         ICON = Identifier.of("gombal", "textures/gui/headers/" + (Module.Category.isCustomCategory(category) ? "stock" : category.getName().toLowerCase()) + ".png");
 
-        if (category.getName().equals("Client"))
+        if (category.getName().equals("Misc"))
             buttons.add(new SearchBar());
 
         features.forEach(feature -> {

@@ -135,6 +135,11 @@ public class GlobalDLCInjector extends GlassFrame {
             return gameDir == null ? null : gameDir.resolve("mods");
         }
 
+        /** Plik-flaga trybu uspienia (warstwa 1): gdy jest, gra startuje uspiona i czeka na wstrzykniecie. */
+        Path injectFlag() {
+            return gameDir == null ? null : gameDir.resolve("config").resolve("globaldlc-inject.flag");
+        }
+
         boolean modPresent() {
             Path m = mods();
             if (m == null || !Files.isDirectory(m)) return false;
@@ -262,7 +267,7 @@ public class GlobalDLCInjector extends GlassFrame {
             injectBtn.setEnabled(false);
             if (changed) log("Nie widze zadnego Minecrafta - wlacz gre (Fabric 1.21.11) i poczekaj sekunde.");
         } else {
-            pill.set("GOTOWY", UI.OK);
+            pill.set("GRA WYKRYTA", UI.OK);
             injectBtn.setEnabled(true);
             if (changed) log("Znaleziono Minecraft " + t.version + " (" + (t.fabric() ? "Fabric" : "vanilla")
                     + "), PID " + t.pid() + ".");
@@ -280,7 +285,7 @@ public class GlobalDLCInjector extends GlassFrame {
         injectBtn.repaint();
         log("--- INJECT ---");
         Thread work = new Thread(() -> {
-            boolean ok = false;
+            int state = 0;
             try {
                 Path agent = extract(AGENT_RES, "agent.jar", "dlc-agent.jar");
                 log("Agent: " + agent);
@@ -290,16 +295,18 @@ public class GlobalDLCInjector extends GlassFrame {
                 Files.deleteIfExists(report);
                 Attach.attach(t.pid(), agent, "report=" + report + ";jar=" + client);
                 Map<String, String> r = readReport(report);
-                ok = report(r, t);
+                state = report(r, t, client);
             } catch (Throwable e) {
                 log("Blad: " + e.getClass().getSimpleName() + ": " + e.getMessage());
                 if (e instanceof ClassNotFoundException) log("Ten injector potrzebuje JDK (modul jdk.attach), nie samego JRE.");
             } finally {
-                boolean done = ok;
+                int done = state;
                 SwingUtilities.invokeLater(() -> {
                     busy = false;
                     injectBtn.setEnabled(target != null);
-                    pill.set(done ? "WSTRZYKNIETY" : "BLAD", done ? UI.OK : UI.DANGER);
+                    if (done == 1) pill.set("DZIALA", UI.OK);
+                    else if (done == 2) pill.set("ZRESTARTUJ GRE", UI.GOLD);
+                    else pill.set("BLAD", UI.DANGER);
                 });
             }
         }, "dlc-inject");
@@ -307,25 +314,67 @@ public class GlobalDLCInjector extends GlassFrame {
         work.start();
     }
 
-    /** Wypisuje raport agenta i mowi, czy wstrzykniecie sie udalo. */
-    private boolean report(Map<String, String> r, Target t) {
+    /**
+     * Wypisuje raport agenta. 0 = blad, 1 = GlobalDLC dziala w grze, 2 = agent wszedl, ale hookow (mixinow) nie da
+     * sie wniesc do juz wczytanych klas - mod idzie do mods/ tej instancji i zadziala po restarcie gry.
+     */
+    private int report(Map<String, String> r, Target t, Path client) {
         if (r.isEmpty()) {
             log("Agent nie zostawil raportu - gra prawdopodobnie odrzucila podlaczenie.");
-            return false;
+            return 0;
         }
         r.forEach((k, v) -> log("  " + k + ": " + v));
         if (!"ok".equals(r.get("status"))) {
             log("Gra odpowiedziala bledem: " + r.getOrDefault("message", "?"));
-            return false;
+            return 0;
         }
         String hooks = r.getOrDefault("hooks", "missing");
         if ("active".equals(hooks)) {
-            log("GlobalDLC juz dziala w tej instancji - hooki sa aktywne, P otwiera ClickGUI.");
-        } else {
-            log("Agent wszedl do gry. Hooki (81 klas mixinow) nie sa jeszcze wniesione - to etap 2 portu agenta;");
-            log("do tego czasu klient dziala tylko jako normalny mod Fabric po restarcie gry.");
+            log("GlobalDLC juz dziala w tej instancji - P otwiera ClickGUI.");
+            return 1;
         }
-        return true;
+        if ("activated".equals(hooks)) {
+            log("WSTRZYKNIETO: warstwa 2 wstala w dzialajacej grze - P otwiera ClickGUI, HUD i moduly sa aktywne.");
+            return 1;
+        }
+        // "missing" = w grze nie ma warstwy 1 (moda w mods/). Wrzuc go i wlacz tryb uspienia, zeby po
+        // restarcie gra wstala uspiona i dalo sie wstrzyknac bez restartu.
+        log("NIE WSTRZYKNIETO: w tej grze nie ma warstwy 1 GlobalDLC. Mixiny nakladaja sie tylko przy starcie gry,");
+        log("wiec mod musi byc w mods/ zanim gra ruszy. Przygotowuje instancje:");
+        installToMods(t, client);
+        return 2;
+    }
+
+    /**
+     * Przygotowuje instancje do wstrzykiwania: wrzuca moda do mods/ (jesli go nie ma) i wlacza tryb uspienia
+     * (plik-flaga w config/). Po restarcie gra wstanie uspiona (warstwa 1), a przycisk INJECT obudzi klienta.
+     */
+    private void installToMods(Target t, Path client) {
+        Path mods = t.mods();
+        if (mods == null) {
+            log("Nie znam folderu gry (brak --gameDir) - wrzuc " + client.getFileName() + " do mods/ recznie i zrestartuj gre.");
+            return;
+        }
+        try {
+            if (!t.modPresent()) {
+                Files.createDirectories(mods);
+                String name = client.getFileName().toString();
+                if (!name.toLowerCase().startsWith("globaldlc")) name = "GlobalDLC.jar";
+                Files.copy(client, mods.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+                log("  + wrzucilem moda do " + mods);
+            } else {
+                log("  + mod juz jest w " + mods);
+            }
+            Path flag = t.injectFlag();
+            if (flag != null) {
+                Files.createDirectories(flag.getParent());
+                Files.writeString(flag, "GlobalDLC: ten plik wlacza tryb uspienia - gra startuje uspiona i czeka na injector.\n");
+                log("  + wlaczylem tryb uspienia (" + flag.getParent().getFileName() + "/" + flag.getFileName() + ")");
+            }
+            log("GOTOWE: zamknij gre, wlacz ja ponownie, a potem kliknij INJECT - klient wejdzie bez restartu.");
+        } catch (IOException e) {
+            log("Nie udalo sie przygotowac instancji w " + t.gameDir() + ": " + e.getMessage());
+        }
     }
 
     private static Map<String, String> readReport(Path p) throws IOException {
@@ -381,13 +430,24 @@ public class GlobalDLCInjector extends GlassFrame {
     static Path extract(String resource, String fallbackName, String tempName) throws IOException {
         Path beside = baseDir().resolve(fallbackName);
         if (Files.isRegularFile(beside)) return beside;
+        byte[] data;
         try (InputStream in = GlobalDLCInjector.class.getResourceAsStream(resource)) {
             if (in == null) throw new IOException("brak " + resource + " w jarze injectora");
-            Path dir = Files.createDirectories(Paths.get(System.getProperty("java.io.tmpdir"), "globaldlc-inject"));
-            Path out = dir.resolve(tempName);
-            Files.copy(in, out, StandardCopyOption.REPLACE_EXISTING);
-            return out;
+            data = in.readAllBytes();
         }
+        // The game keeps an attached agent's jar open until it exits, so a fixed name can't be overwritten on the
+        // next INJECT. The name carries a checksum of the content: same build -> same file (reused), new build ->
+        // new file next to it.
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(data);
+        int dot = tempName.lastIndexOf('.');
+        String name = (dot < 0 ? tempName : tempName.substring(0, dot)) + "-" + Long.toHexString(crc.getValue())
+                + (dot < 0 ? "" : tempName.substring(dot));
+        Path dir = Files.createDirectories(Paths.get(System.getProperty("java.io.tmpdir"), "globaldlc-inject"));
+        Path out = dir.resolve(name);
+        if (Files.isRegularFile(out) && Files.size(out) == data.length) return out;
+        Files.write(out, data);
+        return out;
     }
 
     static Path baseDir() {
@@ -447,6 +507,9 @@ public class GlobalDLCInjector extends GlassFrame {
                 rows.add(new String[]{"Proces", "PID " + t.pid()});
                 rows.add(new String[]{"Folder gry", t.gameDir() == null ? "-" : t.gameDir().toString()});
                 rows.add(new String[]{"Klient w mods/", t.modPresent() ? "jest" : "brak"});
+                Path flag = t.injectFlag();
+                boolean asleep = flag != null && Files.exists(flag);
+                rows.add(new String[]{"Tryb", t.modPresent() ? (asleep ? "uspiony - gotowy do inject" : "zwykly mod") : "brak klienta"});
             }
             setPreferredSize(new Dimension(10, 34 + rows.size() * 24));
             setMaximumSize(new Dimension(Integer.MAX_VALUE, 34 + rows.size() * 24));

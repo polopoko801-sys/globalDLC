@@ -327,7 +327,9 @@ final class BkMarketPage {
         boolean bh = hover(bx, by, bw, 13f);
         Color bc = running ? new Color(240, 80, 80) : accent(1f);
         Render2DEngine.drawRound(c, bx, by, bw, 13f, 6.5f, new Color(bc.getRed(), bc.getGreen(), bc.getBlue(), bh ? 235 : 200));
-        Render2DEngine.verticalGradient(c, bx + 3f, by + 0.6f, bx + bw - 3f, by + 6.5f, ink(0.22f), ink(0f));
+        // highlight: a soft rounded band on the top half, inside the pill (the old square gradient stuck out at the ends)
+        Render2DEngine.drawRoundSmooth(c, bx + 1.2f, by + 0.9f, bw - 2.4f, 5.6f, 2.8f, ink(bh ? 0.2f : 0.14f));
+        if (bh) ClickGUI.roundedOutline(c, bx + 0.3f, by + 0.3f, bw - 0.6f, 12.4f, 6.2f, ink(0.35f), 0.7f);
         text(c, small, state, bx + 8f, mid(small, by + 13f / 2f), ink(1f));
         if (sellTab) hit(bx, by, bw, 13f, () -> {
             // Auto Sell: only lists inventory items that have a sell price - never buys

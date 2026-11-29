@@ -343,8 +343,12 @@ public class Render2DEngine {
         renderRoundedQuad2(context, color1, color2, color3, color4, x, y, x + width, y + height, radius);
     }
 
+    /**
+     * Anti-aliased: goes through {@link #drawRoundSmooth}. The old 4-segment quad left stair-stepped corners,
+     * worst on pills (STOP / START, prices, tabs), where the whole end is one corner.
+     */
     public static void drawRound(DrawContext context, float x, float y, float width, float height, float radius, Color color) {
-        renderRoundedQuad(context, color, x, y, width + x, height + y, radius, 4);
+        drawRoundSmooth(context, x, y, width, height, radius, color);
     }
 
     /**

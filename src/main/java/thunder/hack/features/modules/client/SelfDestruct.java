@@ -19,7 +19,7 @@ import java.util.ArrayList;
  */
 public class SelfDestruct extends Module {
     public SelfDestruct() {
-        super("SelfDestruct", Category.CLIENT);
+        super("SelfDestruct", Category.MISC);
     }
 
     /** True after the self destruct, until the game restarts: binds, saving and the client's UI stay dead. */

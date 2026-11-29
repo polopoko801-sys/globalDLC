@@ -101,10 +101,14 @@ public final class Arrows extends Module {
         float cx = mc.getWindow().getScaledWidth() / 2f, cy = mc.getWindow().getScaledHeight() / 2f;
         float size = 20f * scale.getValue();
         float dist = radius.getValue();
+        // two passes: everyone else first, friends last - so a friend's arrow is always drawn on top
+        for (int pass = 0; pass < 2; pass++)
         for (Map.Entry<Entity, Show> e : arrows.entrySet()) {
             float show = e.getValue().value;
             if (show <= 0f) continue;
             Entity entity = e.getKey();
+            boolean friend = entity instanceof PlayerEntity p && Managers.FRIEND.isFriend(p);
+            if (friend != (pass == 1)) continue;
             float angle = angle(entity, tickDelta, camera);
             // BK: rotate about the crosshair, then scale by (2 - show) so the arrow flies in from twice as far
             float k = 2f - show;

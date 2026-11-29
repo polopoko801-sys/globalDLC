@@ -50,7 +50,7 @@ public class ClickGui extends Module {
     public final Setting<Float> guiSize = new Setting<>("GuiSize", 1f, 0.75f, 1.3f);
 
     public ClickGui() {
-        super("ClickGui", Module.Category.CLIENT);
+        super("ClickGui", Module.Category.MISC);
     }
 
     @Override

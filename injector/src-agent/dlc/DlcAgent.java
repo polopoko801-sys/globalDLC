@@ -2,8 +2,6 @@ package dlc;
 
 import java.io.File;
 import java.lang.instrument.Instrumentation;
-import java.net.URL;
-import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,9 +12,9 @@ import java.util.Map;
 /**
  * Agent wstrzykiwany do DZIALAJACEGO Minecrafta (Attach API, bez restartu gry).
  *
- * <p>Agent jest celowo maly i glupi: nie dotyka klas gry sam z siebie. Znajduje loader gry,
- * sprawdza, czy to Fabric, laduje jar klienta w osobnym loaderze i przekazuje sterowanie do
- * {@code thunder.hack.agent.AgentBootstrap} z tego jara. Wszystko, co moze sie wywalic, jest
+ * <p>Agent jest celowo maly i glupi: nie dotyka klas gry sam z siebie. Znajduje warstwe 1 klienta
+ * (mod wczytany przez gre przy starcie, z nalozonymi mixinami) i przez jej loader budzi warstwe 2
+ * ({@code thunder.hack.agent.AgentBootstrap.inject}). Wszystko, co moze sie wywalic, jest
  * lapane i zapisywane do pliku raportu - agent nie ma prawa ubic gry, do ktorej sie podlaczyl.
  *
  * <p>Argumenty: {@code report=<plik>;jar=<jar klienta>}
@@ -44,23 +42,25 @@ public final class DlcAgent {
             r.put("loader", game.getClass().getName());
             r.put("fabric", has(game, "net.fabricmc.loader.api.FabricLoader") ? "tak" : "nie");
 
-            File jar = new File(a.getOrDefault("jar", ""));
-            if (!jar.isFile()) {
-                r.put("message", "Nie znaleziono jara klienta: " + jar);
+            // layer 1 (the mod in mods/) is the copy the game loaded - its mixins are applied; wake it up
+            ClassLoader layer1 = loaderOf(inst, "thunder.hack.ThunderHack");
+            if (layer1 == null) {
+                r.put("status", "ok");
+                r.put("hooks", "missing");
+                r.put("message", "W grze nie ma warstwy 1 (GlobalDLC w mods/ przy starcie gry)");
                 write(report, r);
                 return;
             }
-            r.put("jar", jar.getAbsolutePath());
-            r.put("jarMb", String.valueOf(Math.round(jar.length() / 1048576.0)));
-
-            URLClassLoader client = new URLClassLoader(new URL[]{jar.toURI().toURL()}, game);
-            r.put("clientLoader", "ok");
-            Class<?> boot = Class.forName("thunder.hack.agent.AgentBootstrap", true, client);
-            Object hooks = boot.getMethod("start", Instrumentation.class, ClassLoader.class)
-                    .invoke(null, inst, client);
-            r.put("hooks", String.valueOf(hooks));
+            Class<?> boot = Class.forName("thunder.hack.agent.AgentBootstrap", true, layer1);
+            String res = String.valueOf(boot.getMethod("inject").invoke(null));
+            if (res.startsWith("error:")) {
+                r.put("message", res.substring(6));
+                write(report, r);
+                return;
+            }
+            r.put("hooks", res);
             r.put("status", "ok");
-            r.put("message", "Agent podlaczony do PID " + r.get("pid"));
+            r.put("message", "Warstwa 2 dziala w PID " + r.get("pid"));
         } catch (Throwable t) {
             r.put("message", t.getClass().getSimpleName() + ": " + t.getMessage());
             Throwable c = t.getCause();
@@ -76,6 +76,14 @@ public final class DlcAgent {
             if (!n.startsWith("net.minecraft.")) continue;
             ClassLoader l = c.getClassLoader();
             if (l != null) return l;
+        }
+        return null;
+    }
+
+    /** Loader of an already loaded class, or null when the game never loaded it. */
+    private static ClassLoader loaderOf(Instrumentation inst, String name) {
+        for (Class<?> c : inst.getAllLoadedClasses()) {
+            if (c.getName().equals(name) && c.getClassLoader() != null) return c.getClassLoader();
         }
         return null;
     }

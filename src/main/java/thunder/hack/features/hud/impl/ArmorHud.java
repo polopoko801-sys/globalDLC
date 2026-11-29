@@ -28,6 +28,11 @@ public class ArmorHud extends HudElement {
     private final Setting<Layout> layout = new Setting<>("Layout", Layout.Vertical);
     /** The glass pane behind the icons. */
     private final Setting<Boolean> background = new Setting<>("Background", true);
+
+    /** LiquidGlass = BKClient's refracting glass (same as the other glass panels), Blur = the older frosted pane. */
+    private enum Style {LiquidGlass, Blur}
+
+    private final Setting<Style> style = new Setting<>("Style", Style.LiquidGlass, v -> background.getValue());
     /** The remaining durability as a percentage under each piece. */
     private final Setting<Boolean> numbers = new Setting<>("Numbers", false);
 
@@ -78,7 +83,12 @@ public class ArmorHud extends HudElement {
         float x = getPosX(), y = getPosY();
         float w = vertical ? across : along, h = vertical ? along : across;
 
-        if (background.getValue()) glass(context, x, y, w, Math.max(h, RADIUS * 2f));
+        if (background.getValue()) {
+            if (style.is(Style.LiquidGlass))
+                Render2DEngine.drawLiquidGlass(context, x, y, w, Math.max(h, RADIUS * 2f), RADIUS, 1f);
+            else
+                glass(context, x, y, w, Math.max(h, RADIUS * 2f));
+        }
 
         float at = PAD;
         for (int i = 0; i < ORDER.length; i++) {

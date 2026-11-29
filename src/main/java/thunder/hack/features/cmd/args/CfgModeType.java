@@ -18,7 +18,7 @@ import java.util.concurrent.CompletableFuture;
 import static thunder.hack.features.modules.client.ClientSettings.isRu;
 
 public class CfgModeType implements ArgumentType<String> {
-    private static final Collection<String> EXAMPLES = List.of("combat", "render", "player", "misc", "client", "hud", "movement");
+    private static final Collection<String> EXAMPLES = List.of("combat", "render", "player", "misc", "waypoints", "hud", "movement");
 
     public static CfgModeType create() {
         return new CfgModeType();

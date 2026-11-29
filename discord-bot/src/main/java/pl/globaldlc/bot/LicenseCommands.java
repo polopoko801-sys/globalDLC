@@ -70,7 +70,7 @@ public final class LicenseCommands extends ListenerAdapter {
         out.add(Commands.slash("mod", "Nowy link do pobrania moda dla licencji członka (wysyła mu też w DM)").addOptions(member(), uid()));
         out.add(Commands.slash("resethwid", "Resetuje HWID - licencja przypisze się do następnego komputera, na którym ją odpali")
                 .addOptions(member(), uid()));
-        out.add(Commands.slash("stworz-rangi", "Tworzy rangi serwera (Właściciel, Moderator, Support, Seller, Klient, Partner, Config, Media, Zweryfikowany)"));
+        out.add(Commands.slash("stworz-rangi", "Tworzy rangi serwera (Właściciel, Moderator, Support, Seller, Klient, Partner, Config, Media...)"));
         out.add(Announce.definition());
         out.add(Announce.editDefinition());
         out.add(Commands.slash("clean-kanaly", "Usuwa wszystkie kanały serwera (z potwierdzeniem; zostają logi bota i tickety)"));
@@ -345,7 +345,8 @@ public final class LicenseCommands extends ListenerAdapter {
         }
         if (tooBig)
             b.addField("Czemu link?", "Plik moda (" + (maxUpload / 1024 / 1024) + " MB to limit tego serwera) jest za duży, żeby Discord pozwolił "
-                    + "dołączyć go do wiadomości - potrzeba 3. poziomu boostów (100 MB). Link działa, gdy panel GlobalDLC jest włączony.", false);
+                    + "dołączyć go do wiadomości - potrzeba 3. poziomu boostów (100 MB). Link działa 7 dni, dopóki bot jest włączony; "
+                    + "jeśli przestanie, wpisz /download jeszcze raz.", false);
         var msg = e.getHook().sendMessageEmbeds(b.build());
         if (!files.isEmpty()) msg = msg.addFiles(files);
         if (!buttons.isEmpty()) msg = msg.addActionRow(buttons);

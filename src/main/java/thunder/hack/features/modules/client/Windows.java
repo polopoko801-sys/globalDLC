@@ -8,7 +8,7 @@ import thunder.hack.setting.impl.PositionSetting;
 
 public class Windows extends Module {
     public Windows() {
-        super("Windows", Category.CLIENT);
+        super("Windows", Category.MISC);
     }
 
     // todo size
