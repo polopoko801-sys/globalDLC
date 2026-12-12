@@ -120,7 +120,7 @@ public final class BotPage extends JPanel {
                 + "zbuduje GlobalDLC-Bot.jar i uruchomi go ponownie (w tle, bez okna).\n"
                 + "Jak kompilacja się nie uda, stary bot dalej działa.\n");
         JScrollPane sp = new JScrollPane(log);
-        sp.setBorder(BorderFactory.createLineBorder(UI.BORDER));
+        sp.setBorder(BorderFactory.createLineBorder(new Color(150, 120, 210, 70)));
         StatusPage.styleScroll(sp);
         body.add(sp, BorderLayout.CENTER);
         add(body, BorderLayout.CENTER);
@@ -261,7 +261,7 @@ public final class BotPage extends JPanel {
 
     private void stopBot() throws Exception {
         // Start-Bot.bat's loop first, or it brings the old bot straight back; $PID: not this PowerShell itself
-        exec(botDir(), "powershell", "-NoProfile", "-Command",
+        powershellHidden(
                 "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'Start-Bot\\.bat|GlobalDLC-Bot\\.jar' } "
                         + "| Sort-Object { $_.Name -notlike 'cmd*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }");
         for (int i = 0; i < 20 && botPid() != null; i++) Thread.sleep(250);
@@ -342,15 +342,38 @@ public final class BotPage extends JPanel {
         return p.waitFor();
     }
 
+    /**
+     * Runs a PowerShell script with no window and returns what it printed.
+     *
+     * <p>A console program started straight from this (GUI) app opens a console window for a moment - that was the
+     * flash every 15 seconds. Here wscript starts cmd with window style 0 (hidden), and cmd runs PowerShell with its
+     * output sent to a file. Nothing is shown.
+     */
+    static String powershellHidden(String script) throws Exception {
+        java.nio.file.Path ps1 = java.nio.file.Files.createTempFile("gdlc-bot-", ".ps1");
+        java.nio.file.Path out = java.nio.file.Files.createTempFile("gdlc-bot-", ".txt");
+        java.nio.file.Path vbs = java.nio.file.Files.createTempFile("gdlc-bot-", ".vbs");
+        try {
+            java.nio.file.Files.writeString(ps1, script, java.nio.charset.StandardCharsets.UTF_8);
+            String cmd = "cmd /c powershell -NoProfile -ExecutionPolicy Bypass -File \"" + ps1 + "\" > \"" + out + "\" 2>&1";
+            // inside a VBS string literal every quote is doubled
+            java.nio.file.Files.writeString(vbs,
+                    "CreateObject(\"WScript.Shell\").Run \"" + cmd.replace("\"", "\"\"") + "\", 0, True\r\n");
+            new ProcessBuilder("wscript.exe", "//B", "//Nologo", vbs.toString()).start().waitFor();
+            return java.nio.file.Files.readString(out, java.nio.charset.Charset.defaultCharset());
+        } finally {
+            java.nio.file.Files.deleteIfExists(ps1);
+            java.nio.file.Files.deleteIfExists(out);
+            java.nio.file.Files.deleteIfExists(vbs);
+        }
+    }
+
     /** The PID of the running bot (java ... GlobalDLC-Bot.jar), or null. */
     private static String botPid() {
         try {
-            Process p = new ProcessBuilder("powershell", "-NoProfile", "-Command",
-                    "(Get-CimInstance Win32_Process -Filter \"Name like 'java%'\" | Where-Object { $_.CommandLine -match 'GlobalDLC-Bot\\.jar' } | Select-Object -First 1).ProcessId")
-                    .redirectErrorStream(true).start();
-            String out = new String(p.getInputStream().readAllBytes()).trim();
-            p.waitFor();
-            // the first number PowerShell prints (it may add blank lines or a warning around it)
+            String out = powershellHidden(
+                    "(Get-CimInstance Win32_Process -Filter \"Name like 'java%'\" | Where-Object { $_.CommandLine -match 'GlobalDLC-Bot\\.jar' } | Select-Object -First 1).ProcessId");
+            // the first number it prints (it may add blank lines around it)
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\b(\\d+)\\b").matcher(out);
             return m.find() ? m.group(1) : null;
         } catch (Exception e) {

@@ -61,8 +61,13 @@ public class WaypointWindow extends WindowBase {
         FontRenderers.sf_medium_mini.drawString(context, search, getX() + getWidth() - 86, getY() + 7, new Color(0xD5D5D5).getRGB());
 
         if (waypointPlates.isEmpty()) {
-            FontRenderers.sf_medium.drawCenteredString(context, isRu() ? "Тут пока пусто" : "It's empty here yet",
-                    getX() + getWidth() / 2f, getY() + getHeight() / 2f, new Color(0xBDBDBD).getRGB());
+            // a big plus in the middle of the empty window: one click adds a waypoint where you stand
+            float cx = getX() + getWidth() / 2f, cy = getY() + getHeight() / 2f - 14;
+            boolean hoverBig = Render2DEngine.isHovered(mouseX, mouseY, cx - BIG / 2, cy - BIG / 2, BIG, BIG);
+            WindowBase.chip(context, cx - BIG / 2, cy - BIG / 2, BIG, BIG, hoverBig);
+            drawPlus(context, cx, cy, 12, -1);
+            FontRenderers.sf_medium.drawCenteredString(context, isRu() ? "Нажми +, чтобы добавить метку здесь" : "Press + to add a waypoint here",
+                    cx, cy + BIG / 2f + 8, new Color(0xBDBDBD).getRGB());
         }
 
         String blink = (System.currentTimeMillis() / 240) % 2 == 0 ? "" : "l";
@@ -121,10 +126,10 @@ public class WaypointWindow extends WindowBase {
             WindowBase.field(context, dimensionX, getY() + 19, dimensionWidth, 11, hover7);
             FontRenderers.sf_medium.drawString(context, addDimension, dimensionX + 2, getY() + 23, new Color(0xBDBDBD).getRGB());
 
-            // Add
-            boolean hover8 = Render2DEngine.isHovered(mouseX, mouseY, getX() + getWidth() - 15, getY() + 19, 11, 11);
-            WindowBase.chip(context, getX() + getWidth() - 15, getY() + 19, 11, 11, hover8);
-            FontRenderers.categories.drawString(context, "+", getX() + getWidth() - 12, getY() + 23, -1);
+            // Add - a real button now, not an 11 px glyph
+            boolean hover8 = Render2DEngine.isHovered(mouseX, mouseY, addBtnX(), addBtnY(), ADD, ADD);
+            WindowBase.chip(context, addBtnX(), addBtnY(), ADD, ADD, hover8);
+            drawPlus(context, addBtnX() + ADD / 2f, addBtnY() + ADD / 2f, 4.5f, -1);
         }
 
         Render2DEngine.horizontalGradient(context, getX() + 2, getY() + 33f, getX() + 2 + getWidth() / 2f - 2, getY() + 33.5f, Render2DEngine.injectAlpha(HudEditor.textColor.getValue().getColorObject(), 0), HudEditor.textColor.getValue().getColorObject());
@@ -187,10 +192,24 @@ public class WaypointWindow extends WindowBase {
         }
         setMaxElementsHeight(waypointPlates.size() * 20);
         Render2DEngine.popWindow();
+
+        // big floating "+" in the bottom-right corner, always visible (also over a full list)
+        if (!waypointPlates.isEmpty()) {
+            boolean hoverFab = Render2DEngine.isHovered(mouseX, mouseY, fabX(), fabY(), FAB, FAB);
+            WindowBase.chip(context, fabX(), fabY(), FAB, FAB, hoverFab);
+            drawPlus(context, fabX() + FAB / 2f, fabY() + FAB / 2f, 7, -1);
+        }
     }
 
     @Override
     public void mouseClicked(double mouseX, double mouseY, int button) {
+        // the floating "+" sits over the list: handle it first so the row under it is not clicked too
+        if (!waypointPlates.isEmpty() && Render2DEngine.isHovered(mouseX, mouseY, fabX(), fabY(), FAB, FAB)) {
+            addFromFields();
+            refresh();
+            return;
+        }
+
         if (Render2DEngine.isHovered(mouseX, mouseY, getX() + getWidth() - 90, getY() + 3, 70, 10)) {
             listeningId = -2;
             search = "";
@@ -224,7 +243,7 @@ public class WaypointWindow extends WindowBase {
             boolean hoveringZ = Render2DEngine.isHovered(mouseX, mouseY, posZX, getY() + 19, posZWidth, 11);
             boolean hoveringServer = Render2DEngine.isHovered(mouseX, mouseY, serverX, getY() + 19, serverWidth, 11);
             boolean hoveringDimension = Render2DEngine.isHovered(mouseX, mouseY, dimensionX, getY() + 19, dimensionWidth, 11);
-            boolean hoveringAdd = Render2DEngine.isHovered(mouseX, mouseY, getX() + getWidth() - 15, getY() + 19, 11, 11);
+            boolean hoveringAdd = Render2DEngine.isHovered(mouseX, mouseY, addBtnX(), addBtnY(), ADD, ADD);
 
             if (hoveringName) {
                 listeningType = ListeningType.Name;
@@ -259,11 +278,16 @@ public class WaypointWindow extends WindowBase {
                 listeningId = -3;
 
             if (hoveringAdd) {
-                try {
-                    Managers.WAYPOINT.addWayPoint(new WayPointManager.WayPoint(Integer.parseInt(addX), Integer.parseInt(addY), Integer.parseInt(addZ), addName, addServer, addDimension));
-                } catch (Exception ignored) {
-                }
+                addFromFields();
                 refresh();
+            }
+
+            if (waypointPlates.isEmpty()) {
+                float cx = getX() + getWidth() / 2f, cy = getY() + getHeight() / 2f - 14;
+                if (Render2DEngine.isHovered(mouseX, mouseY, cx - BIG / 2, cy - BIG / 2, BIG, BIG)) {
+                    addWaypointHere();
+                    refresh();
+                }
             }
         }
 
@@ -440,6 +464,51 @@ public class WaypointWindow extends WindowBase {
             }
             refresh();
         }
+    }
+
+    /** Size of the big "+" in the empty window, of the header "+" button and of the floating corner "+". */
+    private static final float BIG = 48, ADD = 16, FAB = 26;
+
+    private float fabX() {
+        return getX() + getWidth() - FAB - 10;
+    }
+
+    private float fabY() {
+        return getY() + getHeight() - FAB - 10;
+    }
+
+    /** The typed coordinates if they are valid, otherwise the spot you stand on - never a silent no-op. */
+    private void addFromFields() {
+        try {
+            String n = addName.equals("Name") || addName.isBlank() ? "Waypoint " + (Managers.WAYPOINT.getWayPoints().size() + 1) : addName;
+            Managers.WAYPOINT.addWayPoint(new WayPointManager.WayPoint(Integer.parseInt(addX), Integer.parseInt(addY), Integer.parseInt(addZ), n, addServer, addDimension));
+        } catch (Exception ignored) {
+            addWaypointHere();
+        }
+    }
+
+    /** The header "+" button: right-aligned, sitting on the field row. */
+    private float addBtnX() {
+        return getX() + getWidth() - ADD - 4;
+    }
+
+    private float addBtnY() {
+        return getY() + 17;
+    }
+
+    /** Adds a waypoint at the block you stand on, with the current server and dimension. */
+    private void addWaypointHere() {
+        if (fullNullCheck()) return;
+        int x = (int) Math.floor(mc.player.getX()), y = (int) Math.floor(mc.player.getY()), z = (int) Math.floor(mc.player.getZ());
+        String name = "Waypoint " + (Managers.WAYPOINT.getWayPoints().size() + 1);
+        Managers.WAYPOINT.addWayPoint(new WayPointManager.WayPoint(x, y, z, name, addServer, addDimension));
+    }
+
+    /** A plus drawn from two bars, so it is crisp at any size and does not depend on a font glyph. */
+    private static void drawPlus(DrawContext context, float cx, float cy, float r, int color) {
+        int t = r >= 8 ? 2 : 1;
+        context.fill((int) (cx - r), (int) (cy - t / 2f), (int) (cx + r), (int) (cy + t / 2f + 1), color);
+        context.fill((int) (cx - t / 2f), (int) (cy - r), (int) (cx + t / 2f + 1), (int) (cy + r), color);
     }
 
     private void refresh() {

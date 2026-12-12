@@ -44,6 +44,7 @@ public final class DownloadServer {
     private static volatile String publicUrl;
     private static volatile Process tunnel;
     private static Path downloads;
+    private static Path dataDirectory;
 
     private DownloadServer() {
     }
@@ -69,6 +70,7 @@ public final class DownloadServer {
     public static synchronized void start(Path dataDir) {
         if (downloads != null) return;
         downloads = dataDir.resolve("downloads");
+        dataDirectory = dataDir;
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", PORT), 16);
             server.createContext("/dl/", DownloadServer::serve);
@@ -107,6 +109,11 @@ public final class DownloadServer {
                 send(ex, 404, "Link wygasł - wpisz /download na serwerze jeszcze raz.");
                 return;
             }
+            if (builtBeforeClient(file)) {
+                // made from an older client: it would be missing features that the current build has
+                send(ex, 410, "Ten link prowadzi do starszej wersji moda (sprzed ostatniej aktualizacji) - wpisz /download na serwerze jeszcze raz.");
+                return;
+            }
             ex.getResponseHeaders().set("Content-Type", "application/java-archive");
             ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"GlobalDLC.jar\"");
             ex.getResponseHeaders().set("Cache-Control", "no-store");
@@ -116,6 +123,20 @@ public final class DownloadServer {
                 try (InputStream in = Files.newInputStream(file); OutputStream out = ex.getResponseBody()) {
                     in.transferTo(out);
                 }
+        }
+    }
+
+    /**
+     * True when the mod file was made before the client it was built from was last built. Such a jar is a snapshot of
+     * an older client - a link handed out earlier (links live 7 days) must not deliver it as if it were the current mod.
+     * If the client can't be found, the file is served as before.
+     */
+    static boolean builtBeforeClient(Path file) {
+        try {
+            Path client = new ModBuilder(dataDirectory).clientJar();
+            return Files.getLastModifiedTime(file).compareTo(Files.getLastModifiedTime(client)) < 0;
+        } catch (IOException e) {
+            return false;
         }
     }
 

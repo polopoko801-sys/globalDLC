@@ -35,6 +35,7 @@ public class Rotations extends Module {
         return forced != null && !Float.isNaN(fixRotation) ? forced : moveFix.getValue();
     }
     private float lastYaw, lastPitch;
+    private boolean komarApplied;
 
     public void onJump(EventPlayerJump e) {
         if (Float.isNaN(fixRotation) || mode() == MoveFix.Off || mc.player.isRiding())
@@ -55,6 +56,23 @@ public class Rotations extends Module {
     }
 
     public void modifyVelocity(EventPlayerTravel e) {
+        // Komar flies the elytra: yaw AND pitch for the glide physics, camera untouched
+        float[] komar = ModuleManager.komar == null ? null : ModuleManager.komar.travelRotation();
+        if (komar != null || (!e.isPre() && komarApplied)) {
+            if (e.isPre()) {
+                lastYaw = mc.player.getYaw();
+                lastPitch = mc.player.getPitch();
+                mc.player.setYaw(komar[0]);
+                mc.player.setPitch(komar[1]);
+                komarApplied = true;
+            } else if (komarApplied) {
+                mc.player.setYaw(lastYaw);
+                mc.player.setPitch(lastPitch);
+                komarApplied = false;
+            }
+            return;
+        }
+
         if (ModuleManager.aura.isEnabled() && ModuleManager.aura.target != null && ModuleManager.aura.rotationMode.not(Aura.Mode.None)
                 && ModuleManager.aura.elytraTarget.getValue() && Managers.PLAYER.ticksElytraFlying > 5) {
             if (e.isPre()) {

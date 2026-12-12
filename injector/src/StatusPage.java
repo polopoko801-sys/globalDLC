@@ -74,7 +74,8 @@ public final class StatusPage extends JPanel {
                 button("Przebuduj injector", this::rebuildInjector)));
         add(cards, BorderLayout.CENTER);
 
-        new javax.swing.Timer(3000, e -> refresh()).start();
+        // rescan only while the page is on screen (its jars are cached by mtime, so a rescan is cheap, but not free)
+        new javax.swing.Timer(3000, e -> { if (isShowing()) refresh(); }).start();
         refresh();
     }
 

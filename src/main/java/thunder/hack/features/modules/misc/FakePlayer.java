@@ -42,7 +42,7 @@ public class FakePlayer extends Module {
     private Setting<Boolean> record = new Setting<>("Record", false);
     private Setting<Boolean> play = new Setting<>("Play", false);
     private Setting<Boolean> autoTotem = new Setting<>("AutoTotem", false);
-    private Setting<String> name = new Setting<>("Name", "Gombal");
+    private Setting<String> name = new Setting<>("Name", "GlobalDLC");
     /**
      * Never lets the dummy die.
      *
@@ -58,6 +58,8 @@ public class FakePlayer extends Module {
 
     @Override
     public void onEnable() {
+        // old default name saved in existing configs
+        if ("Gombal".equals(name.getValue())) name.setValue("GlobalDLC");
         fakePlayer = new OtherClientPlayerEntity(mc.world, new GameProfile(UUID.fromString("66123666-6666-6666-6666-666666666600"), name.getValue()));
         fakePlayer.copyPositionAndRotation(mc.player);
 

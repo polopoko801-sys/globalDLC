@@ -135,18 +135,21 @@ public final class UI {
             return wallSrc != null;
         }
 
-        /** app_bg.png (bk-dark.png, put in by Build.bat) scaled to cover the window, cached per size. */
+        /**
+         * The night sky (app_bg.jpg, deep-nebula.jpg put in by Build.bat) scaled to cover the window, with a
+         * starfield baked on top once. Cached per size, so the sky costs nothing per frame.
+         */
         private BufferedImage wallpaper(int w, int h) {
             if (w <= 0 || h <= 0) return null;
             if (!wallTried) {
                 wallTried = true;
-                try (java.io.InputStream in = UI.class.getResourceAsStream("/app_bg.png")) {
+                try (java.io.InputStream in = UI.class.getResourceAsStream("/app_bg.jpg")) {
                     if (in != null) wallSrc = javax.imageio.ImageIO.read(in);
                 } catch (Exception ignored) {
                 }
                 if (wallSrc == null) {
                     try {
-                        java.io.File f = new java.io.File("../src/main/resources/assets/gombal/backgrounds/bk-dark.png");
+                        java.io.File f = new java.io.File("../src/main/resources/assets/gombal/backgrounds/deep-nebula.jpg");
                         if (f.isFile()) wallSrc = javax.imageio.ImageIO.read(f);
                     } catch (Exception ignored) {
                     }
@@ -161,6 +164,20 @@ public final class UI {
             double s = Math.max(w / (double) wallSrc.getWidth(), h / (double) wallSrc.getHeight());
             int dw = (int) Math.ceil(wallSrc.getWidth() * s), dh = (int) Math.ceil(wallSrc.getHeight() * s);
             g.drawImage(wallSrc, (w - dw) / 2, (h - dh) / 2, dw, dh, null);
+            // stars on top: a fixed field (seeded), a few brighter ones with a soft halo
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            Random sky = new Random(2026);
+            for (int i = 0; i < 260; i++) {
+                float x = sky.nextFloat() * w, y = sky.nextFloat() * h;
+                boolean bright = sky.nextInt(12) == 0;
+                float size = bright ? 2.4f + sky.nextFloat() * 1.6f : 0.8f + sky.nextFloat() * 1.2f;
+                if (bright) {
+                    g.setColor(new Color(190, 170, 255, 45));
+                    g.fill(new Ellipse2D.Float(x - size * 2.2f, y - size * 2.2f, size * 4.4f, size * 4.4f));
+                }
+                g.setColor(new Color(238, 232, 255, bright ? 235 : 150 + sky.nextInt(90)));
+                g.fill(new Ellipse2D.Float(x, y, size, size));
+            }
             g.dispose();
             wallScaled = out;
             return out;
@@ -196,8 +213,12 @@ public final class UI {
         private static final float CHROMATIC_STRENGTH = 0.05f;
         private static final float CORNER_SMOOTHNESS = 2f;
         private static final float SMOOTHNESS = 0.5f;
-        /** BK's dark theme background, laid over the glass at 50%. */
-        private static final Color VEIL = new Color(12, 12, 12, 128);
+        /**
+         * A light dark veil over the glass. It was BK's 50% grey, which swallowed the sky behind the panel
+         * and left a muddy slab; this keeps the stars and the nebula visible through it while the text stays
+         * readable (the text is bright, the veil only has to take the edge off the backdrop).
+         */
+        private static final Color VEIL = new Color(8, 9, 16, 70);
 
         private static final ConvolveOp BLUR = gaussian();
 
@@ -264,7 +285,8 @@ public final class UI {
             cachedBgH = bg.getHeight();
             if (w != mapW || h != mapH) buildMap(w, h);
 
-            // the backdrop behind the panel plus a margin, at half size, blurred (BK: kawase at strength 0.6)
+            // the backdrop behind the panel plus a margin, at half size, lightly blurred (one pass: the stars and
+            // the nebula must still be visible through the glass - two passes turned them into a smear)
             int bw = (w + MARGIN * 2) / 2 + 1, bh = (h + MARGIN * 2) / 2 + 1;
             BufferedImage back = new BufferedImage(bw, bh, BufferedImage.TYPE_INT_RGB);
             Graphics2D ig = back.createGraphics();
@@ -274,7 +296,6 @@ public final class UI {
             ig.translate(-origin.x + MARGIN, -origin.y + MARGIN);
             bg.paintBackdrop(ig, bg.getWidth(), bg.getHeight());
             ig.dispose();
-            back = BLUR.filter(back, null);
             back = BLUR.filter(back, null);
             int[] src = back.getRGB(0, 0, bw, bh, null, 0, bw);
 
@@ -478,10 +499,12 @@ public final class UI {
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             setPreferredSize(new Dimension(240, 46));
             setMaximumSize(new Dimension(420, 46));
-            new Timer(16, e -> {
+            // 30 fps, and only while on screen: every page's buttons used to repaint 60 times a second even when hidden
+            new Timer(33, e -> {
+                if (!isShowing()) return;
                 float tgt = getModel().isRollover() ? 1f : 0f;
                 hover += (tgt - hover) * 0.2f;
-                pulse += 0.06f;
+                pulse += 0.12f;
                 repaint();
             }).start();
         }

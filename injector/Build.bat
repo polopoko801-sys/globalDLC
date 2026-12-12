@@ -17,8 +17,8 @@ if errorlevel 1 (
 
 REM --- logo GlobalDLC jako ikona aplikacji (pasek zadan / Alt+Tab) ---
 if exist "..\src\main\resources\icon.png" copy /y "..\src\main\resources\icon.png" "out\app_icon.png" >nul
-REM --- tlo aplikacji: ciemna tapeta BK (pod liquid glass BK) ---
-if exist "..\src\main\resources\assets\gombal\backgrounds\bk-dark.png" copy /y "..\src\main\resources\assets\gombal\backgrounds\bk-dark.png" "out\app_bg.png" >nul
+REM --- tlo aplikacji: nocne niebo z gwiazdami (pod szkliste panele) ---
+if exist "..\src\main\resources\assets\gombal\backgrounds\deep-nebula.jpg" copy /y "..\src\main\resources\assets\gombal\backgrounds\deep-nebula.jpg" "out\app_bg.jpg" >nul
 
 REM --- wbuduj klienta (pomijajac -sources) do zasobow injectora i Gombal App ---
 REM Jar nazywa sie GombalBeta-*.jar; stara nazwa thunderhack-*.jar tez lapana, zeby

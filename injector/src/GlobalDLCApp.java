@@ -57,6 +57,13 @@ public class GlobalDLCApp extends GlassFrame {
     /** Jars in that folder that are this client under some older name - replaced, never stacked. */
     private static final String[] SIBLINGS = {"thunderhack", "gombal", "cloudan", "globaldlc"};
 
+    /** The single worker for the jobs that write the client jar - see {@link #inBackground}. */
+    private final java.util.concurrent.ExecutorService jobs = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "globaldlc-jobs");
+        t.setDaemon(true);
+        return t;
+    });
+
     /** The rank tabs, in the order they are shown. The first one is "everything". */
     private static final String[] FILTERS = {"WSZYSTKIE", "OWNER", "SELLER", "CUSTOMER", "BAN"};
 
@@ -486,9 +493,9 @@ public class GlobalDLCApp extends GlassFrame {
         menu.setBackground(UI.CARD);
         menu.setBorder(BorderFactory.createLineBorder(new Color(255, 255, 255, 40)));
 
-        menu.add(item("Wrzuc do Modrintha", () -> pushToModrinth(uid)));
-        menu.add(item("Mod na pulpit", () -> export(uid)));
-        menu.add(item("Karta UID na pulpit", () -> exportCard(uid)));
+        menu.add(item("Wrzuc do Modrintha", () -> inBackground("Wgrywam do Modrintha…", () -> pushToModrinth(uid))));
+        menu.add(item("Mod na pulpit", () -> inBackground("Buduję moda na pulpit…", () -> export(uid))));
+        menu.add(item("Karta UID na pulpit", () -> inBackground("Zapisuję kartę…", () -> exportCard(uid))));
         menu.addSeparator();
         menu.add(item("Edytuj (numer i ranga)", this::regenerate));
         menu.add(rankMenu(uid));
@@ -741,25 +748,28 @@ public class GlobalDLCApp extends GlassFrame {
             return;
         }
 
+        // one stamped jar per UID - each is ~60 MB, so the whole loop runs in the background, not on the Swing thread
         File folder = new File(desktop(), "GlobalDLC-update-" + new SimpleDateFormat("yyyyMMdd-HHmm").format(new Date()));
-        int done = 0;
-        for (String uid : targets) {
-            try {
-                stampClient(new File(folder, "GlobalDLC-" + uid.replace("CLOUDAN-", "") + ".jar").toPath(), uid);
-                done++;
-            } catch (Exception e) {
-                say("Nie zbudowalem dla " + uid + ": " + e.getMessage());
+        inBackground("Buduję " + targets.size() + " aktualizacji na pulpit…", () -> {
+            int done = 0;
+            for (String uid : targets) {
+                try {
+                    stampClient(new File(folder, "GlobalDLC-" + uid.replace("CLOUDAN-", "") + ".jar").toPath(), uid);
+                    done++;
+                } catch (Exception e) {
+                    say("Nie zbudowalem dla " + uid + ": " + e.getMessage());
+                }
             }
-        }
 
-        say("Zbudowano " + done + "/" + targets.size() + " w " + folder.getName() + " na pulpicie.");
-        if (done > 0) {
-            try {
-                Desktop.getDesktop().open(folder);
-            } catch (IOException ignored) {
-                // The status line already says where it went.
+            say("Zbudowano " + done + "/" + targets.size() + " w " + folder.getName() + " na pulpicie.");
+            if (done > 0) {
+                try {
+                    Desktop.getDesktop().open(folder);
+                } catch (IOException ignored) {
+                    // The status line already says where it went.
+                }
             }
-        }
+        });
     }
 
     /**
@@ -768,8 +778,14 @@ public class GlobalDLCApp extends GlassFrame {
      * copy of the client in that folder goes first, so there is never a duplicate mod.
      */
     private void pushActive() {
+        // read the window here, on the Swing thread; the copying happens in the background
         String uid = readActive();
         if (uid.isEmpty()) uid = selected();
+        String chosen = uid;
+        inBackground("Wgrywam do Modrintha…", () -> doPushActive(chosen));
+    }
+
+    private void doPushActive(String uid) {
         if (uid != null && !uid.isEmpty()) {
             pushToModrinth(uid);
         } else {
@@ -801,11 +817,13 @@ public class GlobalDLCApp extends GlassFrame {
             say((ok.isEmpty() ? "Nigdzie nie wgrano" : "Wgrano najnowszy build (bez UID) do: " + String.join(", ", ok))
                     + (bad.isEmpty() ? "." : " - nie udalo sie: " + String.join(", ", bad)));
         }
-        if (statusPage != null) statusPage.refresh();
+        SwingUtilities.invokeLater(() -> {
+            if (statusPage != null) statusPage.refresh();
+        });
     }
 
     /**
-     * Ctrl+N new UID, Ctrl+F search, Ctrl+M push to Modrinth, F5 reload, Ctrl+1/2 pages; on the list:
+     * Ctrl+N new UID, Ctrl+F search, Ctrl+M push to Modrinth, F5 reload, Ctrl+1-4 pages; on the list:
      * Enter = set active, Delete = remove, Ctrl+C = copy.
      */
     private void shortcuts() {
@@ -822,15 +840,19 @@ public class GlobalDLCApp extends GlassFrame {
         });
         bind(root, JComponent.WHEN_IN_FOCUSED_WINDOW, "ctrl 1", () -> showPage(0));
         bind(root, JComponent.WHEN_IN_FOCUSED_WINDOW, "ctrl 2", () -> showPage(1));
+        bind(root, JComponent.WHEN_IN_FOCUSED_WINDOW, "ctrl 3", () -> showPage(2));
+        bind(root, JComponent.WHEN_IN_FOCUSED_WINDOW, "ctrl 4", () -> showPage(3));
         bind(list, JComponent.WHEN_FOCUSED, "ENTER", this::setActive);
         bind(list, JComponent.WHEN_FOCUSED, "DELETE", this::remove);
         bind(list, JComponent.WHEN_FOCUSED, "ctrl C", () -> copy(selected()));
     }
 
+    /** Shows one of the four pages; the same routing as the tab strip, so a shortcut and a click agree. */
     private void showPage(int i) {
         pageTabs.set(i);
-        pages.show(pageHost, i == 0 ? "uid" : "status");
+        pages.show(pageHost, i == 0 ? "uid" : i == 1 ? "status" : i == 2 ? "update" : "bot");
         if (i == 1) statusPage.refresh();
+        if (i == 3) botPage.refresh();
     }
 
     private static void bind(JComponent c, int when, String key, Runnable action) {
@@ -1393,7 +1415,26 @@ public class GlobalDLCApp extends GlassFrame {
     }
 
     private void say(String message) {
-        status.setText(new SimpleDateFormat("HH:mm:ss").format(new Date()) + "  " + message);
+        String line = new SimpleDateFormat("HH:mm:ss").format(new Date()) + "  " + message;
+        if (SwingUtilities.isEventDispatchThread()) status.setText(line);
+        else SwingUtilities.invokeLater(() -> status.setText(line));
+    }
+
+    /**
+     * Runs a job that writes the 60 MB client (copy or stamp) off the Swing thread. Stamping on the Swing thread
+     * is what froze the window for seconds per jar - and for minutes for "update for everyone". Jobs queue up one
+     * after another, so two clicks never write the same file at once. Anything that reads the window (the selected
+     * row, the active UID) must be read before the job is submitted, not inside it.
+     */
+    private void inBackground(String label, Runnable job) {
+        say(label);
+        jobs.submit(() -> {
+            try {
+                job.run();
+            } catch (RuntimeException e) {
+                say("Błąd: " + e.getMessage());
+            }
+        });
     }
 
     /**

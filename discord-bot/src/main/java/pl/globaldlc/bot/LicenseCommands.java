@@ -151,7 +151,8 @@ public final class LicenseCommands extends ListenerAdapter {
         if (e.getGuild().getIdLong() != config.guildId()) return;
         String name = e.getName();
         if (name.equals("download")) {
-            download(e);
+            // building the mod takes seconds (and waits for the tunnel): off the gateway thread, or Discord gives up
+            offThread(() -> download(e));
             return;
         }
         if (name.equals("opinie")) {
@@ -168,7 +169,8 @@ public final class LicenseCommands extends ListenerAdapter {
         }
         try {
             switch (name) {
-                case "stworz" -> create(e);
+                // these build a 60 MB mod per licence: off the gateway thread, answered the same way if they fail
+                case "stworz" -> offThread(() -> answering(e, name, () -> create(e)));
                 case "przedluz" -> extend(e);
                 case "licencja" -> info(e);
                 case "lista" -> list(e);
@@ -176,7 +178,7 @@ public final class LicenseCommands extends ListenerAdapter {
                 case "unban" -> unban(e);
                 case "usun" -> remove(e);
                 case "resethwid" -> resetHwid(e);
-                case "mod" -> mod(e);
+                case "mod" -> offThread(() -> answering(e, name, () -> mod(e)));
                 case "panel-ticketow" -> Tickets.postPanel(e);
                 case "stworz-kanaly" -> ServerSetup.run(e, config);
                 case "stworz-rangi" -> Roles.run(e);
@@ -214,6 +216,30 @@ public final class LicenseCommands extends ListenerAdapter {
                 ex.printStackTrace();
             }
         });
+    }
+
+    /** A command's work that may throw the same two kinds of failure the gateway-thread path handles. */
+    @FunctionalInterface
+    private interface CommandWork {
+        void run() throws IOException;
+    }
+
+    /**
+     * Runs a command's work and answers it if it fails - the same two cases as the dispatch in
+     * {@link #onSlashCommandInteraction}, for work that was moved off the gateway thread.
+     */
+    private void answering(SlashCommandInteractionEvent e, String name, CommandWork work) {
+        try {
+            work.run();
+        } catch (IOException ex) {
+            System.err.println("[Bot] /" + name + " nie zapisał plików: " + ex);
+            fail(e, "Nie udało się zapisać plików licencji:\n`" + ex.getMessage() + "`");
+        } catch (RuntimeException ex) {
+            System.err.println("[Bot] /" + name + " się wywrócił:");
+            ex.printStackTrace();
+            fail(e, "Błąd bota: `" + (ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage())
+                    + "` - szczegóły w bot.log.");
+        }
     }
 
     /**

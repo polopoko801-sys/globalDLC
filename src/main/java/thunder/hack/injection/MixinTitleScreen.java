@@ -46,11 +46,12 @@ public class MixinTitleScreen extends Screen {
             return;
         }
 
-        // First launch: bind P to the ClickGUI silently - the old "Thank you for downloading" dialog is gone.
-        if (ModuleManager.clickGui.getBind().getKey() == -1) {
-            ModuleManager.clickGui.setBind(InputUtil.fromTranslationKey("key.keyboard.p").getCode(), false, false);
-            ClientSettings.language.setValue(ClientSettings.Language.ENG);
-        }
+        // First launch: bind Right Shift to the ClickGUI silently - the old "Thank you for downloading" dialog is gone.
+        int guiKey = ModuleManager.clickGui.getBind().getKey();
+        if (guiKey == -1) ClientSettings.language.setValue(ClientSettings.Language.ENG);
+        // the old default P (saved in existing configs) becomes Right Shift as well
+        if (guiKey == -1 || guiKey == org.lwjgl.glfw.GLFW.GLFW_KEY_P)
+            ModuleManager.clickGui.setBind(org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_SHIFT, false, false);
 
         // Show the custom GOMBAL main menu (unless the user clicked "Back to default menu").
         if (MainMenuScreen.enabled && !(mc.currentScreen instanceof MainMenuScreen))

@@ -65,9 +65,11 @@ public final class Core {
         Managers.NOTIFICATION.onUpdate();
         Managers.MODULE.onUpdate();
 
-        // default ClickGUI key, set silently (no chat / notification about it on joining a server)
-        if (ModuleManager.clickGui.getBind().getKey() == -1)
-            ModuleManager.clickGui.setBind(InputUtil.fromTranslationKey("key.keyboard.p").getCode(), false, false);
+        // ClickGUI key is Right Shift, set silently (no chat / notification about it on joining a server);
+        // the old default P saved in configs is moved over to Right Shift too
+        int guiKey = ModuleManager.clickGui.getBind().getKey();
+        if (guiKey == -1 || guiKey == org.lwjgl.glfw.GLFW.GLFW_KEY_P)
+            ModuleManager.clickGui.setBind(org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_SHIFT, false, false);
 
         for (PlayerEntity p : mc.world.getPlayers()) {
             if (p.isDead() || p.getHealth() == 0)
