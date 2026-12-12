@@ -86,9 +86,49 @@ public final class DiscordIdentity {
         if (started) return;
         started = true;
 
+        // The picture from an earlier launch first: with Discord closed nothing answers the handshake at
+        // all, and the HUD would show an empty corner until the player opened it again. When Discord IS
+        // running, the fresh avatar simply replaces it a second later.
+        loadCachedAvatar();
+
         Thread thread = new Thread(DiscordIdentity::detect, "Cloudan-DiscordDetect");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /** Where the last avatar is kept between launches. */
+    private static java.io.File avatarFile() {
+        return new java.io.File(ConfigManager.MISC_FOLDER, "discord_avatar.png");
+    }
+
+    /**
+     * The avatar from the last launch, straight off disk.
+     *
+     * <p>Cached because the picture is only available while Discord is running, and the client is often
+     * started before it: without this, the menu's corner and the app's card were blank until the player
+     * opened Discord and restarted the game. It is refreshed - not merely kept - every time the handshake
+     * comes back with one, so changing the avatar in Discord updates here on the next launch with it open.
+     */
+    private static void loadCachedAvatar() {
+        try {
+            java.io.File file = avatarFile();
+            if (!file.isFile()) return;
+            byte[] png = java.nio.file.Files.readAllBytes(file.toPath());
+            if (png.length < 64) return;
+            avatarPng = png;
+            register(png);
+        } catch (Throwable ignored) {
+            // no file, no permission, a half-written png - all of them just mean "no picture yet"
+        }
+    }
+
+    private static void saveCachedAvatar(byte[] png) {
+        try {
+            ConfigManager.MISC_FOLDER.mkdirs();
+            java.nio.file.Files.write(avatarFile().toPath(), png);
+        } catch (Throwable ignored) {
+            // nothing worth failing a launch over
+        }
     }
 
     /** Forgets what was found, so the next ask runs the detection again. */
@@ -109,6 +149,7 @@ public final class DiscordIdentity {
             if (png != null) {
                 avatarPng = png;
                 register(png);
+                saveCachedAvatar(png);
             }
         } catch (Throwable ignored) {
             // Detection is best-effort by design - see the class comment.

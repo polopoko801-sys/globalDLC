@@ -418,10 +418,11 @@ public class AccountSwitcherScreen extends Screen {
         status = "Microsoft: otwieram przeglądarkę...";
         MicrosoftAuth.loginAsync(new MicrosoftAuth.Callback() {
             public void onCode(String userCode, String verificationUri) {
-                status = "Wpisz kod: " + userCode + "  (skopiowany, w przeglądarce)";
+                // The client never opens a browser: the code is on the clipboard and the address is on screen,
+                // the player opens it in their own tab if they want to.
+                status = "Wpisz kod " + userCode + " na " + verificationUri + " (kod skopiowany)";
                 try {
                     mc.keyboard.setClipboard(userCode);
-                    Util.getOperatingSystem().open(new URI(verificationUri));
                 } catch (Exception ignored) {
                 }
             }

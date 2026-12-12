@@ -30,6 +30,9 @@ public class NotificationManager implements IManager {
         notifications.add(new Notification(title, content, type, second * 1000));
     }
 
+    /** The live notifications, newest last - what the dynamic island's BK status shows. */
+    public List<Notification> list() { return notifications; }
+
     public void onRender2D(DrawContext context) {
         onRender2D(context, -1f);
     }

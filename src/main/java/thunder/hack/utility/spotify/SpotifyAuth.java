@@ -319,8 +319,13 @@ public final class SpotifyAuth {
                     + "&state=" + state
                     + "&scope=" + enc(SCOPES);
 
-            report(listener, "otwieram przegladarke...");
-            Util.getOperatingSystem().open(URI.create(url));
+            // The client never launches a browser on its own: the address goes on the clipboard and the player
+            // opens it themselves. The login server below still waits for the redirect.
+            report(listener, "link skopiowany - otworz go sam: " + url);
+            try {
+                net.minecraft.client.MinecraftClient.getInstance().keyboard.setClipboard(url);
+            } catch (Throwable ignored) {
+            }
 
             synchronized (lock) {
                 if (code.get() == null) lock.wait(300_000L);

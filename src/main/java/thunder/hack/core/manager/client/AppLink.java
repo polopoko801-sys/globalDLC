@@ -31,7 +31,20 @@ import java.util.zip.ZipOutputStream;
  * {@code GET /api/check?uid=<uid>&rel=<installed release>} and gets back {@code key=value} lines -
  * {@code release} (newest published release number), {@code banned} (0/1, for this UID) and
  * {@code changelog} (what was added, newlines escaped as {@code \n}). {@code GET /mod.jar} is the release itself.
- * The app's address is stamped into the jar by the app ({@code gombal_app_address.txt}); {@code GlobalDLC/app.txt} overrides it.
+ *
+ * <p><b>Where the app is.</b> Four answers are tried in turn, so a player never configures anything and
+ * still works wherever the app happens to be running:
+ * <ol>
+ *   <li>whoever answered last (kept for a minute, so the common case costs nothing);</li>
+ *   <li>{@code GlobalDLC/app.txt} - a manual override nobody has to write;</li>
+ *   <li>{@code gombal_app_address.txt}, the address the app stamped into this jar - a machine on the same
+ *       network as this one, or a public one with a forwarded port;</li>
+ *   <li>{@code gombal_relay_address.txt}, the relay - the address that works from anywhere, because the
+ *       app dials out to the relay and the relay carries the answer back. Nothing to forward, nothing to
+ *       open, and the app can be on the other side of the world (see Relay in the app).</li>
+ * </ol>
+ * A candidate that fails to answer is skipped, and the next one is tried on the next poll - which is also
+ * how an address that goes down (a laptop closed, a VPN dropped) heals itself without a restart.
  *
  * <p><b>Updates.</b> A newer release is downloaded in the background into the mods folder as
  * {@code *.jar.pending} (Fabric ignores it), with the licence card files ({@code uid.txt} and friends) copied
@@ -51,19 +64,20 @@ public final class AppLink {
     private static final long POLL_MS = 20_000L;
 
     private static volatile boolean banned;
-    /** This UID is locked to another computer (the server said hwid=mismatch). Kept in hwid.flag like the ban. */
-    private static volatile boolean hwidLocked;
-    private static String hwid;
     private static volatile int remoteRelease = -1;
     private static volatile String changelog = "";
     private static volatile String banReason = "";
     /** Which avatar (by size+hash) was already sent to the app, so it is uploaded once, not every 20 s. */
     private static volatile int sentAvatar;
+    /** The address that answered last, and when - see {@link #base()}. */
+    private static volatile String workingBase;
+    private static volatile long workingAt;
+    /** Which release a download was last attempted for, and when, so a broken one is not retried in a loop. */
+    private static volatile int triedRelease = -1;
+    private static volatile long triedAt;
     /** Downloaded and waiting for the game to close. */
     private static volatile boolean updateReady;
     private static volatile int readyRelease;
-    /** Whether the update screen was already shown this session. */
-    private static boolean updateShown;
     private static boolean hookInstalled;
 
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
@@ -71,40 +85,6 @@ public final class AppLink {
     public static boolean banned() {
         ClientUid.Licence licence = ClientUid.licence();
         return banned || (licence != null && licence.banned());
-    }
-
-    public static boolean hwidLocked() {
-        return hwidLocked;
-    }
-
-    /**
-     * This computer's fingerprint for the HWID lock: a SHA-256 of the Windows install id (MachineGuid) and the
-     * processor - nothing readable leaves the machine. Stays the same across restarts and game updates.
-     */
-    static synchronized String hwid() {
-        if (hwid != null) return hwid;
-        StringBuilder src = new StringBuilder();
-        try {
-            src.append(com.sun.jna.platform.win32.Advapi32Util.registryGetStringValue(
-                    com.sun.jna.platform.win32.WinReg.HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", "MachineGuid"));
-        } catch (Throwable t) {
-            try {
-                src.append(Files.readString(Path.of("/etc/machine-id")).trim());
-            } catch (Throwable ignored) {
-                src.append(System.getProperty("user.name", "")).append(System.getProperty("os.name", ""));
-            }
-        }
-        src.append('|').append(System.getenv().getOrDefault("PROCESSOR_IDENTIFIER", System.getProperty("os.arch", "")))
-                .append('|').append(Runtime.getRuntime().availableProcessors());
-        try {
-            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(src.toString().getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder();
-            for (int i = 0; i < 16; i++) hex.append(String.format("%02x", d[i]));
-            hwid = hex.toString();
-        } catch (Exception e) {
-            hwid = Integer.toHexString(src.toString().hashCode());
-        }
-        return hwid;
     }
 
     public static boolean updateReady() {
@@ -129,7 +109,16 @@ public final class AppLink {
         return banReason;
     }
 
+    /**
+     * What this client actually is, not what it was told.
+     *
+     * <p>The jar the app publishes carries its release number, so a swap that never happened - a locked jar,
+     * a launcher that closed the game before the script ran - can no longer leave the client believing it is
+     * on a newer build than the code it is running. The text file is only a fallback, for a jar built here.
+     */
     public static int installedRelease() {
+        int stamped = stampedRelease();
+        if (stamped > 0) return stamped;
         try {
             return Integer.parseInt(Files.readString(dir().resolve("release.txt")).trim());
         } catch (Exception e) {
@@ -137,45 +126,99 @@ public final class AppLink {
         }
     }
 
+    /** The release number stamped into the jar we are running from, or -1 when it was built locally. */
+    private static int stampedRelease() {
+        try (java.io.InputStream in = AppLink.class.getResourceAsStream("/gombal_release.txt")) {
+            if (in == null) return -1;
+            return Integer.parseInt(new String(in.readAllBytes(), StandardCharsets.UTF_8).trim());
+        } catch (Throwable e) {
+            return -1;
+        }
+    }
+
     private static Path dir() {
         return FabricLoader.getInstance().getGameDir().resolve(ConfigManager.CONFIG_FOLDER_NAME);
     }
 
-    /**
-     * Where the app is: {@code GlobalDLC/app.txt} if somebody wrote one (an override, never created), else the
-     * address the GlobalDLC App stamped into this jar ({@code gombal_app_address.txt}) - so players set nothing
-     * up - else this machine.
-     */
-    /**
-     * The panel on this very computer. A home router does not route a PC to its own public IP (no NAT loopback),
-     * so on the machine that runs the panel the public address never answers - and bans / HWID were never seen
-     * there. When the configured address fails, this one is tried, and kept while it works.
-     */
-    private static final String LOCAL = "http://127.0.0.1:7332";
-    private static volatile boolean useLocal;
-
+    /** Where the app is, as far as this machine knows right now - the first candidate. */
     static String address() {
-        return useLocal ? LOCAL : configuredAddress();
+        java.util.List<String> all = candidates();
+        return all.isEmpty() ? DEFAULT_ADDRESS : all.get(0);
     }
 
-    static String configuredAddress() {
+    /**
+     * Every address this client may talk to, best guess first.
+     *
+     * <p>Ordered by cost rather than by preference: the address that answered last is tried first because
+     * nine times out of ten it is the right one and it is the cheapest, then a hand-written override, then
+     * what the app stamped into this jar, then the relay, then this machine.
+     */
+    private static java.util.List<String> candidates() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        add(out, workingBase);
+        add(out, override());
+        add(out, stamped("gombal_app_address.txt"));
+        add(out, stamped("gombal_relay_address.txt"));
+        add(out, DEFAULT_ADDRESS);
+        return out;
+    }
+
+    private static void add(java.util.List<String> out, String address) {
+        if (address == null) return;
+        String s = trimSlash(address.trim());
+        if (!s.isEmpty() && !out.contains(s)) out.add(s);
+    }
+
+    /** {@code GlobalDLC/app.txt} - a manual override, read every poll so it can be changed in-game. */
+    private static String override() {
         Path f = dir().resolve("app.txt");
         try {
             if (Files.exists(f))
                 for (String line : Files.readAllLines(f)) {
                     String s = line.trim();
-                    if (!s.isEmpty() && !s.startsWith("#")) return trimSlash(s);
+                    if (!s.isEmpty() && !s.startsWith("#")) return s;
                 }
         } catch (IOException ignored) {
         }
-        try (InputStream in = AppLink.class.getClassLoader().getResourceAsStream("gombal_app_address.txt")) {
+        return null;
+    }
+
+    /** An address the GlobalDLC App wrote into this jar when it handed it out. */
+    private static String stamped(String entry) {
+        try (InputStream in = AppLink.class.getClassLoader().getResourceAsStream(entry)) {
             if (in != null) {
                 String s = new String(in.readAllBytes(), StandardCharsets.UTF_8).trim();
-                if (!s.isEmpty()) return trimSlash(s);
+                if (!s.isEmpty()) return s;
             }
         } catch (IOException ignored) {
         }
-        return DEFAULT_ADDRESS;
+        return null;
+    }
+
+    /**
+     * The address that is answering right now, or the first candidate when none has been proven yet.
+     *
+     * <p>A proven address is trusted for a minute: the poll is every twenty seconds, and re-probing four
+     * addresses on every request would triple the traffic to find out what the last one already knew.
+     */
+    private static String base() {
+        String good = workingBase;
+        if (good != null && System.currentTimeMillis() - workingAt < 60_000L) return good;
+        for (String candidate : candidates()) {
+            try {
+                HttpResponse<String> res = HTTP.send(HttpRequest.newBuilder(
+                                URI.create(candidate + "/api/check?uid=none&rel=0"))
+                        .timeout(Duration.ofSeconds(4)).GET().build(), HttpResponse.BodyHandlers.ofString());
+                if (res.statusCode() == 200) {
+                    workingBase = candidate;
+                    workingAt = System.currentTimeMillis();
+                    return candidate;
+                }
+            } catch (Exception ignored) {
+                // not this one; try the next
+            }
+        }
+        return address();
     }
 
     private static String trimSlash(String s) {
@@ -216,7 +259,7 @@ public final class AppLink {
 
     public static void start() {
         banned = Files.exists(dir().resolve("ban.flag"));
-        hwidLocked = Files.exists(dir().resolve("hwid.flag"));
+        resumePending();
         Thread t = new Thread(() -> {
             boolean first = true;
             while (true) {
@@ -237,43 +280,24 @@ public final class AppLink {
         t.start();
     }
 
-    /** The Minecraft nick of this session (the panel remembers it, so a licence can be found by it). */
-    private static String nick() {
-        try {
-            return net.minecraft.client.MinecraftClient.getInstance().getSession().getUsername();
-        } catch (Throwable t) {
-            return "";
-        }
-    }
-
     private static void check(boolean startup) throws Exception {
         String uid = ClientUid.get();
-        String url = address() + "/api/check?uid=" + URLEncoder.encode(uid == null ? "none" : uid, StandardCharsets.UTF_8)
-                + "&rel=" + installedRelease() + "&hwid=" + hwid()
-                + "&nick=" + URLEncoder.encode(nick(), StandardCharsets.UTF_8);
-        HttpResponse<String> res;
-        try {
-            res = HTTP.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(6)).GET().build(),
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        } catch (Exception e) {
-            // the other address: the local panel when the public one failed, the public one when local failed
-            boolean wasLocal = useLocal;
-            useLocal = !wasLocal;
-            String alt = address() + url.substring((wasLocal ? LOCAL : configuredAddress()).length());
-            try {
-                res = HTTP.send(HttpRequest.newBuilder(URI.create(alt)).timeout(Duration.ofSeconds(3)).GET().build(),
-                        HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            } catch (Exception e2) {
-                useLocal = wasLocal;
-                throw e;
-            }
+        String base = base();
+        String url = base + "/api/check?uid=" + URLEncoder.encode(uid == null ? "none" : uid, StandardCharsets.UTF_8)
+                + "&rel=" + installedRelease();
+        HttpResponse<String> res = HTTP.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(8)).GET().build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        if (res.statusCode() != 200) {
+            // The address that worked a minute ago is down: forget it, so the next poll probes the others.
+            if (base.equals(workingBase)) workingBase = null;
+            return;
         }
-        if (res.statusCode() != 200) return;
+        workingBase = base;
+        workingAt = System.currentTimeMillis();
 
         int rel = -1;
         boolean ban = false;
         String notes = "";
-        String hwidState = "none";
         for (String line : res.body().split("\n")) {
             int i = line.indexOf('=');
             if (i < 0) continue;
@@ -283,18 +307,75 @@ public final class AppLink {
                 case "banned" -> ban = v.equals("1") || v.equalsIgnoreCase("true");
                 case "changelog" -> notes = v.replace("\\n", "\n");
                 case "banReason" -> banReason = v;
-                case "hwid" -> hwidState = v;
             }
         }
         setBanned(ban);
-        setHwidLocked("mismatch".equals(hwidState));
         remoteRelease = rel;
         changelog = notes;
 
         sendAvatar(uid);
 
-        // updates are taken at start only - the player sees AKTUALIZACJA when the game opens
-        if (startup && rel > installedRelease() && !updateReady) download(rel);
+        // Updates are taken whenever one is announced, not only at start: a release published while the
+        // game is open is downloaded in the background and installed when the game closes. What is
+        // throttled is the *attempt* - a release that keeps failing (no disk space, a half-written file)
+        // must not be re-fetched every twenty seconds forever.
+        if (rel > installedRelease() && !updateReady) {
+            long now = System.currentTimeMillis();
+            boolean fresh = rel != triedRelease || now - triedAt > 5 * 60_000L;
+            if (fresh) {
+                triedRelease = rel;
+                triedAt = now;
+                download(rel);
+            }
+        }
+    }
+
+    /**
+     * Finishes an update a previous session could not.
+     *
+     * <p>The swap happens after the game closes, in a script that waits for the jar to be released. Kill
+     * the game, cut the power, or let that script lose the race, and a downloaded {@code .pending} is
+     * still sitting next to the old jar - which, without this, would only be noticed the next time the
+     * app happened to offer a newer release than the one already downloaded, i.e. possibly never. So it
+     * is picked up at start and the swap is armed again for this session's exit.
+     */
+    private static void resumePending() {
+        try {
+            Path own = ownJar();
+            if (own == null) return;
+            Path pending = own.resolveSibling(own.getFileName() + ".pending");
+            if (!Files.exists(pending) || Files.size(pending) < 1024) return;
+
+            // A pending file whose code is ALREADY what is running is a leftover, not news: the launcher
+            // drops a fresh build into the mods folder itself, which leaves any .pending downloaded earlier
+            // sitting next to it. Resuming that one meant the AKTUALIZACJA screen came back every single
+            // launch, for an update that had already happened.
+            int pendingRelease = releaseOf(pending);
+            if (pendingRelease > 0 && pendingRelease <= installedRelease()) {
+                Files.deleteIfExists(pending);
+                ThunderHack.LOGGER.info("[GlobalDLC] dropped a stale pending update (already running its code)");
+                return;
+            }
+
+            readyRelease = pendingRelease > 0 ? pendingRelease : installedRelease() + 1;
+            updateReady = true;
+            installSwapHook(pending, own, readyRelease);
+            ThunderHack.LOGGER.info("[GlobalDLC] found an unfinished update next to the client - it installs when the game closes");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** The release number inside a jar on disk, or -1 when it carries none (a build made here). */
+    private static int releaseOf(Path jar) {
+        try (ZipFile zf = new ZipFile(jar.toFile())) {
+            ZipEntry entry = zf.getEntry("gombal_release.txt");
+            if (entry == null) return -1;
+            try (InputStream in = zf.getInputStream(entry)) {
+                return Integer.parseInt(new String(in.readAllBytes(), StandardCharsets.UTF_8).trim());
+            }
+        } catch (Throwable e) {
+            return -1;
+        }
     }
 
     /**
@@ -308,7 +389,7 @@ public final class AppLink {
         if (sig == sentAvatar) return;
         try {
             String name = DiscordIdentity.name();
-            String url = address() + "/api/avatar?uid=" + URLEncoder.encode(uid, StandardCharsets.UTF_8)
+            String url = base() + "/api/avatar?uid=" + URLEncoder.encode(uid, StandardCharsets.UTF_8)
                     + (name == null ? "" : "&name=" + URLEncoder.encode(name, StandardCharsets.UTF_8));
             HttpResponse<String> res = HTTP.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(8))
                     .POST(HttpRequest.BodyPublishers.ofByteArray(png)).build(), HttpResponse.BodyHandlers.ofString());
@@ -316,17 +397,6 @@ public final class AppLink {
         } catch (Exception ignored) {
             // app unreachable - try again on the next poll
         }
-    }
-
-    private static void setHwidLocked(boolean locked) throws IOException {
-        Path flag = dir().resolve("hwid.flag");
-        if (locked && !hwidLocked) {
-            Files.createDirectories(flag.getParent());
-            Files.writeString(flag, "hwid\n");
-        } else if (!locked && hwidLocked) {
-            Files.deleteIfExists(flag);
-        }
-        hwidLocked = locked;
     }
 
     private static void setBanned(boolean ban) throws IOException {
@@ -358,7 +428,7 @@ public final class AppLink {
         }
         Path pending = own.resolveSibling(own.getFileName() + ".pending");
         Path raw = own.resolveSibling(own.getFileName() + ".download");
-        HttpResponse<Path> res = HTTP.send(HttpRequest.newBuilder(URI.create(address() + "/mod.jar")).timeout(Duration.ofMinutes(2)).GET().build(),
+        HttpResponse<Path> res = HTTP.send(HttpRequest.newBuilder(URI.create(base() + "/mod.jar")).timeout(Duration.ofMinutes(2)).GET().build(),
                 HttpResponse.BodyHandlers.ofFile(raw));
         if (res.statusCode() != 200 || Files.size(raw) < 1024) {
             Files.deleteIfExists(raw);
@@ -407,16 +477,20 @@ public final class AppLink {
         hookInstalled = true;
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try {
-                Files.writeString(dir().resolve("release.txt"), rel + "\n");
                 // A tiny script outside the game: keeps trying to move the new jar over the old one until the
-                // game has let go of it (Windows locks a running jar), then deletes itself.
+                // game has let go of it (Windows locks a running jar), then records the release it installed
+                // and deletes itself. The number is written HERE and not above, because only the script knows
+                // whether the move actually happened - writing it first is what made a failed swap look done.
                 Path bat = dir().resolve("apply-update.bat");
                 Files.writeString(bat, "@echo off\r\n"
-                        + "for /l %%i in (1,1,40) do (\r\n"
+                        + "for /l %%i in (1,1,60) do (\r\n"
                         + "  ping -n 2 127.0.0.1 >nul\r\n"
                         + "  move /y \"" + pending + "\" \"" + target + "\" >nul 2>&1 && goto done\r\n"
                         + ")\r\n"
+                        + "goto end\r\n"
                         + ":done\r\n"
+                        + "> \"" + dir().resolve("release.txt") + "\" echo " + rel + "\r\n"
+                        + ":end\r\n"
                         + "del \"%~f0\"\r\n");
                 new ProcessBuilder("cmd", "/c", "start", "\"\"", "/min", bat.toString()).start();
             } catch (Throwable ignored) {
@@ -424,7 +498,41 @@ public final class AppLink {
         }, "GlobalDLC-update-swap"));
     }
 
-    /** Called every client tick: keeps a banned player out, and shows AKTUALIZACJA once on the title screen. */
+    /** Release whose "co nowego" card the player has already seen; -2 = not read from disk yet. */
+    private static int seenNews = -2;
+
+    /**
+     * Whether the menu's "CO NOWEGO" card for this release was already shown.
+     *
+     * <p>The card is a one-shot notice, not furniture: it belongs to a release this jar has not been told
+     * about yet, and once the player has opened the menu and left it again it is done - for good, so a
+     * restart does not bring the same changelog back.
+     */
+    public static boolean newsSeen(int release) {
+        if (release <= 0) return true;
+        if (seenNews == -2) {
+            try {
+                seenNews = Integer.parseInt(Files.readString(dir().resolve("news_shown.txt")).trim());
+            } catch (Throwable e) {
+                seenNews = -1;
+            }
+        }
+        return seenNews >= release;
+    }
+
+    /** Remembers that the card for {@code release} has been read, so it never comes back. */
+    public static void markNewsSeen(int release) {
+        if (release <= 0 || newsSeen(release)) return;
+        seenNews = release;
+        try {
+            Files.createDirectories(dir());
+            Files.writeString(dir().resolve("news_shown.txt"), String.valueOf(release));
+        } catch (Throwable ignored) {
+            // no disk, no memory: the card is then shown again next launch
+        }
+    }
+
+    /** Called every client tick: keeps a banned player out. */
     public static void tick() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (banned()) {
@@ -437,24 +545,10 @@ public final class AppLink {
                 mc.setScreen(new thunder.hack.gui.misc.BanScreen());
             return;
         }
-        if (hwidLocked) {
-            if (mc.world != null) {
-                mc.world.disconnect(net.minecraft.text.Text.literal("GlobalDLC: HWID"));
-                mc.disconnect(new thunder.hack.gui.misc.HwidScreen(), false);
-                return;
-            }
-            if (!(mc.currentScreen instanceof thunder.hack.gui.misc.HwidScreen))
-                mc.setScreen(new thunder.hack.gui.misc.HwidScreen());
-            return;
-        }
-        if (mc.currentScreen instanceof thunder.hack.gui.misc.HwidScreen)
-            mc.setScreen(new net.minecraft.client.gui.screen.TitleScreen());
         // ban lifted while the screen was up
         if (mc.currentScreen instanceof thunder.hack.gui.misc.BanScreen)
             mc.setScreen(new net.minecraft.client.gui.screen.TitleScreen());
-        if (updateReady && !updateShown && mc.world == null && mc.currentScreen instanceof net.minecraft.client.gui.screen.TitleScreen) {
-            updateShown = true;
-            mc.setScreen(new thunder.hack.gui.misc.UpdateScreen(mc.currentScreen));
-        }
+        // No update window here any more. A downloaded update still installs itself when the game closes;
+        // it just does not interrupt the menu with a screen about it.
     }
 }

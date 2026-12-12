@@ -6,6 +6,7 @@ import net.minecraft.util.Identifier;
 import thunder.hack.gui.font.BkFonts;
 import thunder.hack.gui.font.FontRenderer;
 import thunder.hack.utility.Timer;
+import thunder.hack.utility.math.MathUtility;
 import thunder.hack.utility.render.BkLiquidGlass;
 import thunder.hack.utility.render.Render2DEngine;
 
@@ -153,6 +154,15 @@ public class Notification {
 
     private boolean isFinished() {
         return timer.passedMs(lifeTime);
+    }
+
+    /** BK's NotificationStatus reads the text, the type and how much of the notification's life is left. */
+    public String getText() { return message; }
+
+    public Type getType() { return type; }
+
+    public float getRemaining() {
+        return MathUtility.clamp(1f - (float) (timer.getPassedTimeMs() / (double) Math.max(1, lifeTime)), 0f, 1f);
     }
 
     public double getHeight() {

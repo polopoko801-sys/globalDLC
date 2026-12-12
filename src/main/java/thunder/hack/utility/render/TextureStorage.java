@@ -4,7 +4,6 @@ import net.minecraft.util.Identifier;
 
 public final class TextureStorage {
     public static final Identifier crystalTexture2 = Identifier.of("gombal", "textures/misc/end_crystal2.png");
-    public static final Identifier skull = Identifier.of("gombal", "textures/hud/elements/skull.png");
     public static final Identifier star = Identifier.of("gombal", "textures/particles/star.png");
     public static final Identifier heart = Identifier.of("gombal", "textures/particles/heart.png");
     public static final Identifier dollar = Identifier.of("gombal", "textures/particles/dollar.png");
@@ -32,6 +31,13 @@ public final class TextureStorage {
     public static final Identifier captureAlpha = Identifier.of("gombal", "textures/hud/elements/capture_a.png");
     /** Soft glow: small hot core, long fading halo - the ThunderHack V2 ghosts (firefly_a is a hard-edged disc). */
     public static final Identifier ghostGlow = Identifier.of("gombal", "textures/particles/ghost_glow.png");
+
+    /**
+     * The Ghosts trail: a band of light with a hot centre line and a wide soft falloff, uniform along its
+     * length. Painted once by {@code tools/GhostStreak.java} and stretched over the whole ribbon, which is
+     * what makes the trail a glow instead of a row of overlapping shapes.
+     */
+    public static final Identifier ghostStreak = Identifier.of("gombal", "textures/particles/ghost_streak.png");
     public static final Identifier bubble = Identifier.of("gombal", "textures/particles/hitbubble.png");
     public static final Identifier default_circle = Identifier.of("gombal", "textures/particles/circle.png");
     /** A crisp line: solid core, one soft texel each side - wireframe edges. */
@@ -108,6 +114,13 @@ public final class TextureStorage {
     public static final Identifier fxBlackHole = Identifier.of("gombal", "textures/particles/fx_blackhole.png");
     /** Flat crystal shard - the diamonds that hang around a marked target. */
     public static final Identifier fxShard = Identifier.of("gombal", "textures/particles/fx_shard.png");
+
+    /**
+     * One flame tongue for the target ESP's "Ogniki" - a PNG, because a plume drawn out of quads reads as
+     * a plastic ribbon however it is tapered. White with alpha, so it takes the theme colour when drawn.
+     * Made by {@code tools/WispTexture.java}.
+     */
+    public static final Identifier wisp = Identifier.of("gombal", "textures/misc/wisp.png");
     /** Four-armed sparkle - reads better than a star at small sizes. */
     public static final Identifier fxSparkle = Identifier.of("gombal", "textures/particles/fx_sparkle.png");
 

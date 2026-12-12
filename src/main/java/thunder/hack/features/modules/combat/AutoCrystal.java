@@ -15,6 +15,8 @@ import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.RaycastContext;
 import thunder.hack.events.impl.EventSync;
 import thunder.hack.features.modules.Module;
 import thunder.hack.setting.Setting;
@@ -37,6 +39,13 @@ public final class AutoCrystal extends Module {
     private final Setting<Boolean> switchOnEnable = new Setting<>("Switch", false);
     private final Setting<Boolean> damageTick = new Setting<>("Damage Tick", false);
     private final Setting<Boolean> pauseOnKill = new Setting<>("Pause On Kill", false);
+
+    // Attempt tracking in CrystalManager: how many misses before a crystal or a spot counts as blocked.
+    public final Setting<Boolean> breakFailsafe = new Setting<>("Break Failsafe", true);
+    public final Setting<Boolean> placeFailsafe = new Setting<>("Place Failsafe", true);
+    public final Setting<Integer> attempts = new Setting<>("Attempts", 3, 1, 10);
+    /** Damage the last candidate was worth; Breaker reads it to pick the weakest obsidian. NaN until computed. */
+    public float renderDamage = Float.NaN;
 
     private final BkCombatKit.Aimed aimed = new BkCombatKit.Aimed();
     private long nextAt;
@@ -144,6 +153,29 @@ public final class AutoCrystal extends Module {
     /** Holds off placing and breaking for a moment (Phase uses it while it pearls). */
     public void pause() {
         nextAt = System.currentTimeMillis() + 1000L;
+    }
+
+    /** True when an end crystal already occupies that block, so placing again would only waste the crystal. */
+    public boolean isPositionBlockedByCrystal(BlockPos pos) {
+        if (mc.world == null || pos == null) return false;
+        Box box = new Box(pos);
+        for (Entity entity : mc.world.getEntities())
+            if (entity instanceof EndCrystalEntity && entity.isAlive() && box.contains(entity.getEntityPos()))
+                return true;
+        return false;
+    }
+
+    /**
+     * The block hit for that spot, or null when the line from the eyes does not reach it (out of range, or
+     * another block is in the way) - which is what Breaker asks before it simulates a block away.
+     */
+    public BlockHitResult getInteractResult(BlockPos pos, Vec3d hitVec) {
+        if (mc.player == null || mc.world == null || pos == null || hitVec == null) return null;
+        HitResult result = mc.world.raycast(new RaycastContext(mc.player.getEyePos(), hitVec,
+                RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player));
+        if (result.getType() != HitResult.Type.BLOCK) return null;
+        BlockHitResult hit = (BlockHitResult) result;
+        return pos.equals(hit.getBlockPos()) ? hit : null;
     }
 
     private void pace() {

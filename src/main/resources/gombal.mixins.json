@@ -23,6 +23,7 @@
     "MixinBossBarHud",
     "MixinCamera",
     "MixinChatInputSuggestor",
+    "MixinChatHud",
     "MixinChatScreen",
     "MixinClientConnection",
     "MixinClientPlayerEntity",

@@ -216,6 +216,31 @@ public class ClickGUI extends Screen {
         INSTANCE = this;
     }
 
+    /**
+     * Returns to an already-open ClickGUI without replaying the entrance: the screen it comes back from already
+     * showed the window, so sliding it in again reads as a glitch.
+     */
+    public static void resumeInstant() {
+        ClickGUI gui = getInstance();
+        gui.closing = false;
+        gui.openAnim = 1f;
+    }
+
+    /** Opens on one category, closing whatever page was showing. */
+    public void setCategory(Module.Category category) {
+        if (category != null) selectedCategory = category;
+        page = null;
+        cosmeticsOpen = false;
+    }
+
+    /** Puts the cursor in the search pill, the same state a click on it sets. */
+    public void focusSearch() {
+        page = null;
+        cosmeticsOpen = false;
+        searchActive = true;
+        searchText = "";
+    }
+
     @Override
     protected void init() {
         // init also runs on every window resize; only a GUI that is actually opening from nothing chimes

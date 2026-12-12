@@ -41,42 +41,60 @@ public class ModuleManager implements IManager {
     public static WorldColor worldColor = new WorldColor();
     public static NightMode nightMode = new NightMode();
     public static EnchantmentColor enchantmentColor = new EnchantmentColor();
+    public static PersonViewer personViewer = new PersonViewer();
+    public static DeleteArmorStands deleteArmorStands = new DeleteArmorStands();
+    public static DeathCoordinates deathCoordinates = new DeathCoordinates();
     public static DeathSounds deathSounds = new DeathSounds();
     public static PearlLogger pearlLogger = new PearlLogger();
     public static FlagDetector flagDetector = new FlagDetector();
+    public static AntiPacketException antiPacketException = new AntiPacketException();
+    public static LevitationControl levitationControl = new LevitationControl();
     public static InventoryCleaner inventoryCleaner = new InventoryCleaner();
+    public static NoWaterCollision noWaterCollision = new NoWaterCollision();
     public static BaritoneSettings baritoneSettings = new BaritoneSettings();
+    public static PortalInventory portalInventory = new PortalInventory();
     public static TotemPopCounter totemPopCounter = new TotemPopCounter();
+    public static HotbarReplenish hotbarReplenish = new HotbarReplenish();
     public static DurabilityAlert durabilityAlert = new DurabilityAlert();
     public static PearlBlockThrow pearlBlockThrow = new PearlBlockThrow();
     public static ChatTranslator chatTranslator = new ChatTranslator();
+    public static NoServerRotate noServerRotate = new NoServerRotate();
     public static BreakHighLight breakHighLight = new BreakHighLight();
     public static BlockOverlay blockOverlay = new BlockOverlay();
     public static AntiBadEffects antiBadEffects = new AntiBadEffects();
+    public static MouseElytraFix mouseElytraFix = new MouseElytraFix();
     public static TotemAnimation totemAnimation = new TotemAnimation();
+    public static PortalGodMode portalGodMode = new PortalGodMode();
     public static Notifications notifications = new Notifications();
+    public static NoEntityTrace noEntityTrace = new NoEntityTrace();
     public static MessageAppend messageAppend = new MessageAppend();
+    public static EntityControl entityControl = new EntityControl();
     public static ElytraReplace elytraReplace = new ElytraReplace();
     public static MoreKnockback moreKnockback = new MoreKnockback();
+    public static AntiServerAdd antiServerAdd = new AntiServerAdd();
     public static AntiLegitMiss antiLegitMiss = new AntiLegitMiss();
     public static TridentBoost tridentBoost = new TridentBoost();
     public static Trajectories trajectories = new Trajectories();
     public static TargetStrafe targetStrafe = new TargetStrafe();
     public static PVPResources pvpResources = new PVPResources();
     public static InventoryHud inventoryHud = new InventoryHud();
+    public static NoServerSlot noServerSlot = new NoServerSlot();
     public static NoCameraClip noCameraClip = new NoCameraClip();
     public static ItemScroller itemScroller = new ItemScroller();
     public static HitParticles hitParticles = new HitParticles();
+    public static ElytraRecast elytraRecast = new ElytraRecast();
     public static ChestStealer chestStealer = new ChestStealer();
     public static AutoTpAccept autoTpAccept = new AutoTpAccept();
+    public static AntiServerRP antiServerRP = new AntiServerRP();
     public static PerfectDelay perfectDelay = new PerfectDelay();
     public static ServerHelper serverHelper = new ServerHelper();
     public static StashLogger stashLogger = new StashLogger();
+    public static FastLatency fastLatency = new FastLatency();
     public static PearlChaser pearlChaser = new PearlChaser();
     public static WorldTweaks worldTweaks = new WorldTweaks();
     public static VisualRange visualRange = new VisualRange();
     public static Speedometer speedometer = new Speedometer();
-    public static AutoRynekHud autoRynekHud = new AutoRynekHud();
+    public static ReverseStep reverseStep = new ReverseStep();
     public static NoJumpDelay noJumpDelay = new NoJumpDelay();
     public static NameProtect nameProtect = new NameProtect();
     public static MiddleClick middleClick = new MiddleClick();
@@ -84,10 +102,12 @@ public class ModuleManager implements IManager {
     public static LagNotifier lagNotifier = new LagNotifier();
     public static AutoRespawn autoRespawn = new AutoRespawn();
     public static AutoCrystal autoCrystal = new AutoCrystal();
+    public static EntitySpeed entitySpeed = new EntitySpeed();
     public static AspectRatio aspectRatio = new AspectRatio();
+    public static ClientSpoof clientSpoof = new ClientSpoof();
     public static LegitHelper legitHelper = new LegitHelper();
     public static AutoAnchor autoAnchor = new AutoAnchor();
-    public static AnchorExploder anchorExploder = new AnchorExploder();
+    public static WaterSpeed waterSpeed = new WaterSpeed();
     public static TriggerBot triggerBot = new TriggerBot();
     public static HitSound hitSound = new HitSound();
     public static HpAlert hpAlert = new HpAlert();
@@ -97,20 +117,17 @@ public class ModuleManager implements IManager {
     public static Skeleton skeleton = new Skeleton();
     public static TPSCounter tpsCounter = new TPSCounter();
     public static StorageEsp storageEsp = new StorageEsp();
+    public static StaffBoard staffBoard = new StaffBoard();
     public static NoInteract noInteract = new NoInteract();
     public static ModuleList moduleList = new ModuleList();
     public static KillEffect killEffect = new KillEffect();
-    public static thunder.hack.features.modules.render.JumpCircles jumpCircles = new thunder.hack.features.modules.render.JumpCircles();
-    public static thunder.hack.features.modules.render.TargetESP targetESP = new thunder.hack.features.modules.render.TargetESP();
-    public static thunder.hack.features.modules.render.GlassVapor glassVapor = new thunder.hack.features.modules.render.GlassVapor();
-    public static thunder.hack.features.modules.misc.AnticheatDetect anticheatDetect = new thunder.hack.features.modules.misc.AnticheatDetect();
-    public static thunder.hack.features.modules.render.SmoothCamera smoothCamera = new thunder.hack.features.modules.render.SmoothCamera();
+    public static JumpCircles jumpCircles = new JumpCircles();
     public static HoleAnchor holeAnchor = new HoleAnchor();
     public static Fullbright fullbright = new Fullbright();
-    public static thunder.hack.features.modules.render.NightVision nightVision = new thunder.hack.features.modules.render.NightVision();
     public static FpsCounter fpsCounter = new FpsCounter();
     public static FakePlayer fakePlayer = new FakePlayer();
     public static ElytraSwap elytraSwap = new ElytraSwap();
+    public static ElytraPlus elytraPlus = new ElytraPlus();
     public static AutoSprint autoSprint = new AutoSprint();
     public static AutoGApple autoGApple = new AutoGApple();
     public static AntiHunger antiHunger = new AntiHunger();
@@ -118,14 +135,27 @@ public class ModuleManager implements IManager {
     public static ItemShader itemShader = new ItemShader();
     public static thunder.hack.features.modules.render.SwingAnimations swingAnimations = new thunder.hack.features.modules.render.SwingAnimations();
     public static ClickEffect clickEffect = new ClickEffect();
+    public static AntiAttack antiAttack = new AntiAttack();
     public static HitBubbles hitBubbles = new HitBubbles();
+    public static AutoTrader autoTrader = new AutoTrader();
     public static Particles particles = new Particles();
+    public static ToolSaver toolSaver = new ToolSaver();
     public static WayPoints wayPoints = new WayPoints();
     public static thunder.hack.features.modules.waypoints.Waypoints waypoints = new thunder.hack.features.modules.waypoints.Waypoints();
-    public static thunder.hack.features.modules.waypoints.DeathCords deathCords = new thunder.hack.features.modules.waypoints.DeathCords();
+    public static AutoMarket autoMarket = new AutoMarket();
+    /** The same module: the ClickGUI's Rynek page and "AutoMarket" are one switch, not two. */
+    public static final AutoMarket autoRynek = autoMarket;
+    public static AutoMine autoMine = new AutoMine();
+    public static NightVision nightVision = new NightVision();
+    public static Cosmetics cosmetics = new Cosmetics();
+    public static ItemInspect itemInspect = new ItemInspect();
+    public static HandsShader handsShader = new HandsShader();
+    public static BkSounds bkSounds = new BkSounds();
+    public static Komar komar = new Komar();
     public static WaterMark waterMark = new WaterMark();
     public static ViewModel viewModel = new ViewModel();
     public static TunnelEsp tunnelEsp = new TunnelEsp();
+    public static TickShift tickShift = new TickShift();
     public static TargetHud targetHud = new TargetHud();
     public static HealthIndicator healthIndicator = new HealthIndicator();
     public static LowFire lowFire = new LowFire();
@@ -135,12 +165,13 @@ public class ModuleManager implements IManager {
     public static SpeedMine speedMine = new SpeedMine();
     public static PotionHud potionHud = new PotionHud();
     public static DynamicIsland dynamicIsland = new DynamicIsland();
-    public static CustomChat customChat = new CustomChat();
+    public static PearlBait pearlBait = new PearlBait();
     public static PacketFly packetFly = new PacketFly();
     public static MultiTask multitask = new MultiTask();
     public static HudEditor hudEditor = new HudEditor();
     public static Crosshair crosshair = new Crosshair();
     public static Criticals criticals = new Criticals();
+    public static ChatUtils chatUtils = new ChatUtils();
     public static AutoTotem autoTotem = new AutoTotem();
     public static AutoLeave autoLeave = new AutoLeave();
     public static AutoFlyme autoFlyme = new AutoFlyme();
@@ -150,15 +181,20 @@ public class ModuleManager implements IManager {
     public static Rotations rotations = new Rotations();
     public static MemoryHud memoryHud = new MemoryHud();
     public static AntiCrash antiCrash = new AntiCrash();
+    public static AutoGear autoGear = new AutoGear();
     public static ViewLock viewLock = new ViewLock();
     public static Velocity velocity = new Velocity();
     public static Tooltips tooltips = new Tooltips();
+    public static Surround surround = new Surround();
     public static Scaffold scaffold = new Scaffold();
     public static PopChams popChams = new PopChams();
     public static NoRender noRender = new NoRender();
     public static NameTags nameTags = new NameTags();
     public static LongJump longJump = new LongJump();
     public static KeyBinds keyBinds = new KeyBinds();
+    public static HoleSnap holeSnap = new HoleSnap();
+    public static HoleFill holeFill = new HoleFill();
+    public static ExtraTab extraTab = new ExtraTab();
     public static ClickGui clickGui = new ClickGui();
     public static AutoTrap autoTrap = new AutoTrap();
     public static AutoCart autoCart = new AutoCart();
@@ -177,11 +213,13 @@ public class ModuleManager implements IManager {
     public static BlockESP blockESP = new BlockESP();
     public static SafeWalk safeWalk = new SafeWalk();
     public static Windows windows = new Windows();
+    public static Breaker breaker = new Breaker();
     public static AutoEat autoEat = new AutoEat();
     public static AntiAFK antiAFK = new AntiAFK();
     public static SoundFX soundFX = new SoundFX();
     public static ClientSound clientSound = new ClientSound();
     public static Tracker tracker = new Tracker();
+    public static TpsSync tpsSync = new TpsSync();
     public static Spammer spammer = new Spammer();
     public static Shaders shaders = new Shaders();
     public static PingHud pingHud = new PingHud();
@@ -195,6 +233,7 @@ public class ModuleManager implements IManager {
     public static AutoWeb autoWeb = new AutoWeb();
     public static AntiWeb antiWeb = new AntiWeb();
     public static AntiBot antiBot = new AntiBot();
+    public static AntiAim antiAim = new AntiAim();
     public static Tracers tracers = new Tracers();
     public static Parkour parkour = new Parkour();
     public static ClickTP clickTP = new ClickTP();
@@ -208,16 +247,22 @@ public class ModuleManager implements IManager {
     public static HitBox hitBox = new HitBox();
     public static Flight flight = new Flight();
     public static Coords coords = new Coords();
+    public static Burrow burrow = new Burrow();
+    public static AutoEZ autoEZ = new AutoEZ();
     public static AimBot aimBot = new AimBot();
     public static Quiver quiver = new Quiver();
     public static NoPush noPush = new NoPush();
+    public static UnHook unHook = new UnHook();
     public static SelfDestruct selfDestruct = new SelfDestruct();
+    public static ErrorModule errorModule = new ErrorModule();
     public static WaterGrabber waterGrabber = new WaterGrabber();
+    public static Avoid avoid = new Avoid();
     public static Timer timer = new Timer();
+    public static Regen regen = new Regen();
     public static Speed speed = new Speed();
     public static Reach reach = new Reach();
     public static Nuker nuker = new Nuker();
-    public static thunder.hack.features.modules.misc.AutoMine autoMine = new thunder.hack.features.modules.misc.AutoMine();
+    public static Media media = new Media();
     public static Chams chams = new Chams();
     public static Blink blink = new Blink();
     public static Phase phase = new Phase();
@@ -227,15 +272,16 @@ public class ModuleManager implements IManager {
     public static Step step = new Step();
     public static Aura aura = new Aura();
     public static Kilaura kilaura = new Kilaura();
-    public static thunder.hack.features.modules.combat.Komar komar = new thunder.hack.features.modules.combat.Komar();
     public static thunder.hack.features.modules.combat.Backtrack backtrack = new thunder.hack.features.modules.combat.Backtrack();
     public static MaceAura maceAura = new MaceAura();
     public static SpearHelping spearHelping = new SpearHelping();
     public static FOV fov = new FOV();
     public static ESP esp = new ESP();
+    public static RPC rpc = new RPC();
     public static ConfigManager configManager = new ConfigManager();
-    public static thunder.hack.features.modules.misc.automarket.AutoMarketModule autoRynek = new thunder.hack.features.modules.misc.automarket.AutoMarketModule();
+    public static Loadout loadout = new Loadout();
     public static FakeLag fakeLag = new FakeLag();
+    public static AutoBuild autoBuild = new AutoBuild();
     public static WlotDetector wlotDetector = new WlotDetector();
     public static PlayerHead playerHead = new PlayerHead();
     public static NotifyHud notifyHud = new NotifyHud();
@@ -251,9 +297,11 @@ public class ModuleManager implements IManager {
     public static MusicWidget musicWidget = new MusicWidget();
     public static LyricsText lyricsText = new LyricsText();
     public static thunder.hack.features.modules.misc.LearnAI learnAI = new thunder.hack.features.modules.misc.LearnAI();
+    public static VoidRings voidRings = new VoidRings();
     public static GroundSigil groundSigil = new GroundSigil();
     public static CustomSky customSky = new CustomSky();
     public static ProjectileTrails projectileTrails = new ProjectileTrails();
+    public static AimCamera aimCamera = new AimCamera();
     public static GeometryParticles geometryParticles = new GeometryParticles();
     public static BetterSound betterSound = new BetterSound();
     public static HitIndicator hitIndicator = new HitIndicator();
@@ -269,12 +317,12 @@ public class ModuleManager implements IManager {
                     // Retired modules: the objects stay because other code still reads their state or
                     // extends them (BlockJump IS a HitBlock), but they are not registered, so they never
                     // show up in any menu and never run.
-                    // (the old WayPoints is replaced by BK's Waypoints, which also draws its ".waypoint" points)
-                    if (module == aura || module == hitBlock || module == wayPoints) {
+                    if (module == aura || module == hitBlock) {
                         module.setEnabled(false);
                         continue;
                     }
-                    modules.add(module);
+                    // an alias field (autoRynek) must not register the same module twice
+                    if (!modules.contains(module)) modules.add(module);
                 } catch (IllegalAccessException e) {
                     e.printStackTrace();
                 }
@@ -317,6 +365,12 @@ public class ModuleManager implements IManager {
     }
 
     public void onLoad(String category) {
+        try {
+            ThunderHack.EVENT_BUS.unsubscribe(unHook);
+        } catch (Exception ignored) {
+        }
+        unHook.setEnabled(false);
+
         modules.sort(Comparator.comparing(Module::getName));
 
         modules.forEach(m -> {
@@ -326,6 +380,7 @@ public class ModuleManager implements IManager {
 
         if (ConfigManager.firstLaunch) {
             ModuleManager.notifications.enable();
+            rpc.enable();
             soundFX.enable();
         }
     }
@@ -342,7 +397,8 @@ public class ModuleManager implements IManager {
         // overlay, not a reason to lose the client HUD, so both now coexist (MixinInGameHud draws ours on
         // top of the debug panel so it stays readable).
         if (mc.options.hudHidden) return;
-        // snapshot of the frame before any HUD geometry lands — the glass panels blur this
+        // snapshot of the frame before any HUD geometry lands, plus the kawase chain the glass panes sample
+        // (captureFrame runs both: copy, then down/down/up/up into the blurred texture)
         thunder.hack.utility.render.ScreenCapture.captureFrame();
         // block previews (AutoTrap/Surround/Scaffold/AutoCrystal...) draw here now: the world-space 3D
         // queue double-rotates on 1.21.11 and made them drift off their block while walking
@@ -356,29 +412,27 @@ public class ModuleManager implements IManager {
         // potions. A separate layer puts the HUD strictly on top, whatever the module order.
         for (Module module : modules) {
             if (!module.isEnabled() || module instanceof HudElement) continue;
-            int clip = thunder.hack.utility.render.Render2DEngine.clipDepth();
             try {
                 module.onRender2D(context);
             } catch (Exception ex) {
                 reportOnce(module, "onRender2D", ex);
             }
-            restoreClip(module, clip);
         }
         context.createNewRootLayer();
         for (Module module : modules) {
             if (!module.isEnabled() || !(module instanceof HudElement)) continue;
-            int clip = thunder.hack.utility.render.Render2DEngine.clipDepth();
             try {
                 module.onRender2D(context);
             } catch (Exception ex) {
                 reportOnce(module, "onRender2D", ex);
             }
-            restoreClip(module, clip);
         }
         if (!HudElement.anyHovered && !ClickGUI.anyHovered)
             if (GLFW.glfwGetPlatform() != GLFW.GLFW_PLATFORM_WAYLAND) {
                 GLFW.glfwSetCursor(mc.getWindow().getHandle(), thunder.hack.utility.render.Cursors.get(GLFW.GLFW_ARROW_CURSOR));
             }
+        // Camera follow and the body spin both animate, so they step per frame, not per tick.
+        ModuleManager.aimCamera.frame();
         thunder.hack.utility.render.core.CloudanRenderCore.endFrame2D(context);
         ThunderHack.core.onRender2D(context);
         // GUI drawing is deferred and batched since 1.21.6: our trails, ESP and text shared a layer with the
@@ -395,14 +449,6 @@ public class ModuleManager implements IManager {
                 reportOnce(module, "onRender3D", ex);
             }
         });
-    }
-
-    /** Closes clip windows a module left open (and names it once in the log), so later HUD is not cut away. */
-    private void restoreClip(Module module, int depth) {
-        if (thunder.hack.utility.render.Render2DEngine.clipDepth() <= depth) return;
-        thunder.hack.utility.render.Render2DEngine.restoreClip(depth);
-        if (reported.add(module.getName() + ":clip"))
-            ThunderHack.LOGGER.warn("[GlobalDLC] {} left a clip window open in onRender2D - closed it", module.getName());
     }
 
     private final java.util.Set<String> reported = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -438,23 +484,13 @@ public class ModuleManager implements IManager {
     /** Dev only (-Dgombal.devOpenGui=true): opens the ClickGUI once after joining, for screenshot checks. */
     private int devOpenGuiTicks = (System.getProperty("gombal.devOpenGui") != null || System.getProperty("gombal.devEnable") != null) ? 60 : -1;
 
-    /** Dev only (-Dgombal.devShot=<ticks>): saves screenshots/devshot.png that many ticks after the dev setup ran. */
-    private int devShotTicks = -1;
-
     public void watchWorld() {
-        if (devShotTicks > 0 && --devShotTicks == 0)
-            net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(mc.runDirectory, "devshot.png", mc.getFramebuffer(), 1, t -> {
-            });
         if (devOpenGuiTicks > 0 && mc.world != null && mc.player != null && --devOpenGuiTicks == 0) {
-            String shot = System.getProperty("gombal.devShot");
-            if (shot != null) devShotTicks = Integer.parseInt(shot);
             String en = System.getProperty("gombal.devEnable");
             if (en != null)
                 for (String n : en.split(",")) {
                     Module m = get(n.trim());
-                    if (m == null) continue;
-                    if (m.isEnabled()) m.disable(); // re-toggled, so its toast and sound play again
-                    m.enable();
+                    if (m != null && !m.isEnabled()) m.enable();
                 }
             // -Dgombal.devCmd="tp+@s+0+80+0+45+40;time+set+noon" (+ = space): commands run once after joining (screenshot setups)
             String cmd = System.getProperty("gombal.devCmd");
@@ -466,9 +502,6 @@ public class ModuleManager implements IManager {
                 clickGui.enable();
                 Module dev = get(gui);
                 if (dev != null) thunder.hack.gui.clickui.ClickGUI.getInstance().devOpenSettings(dev);
-                // -Dgombal.devOpenGui=editgui: opens the ClickGUI on its Edit GUI tab, for screenshot checks of its preview
-                if ("editgui".equalsIgnoreCase(gui))
-                    thunder.hack.gui.clickui.ClickGUI.getInstance().devOpenEditGui();
             }
         }
 
@@ -510,7 +543,6 @@ public class ModuleManager implements IManager {
     }
 
     public void onKeyPressed(int eventKey) {
-        if (thunder.hack.features.modules.client.SelfDestruct.panic) return;
         if (eventKey == -1 || eventKey == 0 || mc.currentScreen instanceof ClickGUI) {
             return;
         }
@@ -521,7 +553,6 @@ public class ModuleManager implements IManager {
     }
 
     public void onKeyReleased(int eventKey) {
-        if (thunder.hack.features.modules.client.SelfDestruct.panic) return;
         if (eventKey == -1 || eventKey == 0 || mc.currentScreen instanceof ClickGUI)
             return;
 
@@ -532,7 +563,6 @@ public class ModuleManager implements IManager {
     }
 
     public void onMoseKeyPressed(int eventKey) {
-        if (thunder.hack.features.modules.client.SelfDestruct.panic) return;
         if (eventKey == -1 || mc.currentScreen instanceof ClickGUI) {
             return;
         }
@@ -545,7 +575,6 @@ public class ModuleManager implements IManager {
     }
 
     public void onMoseKeyReleased(int eventKey) {
-        if (thunder.hack.features.modules.client.SelfDestruct.panic) return;
         if (eventKey == -1 || mc.currentScreen instanceof ClickGUI)
             return;
 

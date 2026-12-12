@@ -60,6 +60,8 @@ public class ChinaHat extends Module {
     private final Setting<Style> style = new Setting<>("Style", Style.Default);
     private final Setting<Float> waves = new Setting<>("Waves", 1f, 0f, 3f, v -> style.is(Style.Water));
     private final Setting<Float> tint = new Setting<>("Tint", 0.3f, 0f, 1f, v -> !style.is(Style.Default));
+    /** How see-through the hat is, for every style: the Default cone's vertex alpha and the Water / Glass surface alpha. */
+    private final Setting<Integer> opacity = new Setting<>("Opacity", 255, 10, 255);
 
     /**
      * Glass / Water: the same cone (apex 0.3 above the head, rim 0.66), projected and filled with the frame
@@ -100,8 +102,12 @@ public class ChinaHat extends Module {
             verts.add(new thunder.hack.utility.render.FxSurface.V(rim[i + 1][0], rim[i + 1][1], u1, 0.15f));
         }
         int rgb = rimColor(0f, System.currentTimeMillis()).getRGB();
+        // the surface alpha scales the whole water / glass sheet (the shader multiplies its soft edge by it)
+        float a = opacity.getValue() / 255f;
+        float[] alpha = new float[verts.size()];
+        java.util.Arrays.fill(alpha, a);
         thunder.hack.utility.render.FxSurface.draw(context, water ? thunder.hack.utility.render.FxSurface.Kind.Water
-                : thunder.hack.utility.render.FxSurface.Kind.Glass, verts, null, rgb, tint.getValue(), false);
+                : thunder.hack.utility.render.FxSurface.Kind.Glass, verts, alpha, rgb, tint.getValue(), false);
     }
 
 
@@ -150,7 +156,7 @@ public class ChinaHat extends Module {
             case Custom -> color2 = TwoColoreffect(onecolor.getValue().getColorObject(), twocolor.getValue().getColorObject(), (double) Math.abs(ms / 10L) / 100.0D + 0.0D);
             case Static -> color2 = firstcolor2;
         }
-        int apex = withAlpha(color2, 255);
+        int apex = withAlpha(color2, opacity.getValue());
 
         // rim points, for (i = 0; i < 360.5; ++i) - 361 of them
         int n = 361;
@@ -167,7 +173,7 @@ public class ChinaHat extends Module {
                 case Custom -> color = TwoColoreffect(onecolor.getValue().getColorObject(), twocolor.getValue().getColorObject(), (double) Math.abs(ms / 10L) / 100.0D + (double) (3.0F * (i / 16.0F) / 60.0F));
                 case Static -> color = firstcolor;
             }
-            rc[k] = withAlpha(color, 255);
+            rc[k] = withAlpha(color, opacity.getValue());
             rx[k] = (float) (Math.cos((double) i * 3.141592653589793D / 180.0D) * 0.66D);
             rz[k] = (float) (Math.sin((double) i * 3.141592653589793D / 180.0D) * 0.66D);
         }

@@ -49,7 +49,7 @@ public class HealthIndicator extends HudElement {
 
         float x = getPosX(), y = getPosY();
         // glass pill
-        Render2DEngine.drawRoundedBlur(context, x, y, w, h, 3.5f, new Color(255, 255, 255, 18));
+        Render2DEngine.drawHudGlass(context, x, y, w, h, 3.5f, 0.85f);
         Render2DEngine.drawRound(context, x, y, w, h, 3.5f, new Color(18, 18, 22, 130));
         // health bar
         Render2DEngine.drawRound(context, x + 3, y + h - 4.5f, (w - 6), 2.5f, 1f, new Color(0, 0, 0, 120));

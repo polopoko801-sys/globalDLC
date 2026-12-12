@@ -59,6 +59,46 @@ Tworzy `ThunderInjector.jar` i `ThunderAdmin.jar`.
 
 Injector i Admin czytają ten sam folder `data` obok `.jar`.
 
+## GlobalDLC App — liquid glass i relay
+
+**`GlobalDLCApp.vbs`** (albo `Aplikacja.vbs`) otwiera główne okno: książka UID, status profilu Modrintha
+i strona wydań. Okno jest w całości **liquid glass** — szyby naprawdę mrożą to, co jest za oknem:
+
+- przy starcie aplikacja **fotografuje pulpit** (bez okna na wierzchu), rozmywa zdjęcie i każde
+  szkło pokazuje swoją część tego zdjęcia — zmień tapetę, a panele zmienią kolor;
+- przesuń okno, a szkło **próbkuje pulpit od nowa** (okno na moment staje się przezroczyste, ~90 ms);
+- na wierzchu: film mleczny, **kaustyki** (powolne fale światła), refleks chodzący za kursorem,
+  jasna krawędź i ziarno — dopiero te warstwy dają wrażenie szkła, nie sam blur;
+- gdy nie da się sfotografować ekranu (zdalny pulpit, zablokowany Windows), używana jest
+  wbudowana tapeta — nigdy nie zostaje płaski prostokąt.
+
+### Avatar z Discorda w aplikacji
+Karta **PROFIL** (prawy górny róg) pokazuje awatar, nick z Discorda, UID, rangę i stan łącza dla
+**aktywnego** UID. Zdjęcie przysyła klient z gry (`/api/avatar`) i samo się odświeża, gdy gracz je zmieni.
+
+### Relay — gdy aplikacja nie stoi na komputerze gracza
+Bez relay gra łączy się z aplikacją tylko wtedy, gdy ją widzi (LAN albo publiczne IP + port przekierowany
+na routerze). Z relay — z każdego miejsca, bez przekierowań:
+
+1. Postaw relay na maszynie z publicznym adresem (VPS): **`Relay.bat`** → wypisze token i adres
+   `http://TWOJ-ADRES:7333/t/TOKEN`.
+2. W aplikacji: zakładka **AKTUALIZACJE** → **Ustaw adres relay** → wklej ten adres.
+3. Kolejne wydania (i eksport karty) wbudowują ten adres w jar — gracze nic nie ustawiają.
+
+Aplikacja łączy się z relayem **wychodząco** (długie zapytanie), więc działa za NAT-em i bez
+przekierowań. Adresy, których gra próbuje po kolei: ostatni działający → `config/…/app.txt`
+(ręczny override) → adres z jara → relay → `127.0.0.1`. Adres, który przestanie odpowiadać,
+jest pomijany automatycznie przy następnym zapytaniu.
+
+**Bezpieczeństwo:** przez relay działa tylko publiczne API (status, bany, awatar, jar).
+Wydawanie aktualizacji i banowanie — trasy `/api/admin/*` — są **odrzucane (403)** poza tym komputerem,
+także przez relay.
+
+### Aktualizacje
+Gra sprawdza wydanie **przy każdym odpytywaniu** (co 20 s), nie tylko przy starcie: nowy build
+pobiera się w tle do `*.jar.pending` i podmienia jar przy zamykaniu gry. Jeśli gra została ubita
+i podmiana się nie odbyła, plik `.pending` jest **wykorzystywany przy następnym starcie**.
+
 ## Uwagi
 - **Magazyn jest LOKALNY (offline).** Każdy, kto ma `ThunderInjector.jar`, może
   podejrzeć/edytować `data/licenses.txt`. Prawdziwa ochrona licencji wymaga

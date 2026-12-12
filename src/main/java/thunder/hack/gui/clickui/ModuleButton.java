@@ -48,6 +48,11 @@ public class ModuleButton extends AbstractButton {
     private boolean binding = false;
     private boolean holdbind = false;
 
+    /** When the settings panel was last opened, for the one-by-one reveal of its rows. */
+    private long openedAt;
+    /** Whether the panel was open last frame, so the reveal restarts on a fresh open and not every frame. */
+    private boolean openWas;
+
     public ModuleButton(Module module) {
         this.module = module;
         elements = new ArrayList<>();
@@ -83,7 +88,8 @@ public class ModuleButton extends AbstractButton {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         hovered = Render2DEngine.isHovered(mouseX, mouseY, x, y, width, height);
         animation = fast(animation, module.isEnabled() ? 1 : 0, 8f);
-        animation2 = fast(animation2, 1f, 10f);
+        // No per-module fade-in: the list arrives as one block, so each row's text is there from the first frame.
+        animation2 = 1f;
 
         if (hovered) {
             if (!prevHovered)
@@ -93,10 +99,20 @@ public class ModuleButton extends AbstractButton {
 
         prevHovered = hovered;
 
+        // Opening the settings (right click) starts the cascade again; nothing else resets it, because a panel
+        // that re-ran its animation every frame would never stop moving.
+        if (isOpen() != openWas) {
+            openWas = isOpen();
+            if (openWas) openedAt = System.currentTimeMillis();
+        }
+
         float ix = x + 5;
         float iy = y + height / 2f - 3f;
 
-        offsetY = AnimationUtility.fast(offsetY, target_offset, 20f);
+        // Rows sit in their final places from the first frame. This used to chase target_offset, so opening a
+        // category spread the modules out of one point - the row-by-row arrival the list now replaces with a
+        // single zoom of the whole block (see Category#render).
+        offsetY = target_offset;
 
         float offsetY = 0;
 
@@ -156,12 +172,33 @@ public class ModuleButton extends AbstractButton {
                 offsetY += element.getHeight();
             }
 
+            // No scale-up any more. The panel used to grow from a point (TargetHud.sizeAnimation), which scaled
+            // the glyphs with it: for those first few frames every setting name was drawn at 60-90% of its
+            // size and then snapped to 100%, so the text visibly changed size while the panel opened. The
+            // text stays exactly as big as it will be; the rows slide and fade in instead.
             context.getMatrices().pushMatrix();
-            TargetHud.sizeAnimation(context, x + width / 2f + 6, y + height / 2f - 12, ticksOpened < 5 ? Math.clamp(category_animation / offsetY, 0f, 1f) : 1f);
-            elements.forEach(e -> {
-                if (e.isVisible())
-                    e.render(context, mouseX, mouseY, delta);
-            });
+
+            // One row at a time, 40 ms apart, each sliding up from under the module's own line. The panel used
+            // to unfold as one block, which is what made a module with ten settings look like a wall of text
+            // appearing at once; this is the same trick Killaura's many settings already read well with.
+            long now = System.currentTimeMillis();
+            int slot = 0;
+            for (AbstractElement element : elements) {
+                if (!element.isVisible()) continue;
+
+                float progress = Math.clamp((now - openedAt - slot * 44f) / 200f, 0f, 1f);
+                slot++;
+                // Not started yet: not drawn at all, so it does not peek out at the top of the panel.
+                if (progress <= 0.01f) continue;
+
+                float eased = progress * progress * (3f - 2f * progress);
+                float lift = (1f - eased) * 9f;
+
+                context.getMatrices().pushMatrix();
+                context.getMatrices().translate(0f, -lift);
+                element.render(context, mouseX, mouseY, delta);
+                context.getMatrices().popMatrix();
+            }
             context.getMatrices().popMatrix();
 
             Render2DEngine.drawBlurredShadow(context, x + 3, y + height, width - 6, 3, 13, HudEditor.getColor(1));
@@ -378,6 +415,10 @@ public class ModuleButton extends AbstractButton {
     }
 
     public void setOpen(boolean open) {
+        // Stamped here and not in render(): the cascade has to start at the moment the click lands. Setting it
+        // while drawing left the first frame of a fresh panel already at the end of its animation whenever
+        // another module's panel was open - which is exactly the "no animation" the second right-click got.
+        if (open && !this.open) openedAt = System.currentTimeMillis();
         this.open = open;
     }
 

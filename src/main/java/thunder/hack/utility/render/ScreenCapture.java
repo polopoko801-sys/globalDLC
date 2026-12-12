@@ -54,15 +54,34 @@ public final class ScreenCapture {
         return sampler;
     }
 
+    /**
+     * The GL id of the snapshot, for the shaders that sample the frame themselves (the liquid glass).
+     *
+     * <p>This is the copy, not the framebuffer: a shader that samples the framebuffer it is drawing into reads
+     * undefined memory, which on this backend is black - and black is what makes a glass pane look like a flat
+     * dark tile no matter what the shader does with it.
+     */
+    public static int glTextureId() {
+        return captured && texture instanceof net.minecraft.client.texture.GlTexture gl ? gl.getGlId() : 0;
+    }
+
     /** Invalidate the snapshot; called at the start of every HUD frame. */
     public static void invalidate() {
         captured = false;
     }
 
-    /** Take a fresh snapshot for this frame — call before any glass panel is built. */
+    /**
+     * Take a fresh snapshot for this frame — call before any glass panel is built.
+     *
+     * <p>The snapshot and the kawase chain go together: every capture point in the client (HUD, ClickGUI, the
+     * window stack, the editor screens, the main menu) calls this, so doing the blur here is what makes all of
+     * them draw BK's blurred glass instead of a sharp copy of the frame. The chain used to be called from the
+     * HUD only — and then not at all — which is why the glass looked flat everywhere.
+     */
     public static void captureFrame() {
         invalidate();
         capture();
+        GlassBlur.update();
     }
 
     /**

@@ -39,6 +39,17 @@ final class GifFrames {
     private static final int MAX_WIDTH = 1920;
     private static final int MAX_FRAMES = 240;
 
+    /**
+     * How many frames have to be skipped to keep an animation of {@code count} frames, each
+     * {@code perFrameBytes} big, inside {@link #BUDGET_BYTES}. 1 means "none". The caller folds the skipped
+     * frames' delay into the kept one, so dropping frames costs detail and never speed.
+     */
+    static int strideFor(long perFrameBytes, int count) {
+        int stride = 1;
+        while (perFrameBytes * (count / (long) stride) > BUDGET_BYTES) stride++;
+        return stride;
+    }
+
     static Result decode(File file) throws Exception {
         try (ImageInputStream in = ImageIO.createImageInputStream(file)) {
             Iterator<ImageReader> readers = ImageIO.getImageReadersByFormatName("gif");

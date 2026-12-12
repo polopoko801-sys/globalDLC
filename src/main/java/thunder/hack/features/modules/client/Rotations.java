@@ -34,11 +34,29 @@ public class Rotations extends Module {
     private MoveFix mode() {
         return forced != null && !Float.isNaN(fixRotation) ? forced : moveFix.getValue();
     }
+
+    /**
+     * True while a combat module (Kilaura) decides the movement fix by itself. That path is driven from
+     * outside and keeps working whether this module is switched on or not.
+     */
+    private boolean driven() {
+        return forced != null && !Float.isNaN(fixRotation);
+    }
+
+    /**
+     * Whether the module's own MoveFix setting applies. It used to apply always, which is why the module
+     * looked like it did nothing when it was clicked - it was never switchable. Now the setting is honest:
+     * it works while the module is on, and an aura-driven fix is unaffected by the switch.
+     */
+    private boolean settingApplies() {
+        return driven() || isEnabled();
+    }
+
     private float lastYaw, lastPitch;
     private boolean komarApplied;
 
     public void onJump(EventPlayerJump e) {
-        if (Float.isNaN(fixRotation) || mode() == MoveFix.Off || mc.player.isRiding())
+        if (!settingApplies() || Float.isNaN(fixRotation) || mode() == MoveFix.Off || mc.player.isRiding())
             return;
 
         if (e.isPre()) {
@@ -48,7 +66,7 @@ public class Rotations extends Module {
     }
 
     public void onPlayerMove(EventFixVelocity event) {
-        if (mode() == MoveFix.Free) {
+        if (settingApplies() && mode() == MoveFix.Free) {
             if (Float.isNaN(fixRotation) || mc.player.isRiding())
                 return;
             event.setVelocity(fix(fixRotation, event.getMovementInput(), event.getSpeed()));
@@ -88,7 +106,7 @@ public class Rotations extends Module {
             return;
         }
 
-        if (mode() == MoveFix.Focused && !Float.isNaN(fixRotation) && !mc.player.isRiding()) {
+        if (settingApplies() && mode() == MoveFix.Focused && !Float.isNaN(fixRotation) && !mc.player.isRiding()) {
             if (e.isPre()) {
                 lastYaw = mc.player.getYaw();
                 mc.player.setYaw(fixRotation);
@@ -99,7 +117,7 @@ public class Rotations extends Module {
     }
 
     public void onKeyInput(EventKeyboardInput e) {
-        if (mode() == MoveFix.Free) {
+        if (settingApplies() && mode() == MoveFix.Free) {
             if (Float.isNaN(fixRotation) || mc.player.isRiding())
                 return;
 
@@ -123,8 +141,4 @@ public class Rotations extends Module {
         return new Vec3d(vec3d.x * (double) g - vec3d.z * (double) f, vec3d.y, vec3d.z * (double) g + vec3d.x * (double) f);
     }
 
-    @Override
-    public boolean isToggleable() {
-        return false;
-    }
 }

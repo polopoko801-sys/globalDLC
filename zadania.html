@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Zadania</title>
+<style>
+  :root { --bg:#0d0b14; --panel:#15121f; --line:rgba(255,255,255,.08); --txt:#e9e6f5; --dim:#9a93b5; --accent:#a855f7; --accent2:#37e0ff; --ok:#3ddc84; --work:#ffb020; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:32px; background:radial-gradient(1200px 600px at 20% -10%, #241a3d 0%, var(--bg) 60%); color:var(--txt);
+         font-family:"Segoe UI", system-ui, sans-serif; }
+  h1 { font-size:20px; letter-spacing:.14em; text-transform:uppercase; margin:0 0 4px; color:#fff; }
+  p.sub { margin:0 0 22px; color:var(--dim); font-size:13px; }
+  table { width:100%; border-collapse:separate; border-spacing:0; background:rgba(255,255,255,.03); border:1px solid var(--line);
+          border-radius:16px; overflow:hidden; backdrop-filter:blur(14px); }
+  thead th { text-align:left; font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--dim);
+             padding:14px 18px; background:rgba(255,255,255,.04); border-bottom:1px solid var(--line); }
+  td { padding:13px 18px; font-size:14px; border-bottom:1px solid var(--line); vertical-align:top; }
+  tbody tr:last-child td { border-bottom:none; }
+  tbody tr:hover td { background:rgba(168,85,247,.07); }
+  td.n { width:44px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  td.f { color:var(--dim); font-size:12.5px; font-family:Consolas, monospace; }
+  .pill { display:inline-block; padding:3px 11px; border-radius:999px; font-size:11.5px; font-weight:600; letter-spacing:.03em; white-space:nowrap; }
+  .work { color:var(--work); background:rgba(255,176,32,.12); border:1px solid rgba(255,176,32,.35); }
+  .ok   { color:var(--ok);   background:rgba(61,220,132,.10); border:1px solid rgba(61,220,132,.35); }
+  .ask  { color:var(--accent2); background:rgba(55,224,255,.10); border:1px solid rgba(55,224,255,.35); }
+  .note { color:var(--dim); font-size:12.5px; display:block; margin-top:4px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:7px; vertical-align:1px; }
+  .dot.work { background:var(--work); } .dot.ok { background:var(--ok); } .dot.ask { background:var(--accent2); }
+  footer { margin-top:16px; color:var(--dim); font-size:12px; }
+</style>
+</head>
+<body>
+  <h1>Moja lista zadań</h1>
+  <p class="sub">Co jest do zrobienia w tym wątku — status na teraz.</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Zadanie</th>
+        <th>Obszar / pliki</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="n">1</td>
+        <td>
+          Update bez wydania: gdy nie opublikowałem nowej wersji, menu gry i tak ma mi coś napisać
+          (np. „brak aktualizacji / ostatnie wydanie”), a mody nie ma co aktualizować.
+          <span class="note">Potrzebne doprecyzowanie, co dokładnie ma być napisane w menu.</span>
+        </td>
+        <td class="f">AppLink · UpdateScreen · injector/GlobalDLCApp</td>
+        <td><span class="pill ask"><span class="dot ask"></span>pytam o szczegóły</span></td>
+      </tr>
+      <tr>
+        <td class="n">2</td>
+        <td>Usunąć białe kwadraty z przycisków w aplikacji.</td>
+        <td class="f">injector/src/UI.java · GlobalDLCApp.java</td>
+        <td><span class="pill work"><span class="dot work"></span>w analizie</span></td>
+      </tr>
+      <tr>
+        <td class="n">3</td>
+        <td>
+          Te same przyciski w stylu liquid glass — jak panele Potions / KeyBinds w grze
+          (przeglądana szyba, miękka krawędź, zaokrąglenie).
+        </td>
+        <td class="f">injector/src/UI.java · LiquidGlass.java</td>
+        <td><span class="pill work"><span class="dot work"></span>w analizie</span></td>
+      </tr>
+      <tr>
+        <td class="n">4</td>
+        <td>bindy i potions: wiersze wjeżdżają i wychodzą <b>z lewej</b> strony panelu.</td>
+        <td class="f">KeyBinds.java · PotionHud.java</td>
+        <td><span class="pill ok"><span class="dot ok"></span>gotowe (build 0)</span></td>
+      </tr>
+      <tr>
+        <td class="n">5</td>
+        <td>Spójne warstwy: nametagi pod KeyBinds i pod Potions (jak w Potions), nadal nad Trails/ESP.</td>
+        <td class="f">NameTags.java · ModuleManager.java</td>
+        <td><span class="pill ok"><span class="dot ok"></span>gotowe (build 0)</span></td>
+      </tr>
+      <tr>
+        <td class="n">6</td>
+        <td>
+          Kilaura ESP: wariant <b>Wisps</b> — dwie ogniste smugi z barków jak na screenie.
+          <span class="note">Poprawione: grubość liczona w pikselach z odległości celu (wcześniej liczby
+          świata trafiały do współrzędnych ekranu — smugi było widać jako włos, zostawały tylko bloby
+          na barkach) i zanikanie na wierzchołkach, nie na segmentach.</span>
+        </td>
+        <td class="f">TargetEspStyles.java</td>
+        <td><span class="pill ok"><span class="dot ok"></span>gotowe (build 3)</span></td>
+      </tr>
+      <tr>
+        <td class="n">7</td>
+        <td>
+          Galeria tapet: czarna karta „Default panorama” i płaskie zakładki.
+          <span class="note">Karta rysuje teraz podgląd nieba (zmierzch, słońce, gwiazdy), a zakładki,
+          strzałki i przyciski w stopce są z tej samej szyby co panele KeyBinds.</span>
+        </td>
+        <td class="f">WallpaperGallery.java · MenuGlass.java</td>
+        <td><span class="pill ok"><span class="dot ok"></span>gotowe (build 3)</span></td>
+      </tr>
+      <tr>
+        <td class="n">8</td>
+        <td>
+          Update w MC nie ma się pokazywać bez końca.
+          <span class="note">Ekran „AKTUALIZACJA” raz na numer wydania (zapamiętane w update_shown.txt),
+          a nieużyty .pending, którego kod już działa, jest usuwany zamiast wznawiany.</span>
+        </td>
+        <td class="f">AppLink.java · UpdateScreen.java</td>
+        <td><span class="pill ok"><span class="dot ok"></span>gotowe (build 3)</span></td>
+      </tr>
+      <tr>
+        <td class="n">9</td>
+        <td>
+          Kod ma się aktualizować po zamknięciu i otwarciu gry, bez pobierania moda.
+          <span class="note">Aplikacja co kilka sekund porównuje build/libs z jarem w profilu Modrintha
+          i podmienia starszy na świeży (z aktywnym UID).</span>
+        </td>
+        <td class="f">GlobalDLCApp.java (autoSyncBuild)</td>
+        <td><span class="pill ok"><span class="dot ok"></span>gotowe (build 3)</span></td>
+      </tr>
+      <tr>
+        <td class="n">10</td>
+        <td>
+          Tapety: zostaje 5 animowanych scen (sakura i podobne), filmy z archiwum wylatują.
+        </td>
+        <td class="f">assets/gombal/backgrounds · index.txt</td>
+        <td><span class="pill ok"><span class="dot ok"></span>gotowe (build 3)</span></td>
+      </tr>
+      <tr>
+        <td class="n">11</td>
+        <td>
+          Wisps: smugi maję być z PNG, nie z kodu.
+          <span class="note">Nowa tekstura <code>textures/misc/wisp.png</code> (generator w tools/WispTexture.java)
+          i cztery sprite'y na celownik: dwie warstwy na bark, rozbłysk pod nimi, falowanie i flicker.</span>
+        </td>
+        <td class="f">TargetEspStyles · TextureStorage · wisp.png</td>
+        <td><span class="pill ok"><span class="dot ok"></span>gotowe (build 4)</span></td>
+      </tr>
+      <tr>
+        <td class="n">12</td>
+        <td>
+          „CO NOWEGO” ma się pokazać raz i zniknąć po zamknięciu menu.
+          <span class="note">Karta znika po wyjściu z menu, a numer wydania zapisuje się w news_shown.txt,
+          więc restart gry jej nie przywraca.</span>
+        </td>
+        <td class="f">MainMenuScreen · AppLink</td>
+        <td><span class="pill ok"><span class="dot ok"></span>gotowe (build 4)</span></td>
+      </tr>
+      <tr>
+        <td class="n">13</td>
+        <td>
+          Cooldown (Indicators) w liquid glass jak Potions / KeyBinds.
+        </td>
+        <td class="f">Cooldowns.java</td>
+        <td><span class="pill ok"><span class="dot ok"></span>gotowe (build 4)</span></td>
+      </tr>
+      <tr>
+        <td class="n">14</td>
+        <td>
+          Filmy bez praw + teledysk jako tapeta.
+          <span class="note">Wgrane dwa klipy CC BY (Big Buck Bunny 1080p, Sintel 720p) z plikiem
+          clip-credits.txt, a tryb MusicVideo wybiera klip na podstawie utworu (ten sam utwór = ten sam klip).
+          Oba wymagają ffmpeg na PATH - inaczej karta pokazuje „needs ffmpeg”.</span>
+        </td>
+        <td class="f">assets/gombal/backgrounds · MusicVideo.java · ClientSettings</td>
+        <td><span class="pill work"><span class="dot work"></span>wymaga ffmpeg</span></td>
+      </tr>
+      <tr>
+        <td class="n">15</td>
+        <td>
+          Klip z Kung Fu Panda jako tapeta, w pełnej rozdzielczości.
+          <span class="note">Nie pobieram fragmentów filmu (prawa autorskie). Dodatkowo obecny potok
+          wyciąga klatki maks. 800x450, więc „pełna rozdzielczość” wymaga prawdziwego odtwarzacza
+          wideo w grze, a nie klatek w pamięci — to osobne zadanie.</span>
+        </td>
+        <td class="f">VideoFrames · MenuBackground</td>
+        <td><span class="pill ask"><span class="dot ask"></span>czeka na decyzję</span></td>
+      </tr>
+      <tr>
+        <td class="n">16</td>
+        <td>
+          Teledysk ze Spotify jako tapeta, gdy muzyka gra.
+          <span class="note">Spotify nie udostępnia wideo; potrzebne jest źródło klipów
+          (własne pliki dopasowane do utworu, albo inny serwis).</span>
+        </td>
+        <td class="f">NowPlaying · MenuBackground</td>
+        <td><span class="pill ask"><span class="dot ask"></span>czeka na decyzję</span></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <footer>Weryfikacja: <code>./gradlew build -x test --offline</code> → status 0, jar GombalBeta-1.7-beta.jar.</footer>
+</body>
+</html>

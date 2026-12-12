@@ -155,6 +155,7 @@ public class ConfigManager implements IManager {
         Managers.MODULE.onUnload("none");
         load(file);
         Managers.MODULE.onLoad("none");
+        thunder.hack.features.hud.impl.DynamicIsland.showConfig(name);
     }
 
     public void loadCloud(String name) {

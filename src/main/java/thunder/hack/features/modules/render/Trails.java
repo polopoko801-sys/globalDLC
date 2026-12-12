@@ -104,8 +104,12 @@ public class Trails extends Module {
         super.onDisable();
     }
 
+    /**
+     * Drawn as a world overlay, before the HUD: the ribbon is part of the world, so HUD panels (Kilaura's
+     * TargetHUD, InventoryHud, the module list) must stay readable on top of it.
+     */
     @Override
-    public void onRender2D(DrawContext context) {
+    public void onRenderUnderHud(DrawContext context) {
         if (fullNullCheck()) return;
         if (mc.options.getPerspective().isFirstPerson() && hideInFirstPerson.getValue()) {
             return;

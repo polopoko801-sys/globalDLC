@@ -2,6 +2,7 @@ package thunder.hack.gui.clickui.impl;
 
 import net.minecraft.client.gui.DrawContext;
 import thunder.hack.ThunderHack;
+import thunder.hack.core.Managers;
 import thunder.hack.features.modules.client.HudEditor;
 import thunder.hack.gui.clickui.AbstractElement;
 import thunder.hack.gui.font.FontRenderers;
@@ -33,8 +34,8 @@ public class ColorPickerElement extends AbstractElement {
     private final Setting colorSetting;
 
     // geometry (relative to the element), shared by render and click
-    private static final float HEAD = 15f, FIELD_H = 46f, SWATCH_ROW = 12f, BTN_ROW = 13f, PAD = 6f;
-    private static final float FULL = HEAD + 4f + FIELD_H + 6f + SWATCH_ROW + 4f + BTN_ROW + 5f;
+    private static final float HEAD = 15f, FIELD_H = 46f, SWATCH_ROW = 12f, BTN_ROW = 16f, BTN_GAP = 4f, PAD = 6f;
+    private static final float FULL = HEAD + 4f + FIELD_H + 6f + SWATCH_ROW + 4f + BTN_ROW * 2f + BTN_GAP + 5f;
     private static final String[] BTN = {"Copy", "Paste", "RB", "Reset"};
 
     public ColorSetting getColorSetting() {
@@ -71,9 +72,14 @@ public class ColorPickerElement extends AbstractElement {
     private float hueX() { return fieldX() + fieldW() + 6f; }
     private float alphaX() { return hueX() + 10f; }
     private float swatchY() { return fieldY() + FIELD_H + 6f; }
-    private float btnY() { return swatchY() + SWATCH_ROW + 4f; }
-
-    private float btnW() { return (width - PAD * 2f - 3f * 4f) / 4f; }
+    /*
+     * Two rows of two, not one row of four: at the default module width (100) a single row leaves 18 px per
+     * pill, which is narrower than the word inside it - the labels spilled over their pills and the whole row
+     * read as smudges. Two columns give each button room for a dot and a word.
+     */
+    private float btnW() { return (width - PAD * 2f - BTN_GAP) / 2f; }
+    private float btnX(int i) { return x + PAD + (i % 2) * (btnW() + BTN_GAP); }
+    private float btnY(int i) { return swatchY() + SWATCH_ROW + 4f + (i / 2) * (BTN_ROW + BTN_GAP); }
 
     /* ---------------------------------------------------------------- render */
 
@@ -91,7 +97,7 @@ public class ColorPickerElement extends AbstractElement {
         float pw = 18f + 2f * headerHover, ph = 8f + headerHover;
         float pX = x + width - 8f - pw, pY = y + (HEAD - ph) / 2f;
         Render2DEngine.drawBlurredShadow(ctx, pX, pY, pw, ph, 8, Render2DEngine.injectAlpha(cur, 160));
-        checker(ctx, pX, pY, pw, ph);
+        checker(ctx, pX, pY, pw, ph, ph / 2f);
         Render2DEngine.drawRound(ctx, pX, pY, pw, ph, ph / 2f, cur);
         // a chevron that turns as it opens
         float chx = pX - 8f, chy = y + HEAD / 2f;
@@ -149,7 +155,7 @@ public class ColorPickerElement extends AbstractElement {
 
         // opacity slider over a checkerboard
         float ax = alphaX();
-        checker(ctx, ax, fy, 6f, fh);
+        checker(ctx, ax, fy, 6f, fh, 0f);
         Render2DEngine.verticalGradient(ctx, ax, fy, ax + 6f, fy + fh,
                 new Color(solid.getRed(), solid.getGreen(), solid.getBlue(), 255), new Color(solid.getRed(), solid.getGreen(), solid.getBlue(), 0));
         knob(ctx, ax - 1.5f, fy + fh * (1f - alpha / 255f), 9f, new Color(solid.getRed(), solid.getGreen(), solid.getBlue(), Math.max(60, alpha)));
@@ -173,26 +179,37 @@ public class ColorPickerElement extends AbstractElement {
         Render2DEngine.drawRound(ctx, x + width - PAD - hw, sy, hw, 11f, 3.5f, new Color(255, 255, 255, 14));
         FontRenderers.sf_medium_mini.drawString(ctx, hex, x + width - PAD - hw + 4f, sy + 3.5f, new Color(0xC8C8D2).getRGB());
 
-        // pill buttons
-        float by = btnY(), bw = btnW();
+        // pill buttons, two rows of two
+        float bw = btnW();
         Color acc = HudEditor.getColor(0);
         for (int i = 0; i < 4; i++) {
-            float bx = fx + i * (bw + 4f);
+            float bx = btnX(i), by = btnY(i);
             boolean hov = Render2DEngine.isHovered(mouseX, mouseY, bx, by, bw, BTN_ROW);
             btnHover[i] = AnimationUtility.fast(btnHover[i], hov ? 1f : 0f, 16f);
             boolean on = i == 2 && getColorSetting().isRainbow();
-            Color bg = on ? Render2DEngine.injectAlpha(acc, 150)
-                    : Render2DEngine.interpolateColorC(new Color(255, 255, 255, 16), new Color(255, 255, 255, 34), btnHover[i]);
-            Render2DEngine.drawRound(ctx, bx, by, bw, BTN_ROW, BTN_ROW / 2f, bg);
+            float lift = Math.max(btnHover[i], on ? 1f : 0f);
+
+            // A soft seat under the pill, so it stands on the field instead of being painted flat into it,
+            // then a body that lifts as a whole and a light-catching hairline along the top edge.
+            Render2DEngine.drawRound(ctx, bx, by + 1f, bw, BTN_ROW, BTN_ROW / 2f,
+                    new Color(0, 0, 0, (int) (48 + 26 * lift)));
+            Color body = on
+                    ? Render2DEngine.interpolateColorC(Render2DEngine.injectAlpha(acc, 130), Render2DEngine.injectAlpha(acc, 200), lift)
+                    : Render2DEngine.interpolateColorC(new Color(24, 25, 33, 205), new Color(45, 47, 58, 225), lift);
+            Render2DEngine.drawRound(ctx, bx, by, bw, BTN_ROW, BTN_ROW / 2f, body);
+            Render2DEngine.drawRect(ctx, bx + BTN_ROW * 0.45f, by + 0.7f, bw - BTN_ROW * 0.9f, 0.6f,
+                    Render2DEngine.injectAlpha(Color.WHITE, (int) (24 + 42 * lift)));
+
             if (i == 1) // Paste shows what it will paste
-                Render2DEngine.drawRound(ctx, bx + 3f, by + 3.5f, 6f, 6f, 3f, ThunderHack.copy_color);
+                dot(ctx, bx + 7f, by, ThunderHack.copy_color);
             if (i == 3) // Reset shows the default it goes back to
-                Render2DEngine.drawRound(ctx, bx + 3f, by + 3.5f, 6f, 6f, 3f, new Color(getColorSetting().getDefaultColor(), true));
+                dot(ctx, bx + 7f, by, new Color(getColorSetting().getDefaultColor(), true));
+
             String label = BTN[i];
             float lw = FontRenderers.sf_medium_mini.getStringWidth(label);
-            float lx = bx + (bw - lw) / 2f + (i == 1 || i == 3 ? 3f : 0f);
-            Color tc = Render2DEngine.interpolateColorC(new Color(0xB4B4C0), Color.WHITE, Math.max(btnHover[i], on ? 1f : 0f));
-            FontRenderers.sf_medium_mini.drawString(ctx, label, lx, by + 4.5f, tc.getRGB());
+            float lx = bx + (bw - lw) / 2f + (i == 1 || i == 3 ? 4f : 0f);
+            Color tc = Render2DEngine.interpolateColorC(new Color(0xC8CBD5), Color.WHITE, lift);
+            FontRenderers.sf_medium_mini.drawString(ctx, label, lx, by + 6f, tc.getRGB());
         }
     }
 
@@ -203,15 +220,39 @@ public class ColorPickerElement extends AbstractElement {
         Render2DEngine.drawRound(ctx, kx + 1.5f, ky - 1.2f, w - 3f, 2.4f, 1.2f, fill);
     }
 
-    /** Grey checkerboard under anything with transparency. */
-    private static void checker(DrawContext ctx, float cx, float cy, float w, float h) {
+    /** The colour dot of a Paste / Reset pill, ringed so it still reads at seven pixels. */
+    private static void dot(DrawContext ctx, float left, float top, Color fill) {
+        float dy = top + (BTN_ROW - 7f) / 2f;
+        Render2DEngine.drawRound(ctx, left, dy, 7f, 7f, 3.5f, new Color(255, 255, 255, 70));
+        Render2DEngine.drawRound(ctx, left + 1f, dy + 1f, 5f, 5f, 2.5f, fill);
+    }
+
+    /**
+     * Grey checkerboard under anything with transparency.
+     *
+     * <p>{@code radius > 0} confines the squares to a rounded pill. Squares laid over the whole rectangle used to
+     * leave their grey corners sticking out around the colour preview - a grid frame around every pill instead
+     * of a rounded colour. Only cells that sit wholly inside the shape are drawn, so nothing leaks.
+     */
+    private static void checker(DrawContext ctx, float cx, float cy, float w, float h, float radius) {
         float s = 3f;
         for (float yy = 0; yy < h; yy += s)
             for (float xx = 0; xx < w; xx += s) {
+                float cw = Math.min(s, w - xx), ch = Math.min(s, h - yy);
+                if (!inRounded(xx, yy, w, h, radius) || !inRounded(xx + cw, yy, w, h, radius)
+                        || !inRounded(xx, yy + ch, w, h, radius) || !inRounded(xx + cw, yy + ch, w, h, radius)) continue;
                 boolean dark = ((int) (xx / s) + (int) (yy / s)) % 2 == 0;
-                Render2DEngine.drawRect(ctx, cx + xx, cy + yy, Math.min(s, w - xx), Math.min(s, h - yy),
+                Render2DEngine.drawRect(ctx, cx + xx, cy + yy, cw, ch,
                         dark ? new Color(70, 70, 78) : new Color(110, 110, 118));
             }
+    }
+
+    /** Whether a point lies inside a {@code w x h} rectangle whose corners are rounded by {@code r}. */
+    private static boolean inRounded(float px, float py, float w, float h, float r) {
+        r = Math.clamp(r, 0f, Math.min(w, h) / 2f);
+        float nx = Math.clamp(px, r, w - r), ny = Math.clamp(py, r, h - r);
+        float dx = px - nx, dy = py - ny;
+        return dx * dx + dy * dy <= r * r + 0.001f;
     }
 
     private void apply() {
@@ -227,6 +268,8 @@ public class ColorPickerElement extends AbstractElement {
     public void mouseClicked(int mouseX, int mouseY, int button) {
         if (Render2DEngine.isHovered(mouseX, mouseY, x, y, width, HEAD)) {
             extended = !extended;
+            if (extended) Managers.SOUND.playSwipeIn();
+            else Managers.SOUND.playSwipeOut();
             return;
         }
         if (!extended || open < 0.9f || button != 0) return;
@@ -254,14 +297,15 @@ public class ColorPickerElement extends AbstractElement {
                 getColorSetting().setRainbow(false);
                 getColorSetting().setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), getColorSetting().getAlpha()).getRGB());
                 syncFromSetting();
+                Managers.SOUND.playBoolean();
                 return;
             }
             sx += 11.5f;
         }
 
-        float by = btnY(), bw = btnW();
+        float bw = btnW();
         for (int i = 0; i < 4; i++) {
-            float bx = fx + i * (bw + 4f);
+            float bx = btnX(i), by = btnY(i);
             if (!Render2DEngine.isHovered(mouseX, mouseY, bx, by, bw, BTN_ROW)) continue;
             switch (i) {
                 case 0 -> ThunderHack.copy_color = getColorSetting().getColorObject();
@@ -273,6 +317,7 @@ public class ColorPickerElement extends AbstractElement {
                 }
             }
             syncFromSetting();
+            Managers.SOUND.playBoolean();
             return;
         }
     }

@@ -47,7 +47,16 @@ public class MixinKeyboard {
         // BK AutoMarket binds (open, quick add, scan) work inside container screens too
         thunder.hack.features.modules.misc.automarket.AutoMarketModule.rawKey(action, key);
         boolean whitelist = mc.currentScreen == null || mc.currentScreen instanceof ClickGUI || mc.currentScreen instanceof HudEditorGui;
-        if (!whitelist) return;
+        if (!whitelist) {
+            // Ctrl + A on an item inside an open container is BK's quick add to the market. The general event
+            // below is deliberately gated to the client's own screens - typing in an inventory must not fire
+            // feature binds - but this shortcut belongs to the container, so it is passed through here.
+            if (action == 1 && mc.currentScreen instanceof net.minecraft.client.gui.screen.ingame.HandledScreen<?>) {
+                var market = thunder.hack.core.manager.client.ModuleManager.autoMarket;
+                if (market != null && market.tryQuickAddKey(key)) ci.cancel();
+            }
+            return;
+        }
 
         if (action == 0) Managers.MODULE.onKeyReleased(key);
         if (action == 1) Managers.MODULE.onKeyPressed(key);

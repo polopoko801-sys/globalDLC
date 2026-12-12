@@ -11,10 +11,14 @@ public final class ClientSettings {
     public static Setting<Boolean> customMainMenu = new Setting<>("CustomMainMenu", true);
     public static Setting<Boolean> customPanorama = new Setting<>("CustomPanorama", true);
     public static Setting<Boolean> customLoadingScreen = new Setting<>("CustomLoadingScreen", true);
+    /**
+     * While music is playing, the menu wears a clip instead of the chosen wallpaper - see
+     * {@link thunder.hack.gui.mainmenu.MusicVideo}.
+     */
+    public static Setting<Boolean> musicVideo = new Setting<>("MusicVideo", true);
     public static Setting<Boolean> scaleFactorFix = new Setting<>("ScaleFactorFix", false);
     public static Setting<Float> scaleFactorFixValue = new Setting<>("ScaleFactorFixValue", 2f, 0f, 4f);
     public static Setting<Boolean> renderRotations = new Setting<>("RenderRotations", true);
-    public static Setting<Boolean> skullEmoji = new Setting<>("SkullEmoji", false);
     /**
      * Whether the client prints anything into chat at all.
      *

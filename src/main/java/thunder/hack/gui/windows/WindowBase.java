@@ -37,6 +37,11 @@ public class WindowBase {
     private boolean dragging, hoveringWindow, scaling, scrolling;
 
     private boolean visible = true;
+    /**
+     * 0..1 entrance of the window. It eases toward the visible state every frame, so a window scales and
+     * lifts into place instead of popping in, and plays itself out on the way down instead of snapping shut.
+     */
+    private float appear = 1f;
     private final Identifier icon;
 
     // new GUI theme (matches ClickGUI): liquid glass + violet accent + Montserrat. Package-visible so
@@ -58,31 +63,25 @@ public class WindowBase {
         this.icon = icon;
     }
 
-    /**
-     * Drawn inside the click GUI (the Configs & Friends tab) instead of as a floating window: the GUI draws the pane,
-     * so no shadow, no own glass, no dragging, resizing or close button - only the window's content and scrollbar.
-     */
-    public boolean embedded;
-
-    /** Puts an embedded window in the GUI's rectangle (the last 10 px are its scrollbar strip). */
-    public void embed(float x, float y, float w, float h) {
-        embedded = true;
-        setX(x);
-        setY(y);
-        setWidth(w - 10f);
-        setHeight(h);
-    }
-
-    public void scrollBy(int amount) {
-        mouseScrolled(amount);
-    }
-
-    public boolean typing() {
-        return isTyping();
-    }
-
     protected void render(DrawContext context, int mouseX, int mouseY) {
+        // the entrance: ease toward the visible state. While it is not fully in, the whole window is drawn
+        // scaled and lifted - once appear hits 1 the matrix is identity, so hit-testing stays exact.
+        appear = AnimationUtility.fast(visible ? 1f : 0f, appear, 18f);
+
         prevScrollOffset = AnimationUtility.fast(prevScrollOffset, scrollOffset, 12);
+
+        var matrices = context.getMatrices();
+        boolean animating = appear < 0.999f;
+        float scale = 0.92f + 0.08f * appear;
+        float pivotX = x + (width + 10) / 2f;
+        float pivotY = y + height / 2f;
+        if (animating) {
+            matrices.pushMatrix();
+            // 1.21.11's DrawContext carries a Matrix3x2f: 2-arg translate/scale only, no z
+            matrices.translate(pivotX, pivotY);
+            matrices.scale(scale, scale);
+            matrices.translate(-pivotX, -pivotY + (1f - appear) * 14f);
+        }
 
         thunder.hack.utility.render.RSCompat.enableBlend();
         thunder.hack.utility.render.RSCompat.defaultBlendFunc();
@@ -90,14 +89,12 @@ public class WindowBase {
         Color acc = accent();
 
         // deep, soft shadow lifts the pane off the world, with a faint accent bloom under it
-        if (!embedded) {
-            Render2DEngine.drawBlurredShadow(context, x, y + 3, width + 10, height, 20, new Color(0, 0, 0, 140));
-            Render2DEngine.drawBlurredShadow(context, x + 6, y + height - 6, width - 2, 8, 14, Render2DEngine.injectAlpha(acc, 36));
-        }
+        Render2DEngine.drawBlurredShadow(context, x, y + 3, width + 10, height, 20, new Color(0, 0, 0, 140));
+        Render2DEngine.drawBlurredShadow(context, x + 6, y + height - 6, width - 2, 8, 14, Render2DEngine.injectAlpha(acc, 36));
 
         // the pane itself: blurred + slightly magnified backdrop, translucent veil, top sheen and a rim
         // whose specular hot spot follows the cursor (that is what makes it read as liquid glass)
-        boolean glass = embedded || glassPanel(context, x, y, width + 10, height, 9f, mouseX, mouseY);
+        boolean glass = glassPanel(context, x, y, width + 10, height, 9f, mouseX, mouseY);
 
         // header: no slab - a soft top sheen, the window's icon in an accent chip, the title, and a hairline
         // that fades out at both ends
@@ -117,10 +114,8 @@ public class WindowBase {
         // close button: a bare cross that reddens under the cursor (hitbox kept at x+width-4,y+3,10x10
         // to match mouseClicked). No chip at rest - a disc behind every x is what made the headers look
         // like a row of little boxes.
-        if (!embedded) {
-            boolean hover1 = Render2DEngine.isHovered(mouseX, mouseY, x + width - 4, y + 3, 10, 10);
-            cross(context, x + width + 1f, y + 8f, 7.5f, hover1);
-        }
+        boolean hover1 = Render2DEngine.isHovered(mouseX, mouseY, x + width - 4, y + 3, 10, 10);
+        cross(context, x + width + 1f, y + 8f, 7.5f, hover1);
 
         float ratio = (getHeight() - 35) / maxElementsHeight;
 
@@ -132,7 +127,7 @@ public class WindowBase {
         Render2DEngine.drawRound(context, sbX, Math.max(y + 19 - (scrollOffset * ratio), y + 19), sbW, Math.min((getHeight() - 34) * ratio, getHeight() - 34), sbW / 2f, Render2DEngine.injectAlpha(acc, hover2 ? 230 : 170));
         thunder.hack.utility.render.RSCompat.disableBlend();
 
-        if (dragging && !embedded) {
+        if (dragging) {
             setX(thunder.hack.utility.render.animation.AnimationUtility.fast(getX(), (normaliseX() - dragX), 9.75f));
             setY(thunder.hack.utility.render.animation.AnimationUtility.fast(getY(), (normaliseY() - dragY), 9.75f));
             if (position != null) {
@@ -141,7 +136,7 @@ public class WindowBase {
             }
         }
 
-        if (scaling && !embedded) {
+        if (scaling) {
             setWidth(Math.max(thunder.hack.utility.render.animation.AnimationUtility.fast(getWidth(), (normaliseX() - dragX), 9.75f), getMinWidth()));
             setHeight(Math.max(thunder.hack.utility.render.animation.AnimationUtility.fast(getHeight(), (normaliseY() - dragY), 9.75f), getMinHeight()));
         }
@@ -154,10 +149,11 @@ public class WindowBase {
 
         hoveringWindow = Render2DEngine.isHovered(mouseX, mouseY, getX(), getY(), getWidth(), getHeight());
 
-        if (!embedded) {
-            Render2DEngine.drawLine(context, getX() + getWidth(), getY() + getHeight() - 3, getX() + getWidth() + 7, getY() + getHeight() - 10, TH_DIM.getRGB());
-            Render2DEngine.drawLine(context, getX() + getWidth() + 5, getY() + getHeight() - 3, getX() + getWidth() + 7, getY() + getHeight() - 5, TH_DIM.getRGB());
-        }
+        Render2DEngine.drawLine(context, getX() + getWidth(), getY() + getHeight() - 3, getX() + getWidth() + 7, getY() + getHeight() - 10, TH_DIM.getRGB());
+        Render2DEngine.drawLine(context, getX() + getWidth() + 5, getY() + getHeight() - 3, getX() + getWidth() + 7, getY() + getHeight() - 5, TH_DIM.getRGB());
+
+        if (animating)
+            matrices.popMatrix();
     }
 
     // ------------------------------------------------------------- liquid glass
@@ -220,32 +216,14 @@ public class WindowBase {
             return false;
         }
 
-        // refraction: sampling the backdrop slightly magnified around the pane centre reads as thickness
-        boolean blurred = Render2DEngine.drawBackdropBlur(context, x, y, w, h, r, blurStrength(), 0.94f);
-        if (blurred)
-            Render2DEngine.drawBackdropBoost(context, x, y, w, h, r, 0.09f);
+        // One glass for the whole client - the same pane the ClickGUI cards, the music widget, the AutoMarket
+        // window and the HUD panels draw. The old recipe here (blur + boost + gradient veil + sheen + a gloss
+        // band chasing the cursor) was a second, slightly different glass, which is why windows and menus read
+        // differently from the rest of the GUI.
+        Render2DEngine.drawLiquidGlass(context, x, y, w, h, r, 0.95f, accent());
+        boolean blurred = true;
 
-        int d = darkness() + (blurred ? 0 : 42);
-        Color top = new Color(26, 28, 40, alpha(d - 86));
-        Color bottom = new Color(9, 10, 16, alpha(d - 24));
-        Render2DEngine.drawGradientRound(context, x, y, w, h, r, top, bottom, top, bottom);
-
-        // sheen along the top edge
-        Render2DEngine.verticalGradient(context, x + r * 0.4f, y + 0.7f, x + w - r * 0.4f, y + h * 0.55f,
-                new Color(255, 255, 255, 22), new Color(255, 255, 255, 0));
-
-        // gloss band: two ramps meeting under the pointer make a soft vertical highlight that drifts
-        // with the cursor, like light moving over a wet surface
-        float rel = MathHelper.clamp((mouseX - x) / Math.max(1f, w), 0.06f, 0.94f);
-        float cx = x + rel * w;
-        float half = Math.max(18f, w * 0.28f);
-        float gloss = blurred ? 10f : 6f;
-        Render2DEngine.horizontalGradient(context, Math.max(x + r, cx - half), y + 0.8f, cx, y + h - 0.8f,
-                new Color(255, 255, 255, 0), new Color(255, 255, 255, (int) gloss));
-        Render2DEngine.horizontalGradient(context, cx, y + 0.8f, Math.min(x + w - r, cx + half), y + h - 0.8f,
-                new Color(255, 255, 255, (int) gloss), new Color(255, 255, 255, 0));
-
-        Render2DEngine.drawGlassRim(context, x, y, w, h, r, 1.3f, blurred ? 0.95f : 0.7f,
+        Render2DEngine.drawGlassRim(context, x, y, w, h, r, 1.3f, 0.85f,
                 MathHelper.clamp((mouseX - x) / Math.max(1f, w), 0.03f, 0.97f),
                 MathHelper.clamp((mouseY - y) / Math.max(1f, h), 0.03f, 0.97f));
         return blurred;
@@ -375,11 +353,6 @@ public class WindowBase {
     }
 
     protected void mouseClicked(double mouseX, double mouseY, int button) {
-        if (embedded) {
-            // inside the GUI only the scrollbar is the window's own - no close, drag or resize
-            if (Render2DEngine.isHovered(mouseX, mouseY, x + width, y + 19, 6, getHeight() - 34)) scrolling = true;
-            return;
-        }
 
         if (Render2DEngine.isHovered(mouseX, mouseY, x + width - 4, y + 3, 10, 10)) {
             setVisible(false);
@@ -423,6 +396,25 @@ public class WindowBase {
     /** True while the window is capturing typed text - keeps ESC from closing the whole screen. */
     protected boolean isTyping() {
         return false;
+    }
+
+    /** Public form of {@link #isTyping()}: the shell routes keys into its columns only while one is typing. */
+    public boolean typing() {
+        return isTyping();
+    }
+
+    /** Scrolls by whole wheel steps, for callers that do not own the mouse position (the shell's wheel handler). */
+    public void scrollBy(int steps) {
+        scrollOffset += steps * 2;
+        scrollOffset = MathUtility.clamp(scrollOffset, -maxElementsHeight + (getHeight() - 40), 0);
+    }
+
+    /** Lays the window out in the shell's column instead of at its saved position. */
+    public void embed(float x, float y, float width, float height) {
+        setX(x);
+        setY(y);
+        setWidth(width);
+        setHeight(height);
     }
 
     /** Window bounds including the scrollbar strip and the resize corner. */
@@ -521,6 +513,11 @@ public class WindowBase {
 
     public boolean isVisible() {
         return visible;
+    }
+
+    /** True while a hidden window is still playing its exit animation, so the screen keeps drawing it. */
+    public boolean isFadingOut() {
+        return !visible && appear > 0.01f;
     }
 
     public void setVisible(boolean visible) {

@@ -34,12 +34,9 @@ public class SpotifyCommand extends Command {
 
         builder.then(literal("login").executes(context -> {
             if (SpotifyAuth.clientId().isEmpty()) {
-                // chat links are not clickable here, so do the clicking for them: open the dashboard and put the
-                // redirect URI on the clipboard, ready to paste
-                try {
-                    net.minecraft.util.Util.getOperatingSystem().open(java.net.URI.create("https://developer.spotify.com/dashboard"));
-                } catch (Throwable ignored) {
-                }
+                // No browser is opened: the dashboard address is printed and the redirect URI goes on the
+                // clipboard, ready to paste once the player opens it themselves.
+                sendMessage("§7Otwórz sam: §fhttps://developer.spotify.com/dashboard");
                 try {
                     mc.keyboard.setClipboard(SpotifyAuth.REDIRECT);
                 } catch (Throwable ignored) {

@@ -115,8 +115,13 @@ public class FriendsWindow extends WindowBase {
             FontRenderers.sf_medium_mini.drawString(context, online ? (inTab ? "Online - na serwerze" : "Online") : "Offline",
                     avX + av + 6, rowY + 14f, (online ? new Color(110, 225, 140) : new Color(130, 134, 150)).getRGB());
 
-            // Delete
+            // Copy nick to clipboard, then Delete. The copy is a bare glyph (two offset squares) so it
+            // reads as the universal copy symbol, and reddens like the cross does under the cursor.
             float delX = getX() + getWidth() - 17, delY = rowY + 5;
+            float copyX = delX - 16;
+            boolean hoverCopy = Render2DEngine.isHovered(mouseX, mouseY, copyX, delY, 12, 12);
+            copyGlyph(context, copyX + 6f, delY + 6f, 7f, hoverCopy);
+
             boolean hover5 = Render2DEngine.isHovered(mouseX, mouseY, delX, delY, 12, 12);
             WindowBase.cross(context, delX + 6f, delY + 6f, 8f, hover5);
         }        setMaxElementsHeight(friendPlates.size() * WindowBase.CARD_STEP);
@@ -158,6 +163,15 @@ public class FriendsWindow extends WindowBase {
                 continue;
 
             boolean hoveringRemove = Render2DEngine.isHovered(mouseX, mouseY, getX() + getWidth() - 17, rowY + 5, 12, 12);
+            boolean hoveringCopy = Render2DEngine.isHovered(mouseX, mouseY, getX() + getWidth() - 33, rowY + 5, 12, 12);
+
+            if (hoveringCopy) {
+                mc.keyboard.setClipboard(friendPlate.name());
+                thunder.hack.core.Managers.NOTIFICATION.publicity("Friends",
+                        "Skopiowano nick: " + friendPlate.name(), 3,
+                        thunder.hack.gui.notification.Notification.Type.INFO);
+                return;
+            }
 
             if (hoveringRemove) {
                 Managers.FRIEND.removeFriend(friendPlate.name());
@@ -177,6 +191,23 @@ public class FriendsWindow extends WindowBase {
         addName = "Name";
         listeningId = -1;
         refresh();
+    }
+
+    /** The universal copy glyph: two offset squares, the back one outlined, the front one filled. */
+    private static void copyGlyph(net.minecraft.client.gui.DrawContext context, float cx, float cy, float size, boolean hovered) {
+        // local colours - the base class's TH_TEXT / TH_DIM are package-private to the windows package
+        Color col = hovered ? new Color(233, 234, 240) : new Color(140, 143, 158);
+        float s = size * 0.62f;          // front square
+        float off = size * 0.34f;        // how far the back square peeks out
+        // back square (outline only)
+        float bx = cx - size / 2f + off, by = cy - size / 2f;
+        Render2DEngine.drawRect(context, bx, by, s, 1.1f, col);
+        Render2DEngine.drawRect(context, bx, by + s - 1.1f, s, 1.1f, col);
+        Render2DEngine.drawRect(context, bx, by, 1.1f, s, col);
+        Render2DEngine.drawRect(context, bx + s - 1.1f, by, 1.1f, s, col);
+        // front square (filled), bottom-right of the back one
+        float fx = cx - size / 2f, fy = cy - size / 2f + off;
+        Render2DEngine.drawRound(context, fx, fy, s, s, 1.5f, col);
     }
 
     @Override

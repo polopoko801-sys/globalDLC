@@ -48,7 +48,7 @@ public class PlayerHead extends HudElement {
 
         if (background.getValue()) {
             if (HudEditor.hudStyle.is(HudEditor.HudStyle.Blurry))
-                Render2DEngine.drawRoundedBlur(context, x, y, width, height, HudEditor.hudRound.getValue(), HudEditor.blurColor.getValue().getColorObject());
+                Render2DEngine.drawHudGlass(context, x, y, width, height, HudEditor.hudRound.getValue(), 0.9f);
             else
                 Render2DEngine.drawHudBase(context, x, y, width, height, HudEditor.hudRound.getValue());
         }

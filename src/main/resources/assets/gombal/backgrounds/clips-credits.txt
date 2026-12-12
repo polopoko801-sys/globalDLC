@@ -1,0 +1,95 @@
+Klipy wideo dolaczone do GlobalDLC - zrodla i licencje
+======================================================
+
+Te klipy NIE pochodza z serwisu z materialem stockowym. Renderuje je
+tools/SceneGen.java, ktory jest czescia tego repozytorium:
+  - czarne dziury: calkowanie torow swiatla w przyblizeniu Schwarzschilda
+    (a = -1.5 * h^2 * r / |r|^5) + dysk akrecyjny z turbulencja, beamingiem
+    Dopplera i przesunieciem grawitacyjnym,
+  - plazma: pole fal z szumem domenowym, kazdy czlon czasu jest
+    sin(2*pi*t + faza), wiec petla nie ma szwu.
+
+Nie ma tu zadnego materialu firm trzecich ani licencji do spelnienia.
+
+Render: 2560x1440, 30 fps, 6 s, H.264 (CRF 16, preset slow).
+Klient wycina z tego 3 sekundy przy 24 fps, skaluje do 1600x900 (VideoFrames)
+i odtwarza w petli tam i z powrotem.
+
+Odtwarzanie klipu wymaga ffmpeg. Gdy na komputerze go nie ma, klient sam
+sciaga jednoplikowa build do GlobalDLC/misc/bin (VideoFrames.ensureBinary),
+wiec nic nie trzeba instalowac recznie. To cudzy program: ffmpeg jest na
+licencji GPL (projekt FFmpeg, https://ffmpeg.org), a binarke pobieramy
+z https://ffbinaries.com (buildy gyan.dev).
+
+clip-blackhole-gold.mp4, clip-blackhole-ice.mp4, clip-blackhole-violet.mp4
+  java tools/SceneGen.java blackhole gold|ice|violet out.mp4
+
+clip-plasma-rose.mp4, clip-plasma-azure.mp4
+  java tools/SceneGen.java plasma rose|azure out.mp4
+
+Animowane tapety GIF (tools/GifGen.java)
+========================================
+Tez nie pochodza z zadnego serwisu: rysuje je tools/GifGen.java, ktory jest
+czescia tego repozytorium. Kazda scena jest funkcja parametru petli t w [0,1)
+zbudowana wylacznie z sin/cos(2*pi*t) i szumu probkowanego po wspolrzednych
+poruszajacych sie okresowo, wiec ostatnia klatka laczy sie z pierwsza bez szwu.
+
+1280x720, 16 klatek, 16 fps (petla 1 s). Paleta 256 kolorow wycinana median cut
+na calym klipie (nie na klatce - inaczej kolory by "pelzly" miedzy klatkami)
+i dither 8x8, zeby gradienty nie mialy pasow. Rozdzielczosc podniesiona z
+1024x576: przy 1080p stara szerokosc byla rozciagana prawie dwukrotnie i
+wszystko bylo miekkie; 720p jest w kazdym typowym oknie rowne lub zmniejszane.
+
+  pastel-mountains.gif  pastelowe gory w porannej mgle
+  dusk-dunes.gif        cieple wydmy o zmierzchu
+  ocean-mist.gif        zimne morze w mgle
+  silk-waves.gif        pastelowa jedwabna tkanina
+  aurora.gif            zorza nad ciemnym grzbietem
+  dark-hexagons.gif     ciemne hexagonalne plastry miodu
+  neon-grid.gif         retro siatka i przeciete slonce
+  liquid-ink.gif        ciemny plyn, miekkie bance
+  marble.gif            cieply marmur
+  black-ribbon.gif      czarna jedwabna wstega
+
+Render:  java tools/GifGen.java src/main/resources/assets/gombal/backgrounds
+Podglad: java tools/GifGen.java sheet build/sheet.png
+
+Statyczne tapety z SceneGen (te same sceny, jedna klatka, pelny kolor)
+======================================================================
+Do folderu trafily tez nieruchome tapety wyrenderowane z tych samych scen co
+klipy - bez palety GIF, w pelnym kolorze 2560x1440 i bez kompresji stratnej
+w samym renderze (zapis JPEG q=0.93, ~0.3 MB na plik):
+
+  space-blackhole-gold.jpg    java tools/SceneGen.java still blackhole gold 0.35 out.png
+  space-blackhole-ice.jpg     java tools/SceneGen.java still blackhole ice 0.55 out.png
+  space-blackhole-violet.jpg  java tools/SceneGen.java still blackhole violet 0.20 out.png
+  abstract-plasma-rose.jpg    java tools/SceneGen.java still plasma rose 0.80 out.png
+  abstract-plasma-azure.jpg   java tools/SceneGen.java still plasma azure 0.65 out.png
+
+Sa to nieruchome tapety w galerii (kategorie Space i Abstract), wiec obok
+animowanych dziala tez zwykle zdjecie - lzejsze w pamieci i ostrzejsze, bo
+menu nie skaluje w gore klatki 720p.
+
+Tapety 4K z WallpaperStills (szesc scen, dwie barwy kazda)
+=========================================================
+Renderuje je tools/WallpaperStills.java, ktory jest czescia tego repozytorium -
+zadnego materialu firm trzecich. Kazde zdjecie jest funkcja wylacznie
+polozenia piksela (zadnego parametru czasu, zadnej tekstury szumu), wiec ten
+sam polecenie zawsze daje ten sam plik.
+
+3840x2160, JPEG q=0.96, ~1.2 MB na plik. To jest maksymalna sensowna
+rozdzielczosc tapety pelnoekranowej: 4K jest na kazdym typowym panelu
+odtwarzana 1:1 albo zmniejszana, nigdy rozciagana (poprzedni zestaw mial
+2560x1440, wiec na 4K byl skalowany w gore). Wyzej nie ma po co schodzic -
+pelnowymiarowa tekstura siedzi w VRAM, 33 MB na 4K i dwa razy tyle przez
+czas przenikania.
+
+  nature-dark-dunes.jpg      ciemne wydmy pod bladym niebem
+  nature-dusk-dunes.jpg      te same wydmy, slonce jeszcze nad horyzontem
+  abstract-paint-burst.jpg   wybuch farby, cieply
+  abstract-paint-frost.jpg   ten sam wybuch, lodowaty blekit
+  abstract-silk-blue.jpg     bladoniebieski jedwab
+  abstract-silk-rose.jpg     ten sam jedwab, rozowy
+
+Render:  java tools/WallpaperStills.java src/main/resources/assets/gombal/backgrounds
+Podglad: java tools/WallpaperStills.java build/wallpreview 720x405

@@ -40,7 +40,7 @@ public final class ColorPalette {
             "Red", "Orange", "Gold", "Yellow", "Lime", "Green", "Mint", "Cyan", "Sky", "Blue", "Purple", "Pink", "Rose", "White");
 
     /** Modules whose colours a palette click must not touch (on top of every HUD element). */
-    public static final Set<String> EXCLUDED = Set.of("Skeleton", "HudEditor");
+    public static final Set<String> EXCLUDED = Set.of("Skeleton", "HudEditor", "ClickGui", "Cosmetics");
 
     private ColorPalette() {
     }

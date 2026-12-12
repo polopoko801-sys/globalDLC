@@ -274,11 +274,13 @@ public final class AutoAnchor extends Module {
     }
 
     /**
-     * Charges and sets off every anchor within reach.
+     * Charges and sets off an anchor within reach, in one pass.
      *
-     * <p>Charging and detonating are the same right-click, so this does not have to tell them apart: an
-     * uncharged anchor takes the glowstone, a charged one goes off. Doing both every pass means an
-     * anchor you have just placed is charged on one tick and gone on the next.
+     * <p>Charging and detonating are the same right-click, so this does not have to tell them apart - it just
+     * sends both clicks back to back: an uncharged anchor takes the glowstone on the first and explodes on
+     * the second, because the server applies the two packets in order and sees a charged anchor by then.
+     * Charging on one tick and setting it off on the next is what made a placed anchor sit there lit for a
+     * moment; two clicks in the same pass make place-and-pop read as one action.
      */
     private boolean detonateAnchors() {
         BlockPos origin = mc.player.getBlockPos();
@@ -289,22 +291,26 @@ public final class AutoAnchor extends Module {
             if (!state.isOf(Blocks.RESPAWN_ANCHOR)) continue;
             if (InteractionUtility.squaredDistanceFromEyes(pos.toCenterPos()) > placeRange.getPow2Value()) continue;
 
-            int charges = state.get(RespawnAnchorBlock.CHARGES);
-
-            // An uncharged anchor needs glowstone in hand; a charged one is set off with anything.
-            if (charges == 0) {
+            if (state.get(RespawnAnchorBlock.CHARGES) == 0) {
+                // An uncharged anchor needs glowstone in hand; a charged one goes off with anything.
                 SearchInvResult glowstone = InventoryUtility.findItemInHotBar(Items.GLOWSTONE);
                 if (!glowstone.found()) continue;
                 glowstone.switchTo();
+                clickAnchor(pos);
             }
 
-            BlockHitResult hit = new BlockHitResult(pos.toCenterPos(), Direction.UP, pos.toImmutable(), false);
-            mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
-            mc.player.swingHand(Hand.MAIN_HAND);
+            clickAnchor(pos);
             return true;
         }
 
         return false;
+    }
+
+    /** One right-click on an anchor block. */
+    private void clickAnchor(BlockPos pos) {
+        BlockHitResult hit = new BlockHitResult(pos.toCenterPos(), Direction.UP, pos.toImmutable(), false);
+        mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
+        mc.player.swingHand(Hand.MAIN_HAND);
     }
 
     /**
@@ -322,6 +328,12 @@ public final class AutoAnchor extends Module {
         BlockState base = mc.world.getBlockState(hit.getBlockPos());
         if (!base.isOf(Blocks.OBSIDIAN) && !base.isOf(Blocks.BEDROCK)) return false;
 
+        // Break what is already standing there BEFORE placing another one. The crystal a pass places
+        // exists client-side only from the next tick, so the old "place then break in the same pass"
+        // usually found nothing - holding the button placed crystal after crystal and popped none of
+        // them. Popping first turns the hold into place, pop, place, pop.
+        if (breakCrystalAbove(hit.getBlockPos())) return true;
+
         SearchInvResult crystal = InventoryUtility.findItemInHotBar(Items.END_CRYSTAL);
         if (!crystal.found()) return false;
         crystal.switchTo();
@@ -329,19 +341,24 @@ public final class AutoAnchor extends Module {
         mc.interactionManager.interactBlock(mc.player, Hand.MAIN_HAND, hit);
         mc.player.swingHand(Hand.MAIN_HAND);
 
-        // And break whatever is now standing there, in the same pass - the gap between the two is the
-        // only thing that lets somebody else take the crystal off you.
-        Box above = new Box(hit.getBlockPos().up());
+        // And try to break whatever appeared in this same tick - on a fast server the spawn packet can
+        // arrive before the next update, in which case the gap between place and pop is zero.
+        breakCrystalAbove(hit.getBlockPos());
+        return true;
+    }
+
+    /** Breaks a crystal standing on the block at {@code pos}, if there is one. */
+    private boolean breakCrystalAbove(BlockPos pos) {
+        Box above = new Box(pos.up());
         for (net.minecraft.entity.Entity entity : mc.world.getEntities()) {
             if (!(entity instanceof net.minecraft.entity.decoration.EndCrystalEntity)) continue;
             if (!entity.getBoundingBox().intersects(above)) continue;
 
             mc.interactionManager.attackEntity(mc.player, entity);
             mc.player.swingHand(Hand.MAIN_HAND);
-            break;
+            return true;
         }
-
-        return true;
+        return false;
     }
 
     @EventHandler

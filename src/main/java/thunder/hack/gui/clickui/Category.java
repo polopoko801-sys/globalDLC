@@ -28,6 +28,8 @@ public class Category extends AbstractCategory {
     private final List<AbstractButton> buttons;
 
     public float catHeight;
+    /** 0 while closed, 1 once the open list has fully unrolled - what makes a big category arrive smoothly. */
+    private float reveal;
 
     public Category(Module.Category category, ArrayList<Module> features, float x, float y, float width, float height) {
         super(category.getName(), x, y, width, height);
@@ -58,7 +60,11 @@ public class Category extends AbstractCategory {
 
         context.getMatrices().pushMatrix();
 
-        boolean popStack = false;
+        boolean clipped = false;
+        // The old code used the clipping flag to decide this too; the two are separate now, because the clip
+        // is unconditional and this is still only true in scroll mode.
+        boolean scrollLayout = !(ModuleManager.clickGui.scrollMode.getValue() == ClickGui.scrollModeEn.Old
+                || getButtonsHeight() < ModuleManager.clickGui.catHeight.getValue());
 
         float height1;
         if (ModuleManager.clickGui.scrollMode.getValue() == ClickGui.scrollModeEn.Old || getButtonsHeight() < ModuleManager.clickGui.catHeight.getValue())
@@ -67,6 +73,13 @@ public class Category extends AbstractCategory {
             height1 = (float) ((ModuleManager.clickGui.catHeight.getValue()));
 
         catHeight = AnimationUtility.fast(catHeight, height1, 30f);
+        // One shared arrival for the whole list. The panel used to keep a full-height scissor and let it ease open,
+        // which uncovered the modules row by row; now every row is in place from the first frame and the list
+        // itself zooms up as a single block.
+        reveal = AnimationUtility.fast(reveal, isOpen() ? 1f : 0f, 28f);
+        float revealT = Math.clamp(reveal, 0f, 1f);
+        float ease = 1f - (1f - revealT) * (1f - revealT) * (1f - revealT);
+        float shownHeight = catHeight * revealT;
 
         Color m1 = HudEditor.getColor(270);
         Color m2 = HudEditor.getColor(0);
@@ -74,19 +87,32 @@ public class Category extends AbstractCategory {
         Color m4 = HudEditor.getColor(90);
 
         if (isOpen()) {
-            Render2DEngine.drawHudBase(context, getX() + 3, getY() + height - 6, width - 6, catHeight, 1, false);
+            Render2DEngine.drawHudBase(context, getX() + 3, getY() + height - 6, width - 6, shownHeight, 1, false);
 
-            if (!(ModuleManager.clickGui.scrollMode.getValue() == ClickGui.scrollModeEn.Old || getButtonsHeight() < ModuleManager.clickGui.catHeight.getValue())) {
-                Render2DEngine.addWindow(context, getX() + 3, getY() + height - 6, getX() + 3 + width - 6, (getY() + height - 6) + (float) ((ModuleManager.clickGui.catHeight.getValue())), 1f);
-                popStack = true;
-            }
+            // The list is clipped to its own panel (full height, not the reveal - nothing is uncovered row by row
+            // any more), so a long category can never draw outside its background and the scrolled part stays
+            // inside.
+            Render2DEngine.addWindow(context, getX() + 3, getY() + height - 6,
+                    getX() + 3 + width - 6, (getY() + height - 6) + catHeight, 1f);
+            clipped = true;
 
             Render2DEngine.drawBlurredShadow(context, (int) getX() + 4, (int) (getY() + height - 6), (int) width - 8, 8, 7, new Color(0, 0, 0, 180));
+
+            // The zoom-in of the whole list: one transform around the list's top edge, so every module grows
+            // into place together instead of each one arriving on its own.
+            float listScale = 0.88f + 0.12f * ease;
+            float pivotX = getX() + width / 2f;
+            float pivotY = getY() + height;
+            context.getMatrices().pushMatrix();
+            context.getMatrices().translate(pivotX, pivotY);
+            context.getMatrices().scale(listScale, listScale);
+            context.getMatrices().translate(-pivotX, -pivotY);
+
             for (AbstractButton button : buttons) {
                 if (button instanceof ModuleButton mb && SearchBar.listening && !mb.module.getName().toLowerCase().contains(SearchBar.moduleName.toLowerCase()))
                     continue;
 
-                if (popStack && buttons.getFirst().getY() + moduleOffset < getY() + height) {
+                if (scrollLayout && buttons.getFirst().getY() + moduleOffset < getY() + height) {
                     button.setY(getY() + height + moduleOffset);
                 } else {
                     button.setY(getY() + height);
@@ -97,9 +123,10 @@ public class Category extends AbstractCategory {
                 button.setHeight(ModuleManager.clickGui.moduleHeight.getValue());
                 button.render(context, mouseX, mouseY, delta);
             }
+            context.getMatrices().popMatrix();
         }
 
-        if (popStack)
+        if (clipped)
             Render2DEngine.popWindow();
 
         Render2DEngine.drawHudBase(context, getX() + 2, getY() - 5, width - 4, height, 1, false);

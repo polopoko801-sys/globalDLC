@@ -138,6 +138,9 @@ public final class MenuBackground {
     /** Files currently being decoded, so a per-frame caller cannot queue the same one repeatedly. */
     private static final Set<String> PENDING = ConcurrentHashMap.newKeySet();
 
+    /** Decodes that already failed, keyed by cache and file, with the file's stamp when it failed. */
+    private static final Map<String, Long> FAILED = new ConcurrentHashMap<>();
+
     private static final List<String> FILES = new ArrayList<>();
     private static final Map<String, Category> TAGS = new ConcurrentHashMap<>();
 
@@ -371,7 +374,16 @@ public final class MenuBackground {
         if (cached != null && cached.stamp() == stamp) return cached;
 
         queue(fileName, stamp, false);
-        return cached;   // the stale copy keeps drawing until the new one lands, so nothing flickers
+        if (cached != null) return cached;   // the stale copy keeps drawing until the new one lands
+
+        // Nothing full size yet, and possibly nothing on its way (the big decode may have failed). The
+        // thumbnail is the same picture at card size, so the menu shows the wallpaper straight away instead of
+        // staying black until - or forever after - the full-size upload.
+        synchronized (THUMBS) {
+            Uploaded small = THUMBS.get(fileName);
+            if (small != null && small.stamp() == stamp) return small;
+        }
+        return null;
     }
 
     /** The thumbnail, or null while it is not ready. */
@@ -395,6 +407,8 @@ public final class MenuBackground {
 
     private static void queue(String fileName, long stamp, boolean thumbnail) {
         String key = (thumbnail ? "t:" : "f:") + fileName;
+        // Already tried and failed for this exact version of the file: do not burn a decode on it again.
+        if (java.util.Objects.equals(FAILED.get(key), stamp)) return;
         if (!PENDING.add(key)) return;
 
         try {
@@ -433,11 +447,23 @@ public final class MenuBackground {
                 image = NativeImage.read(new ByteArrayInputStream(out.toByteArray()));
             } else if (fileName.toLowerCase(Locale.ROOT).endsWith(".gif")) {
                 // Animated: every composited frame becomes its own texture (the thumbnail above is frame one).
-                GifFrames.Result gif = GifFrames.decode(file);
-                List<NativeImage> frames = new ArrayList<>(gif.frames().size());
-                for (BufferedImage frame : gif.frames()) frames.add(toNative(frame));
-                registerAnimated(fileName, stamp, frames, gif.delaysMs());
-                return;
+                // A GIF the compositor chokes on still has a first frame ImageIO can read, and a still
+                // wallpaper is far better than the empty menu a failed full-size decode used to leave behind.
+                try {
+                    GifFrames.Result gif = GifFrames.decode(file);
+                    List<NativeImage> frames = new ArrayList<>(gif.frames().size());
+                    for (BufferedImage frame : gif.frames()) frames.add(toNative(frame));
+                    registerAnimated(fileName, stamp, frames, gif.delaysMs());
+                    return;
+                } catch (Throwable gifFailed) {
+                    BufferedImage first;
+                    try (InputStream in = new FileInputStream(file)) {
+                        first = javax.imageio.ImageIO.read(in);
+                    }
+                    if (first == null) throw gifFailed;
+                    register(fileName, stamp, false, toNative(first));
+                    return;
+                }
             } else {
                 // ImageIO, not NativeImage.read: that reads PNG only, so a jpg never loaded and the menu stretched the
                 // gallery thumbnail - and a 4K texture drawn on a smaller screen without mipmaps shimmers. Fit to the
@@ -451,8 +477,13 @@ public final class MenuBackground {
             }
 
             register(fileName, stamp, thumbnail, image);
-        } catch (Throwable ignored) {
-            // A broken or half-copied file just does not appear; the scan will try again when it changes.
+        } catch (Throwable failed) {
+            // A broken or half-copied file just does not appear. It is remembered as failed so the scan does not
+            // retry it every second, and it is logged - the silent catch here is why a wallpaper that never
+            // decoded looked exactly like a menu that had simply gone black.
+            FAILED.put((thumbnail ? "t:" : "f:") + fileName, stamp);
+            thunder.hack.ThunderHack.LOGGER.warn("[Wallpapers] {} could not be decoded: {}", fileName,
+                    failed.toString());
         }
     }
 

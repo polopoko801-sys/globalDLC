@@ -200,6 +200,13 @@ public class SoundManager implements IManager {
         }
     }
 
+    /** The chime a private message makes, per ChatUtils' PM sound setting. */
+    public void playPmSound(thunder.hack.features.modules.misc.ChatUtils.PMSound mode) {
+        if (mode == null || mode == thunder.hack.features.modules.misc.ChatUtils.PMSound.Off) return;
+        if (mode == thunder.hack.features.modules.misc.ChatUtils.PMSound.Custom) playSound("pm");
+        else playSound(PM_SOUNDEVENT);
+    }
+
     public void playSlider() {
         playSound(SCROLL_SOUNDEVENT);
     }

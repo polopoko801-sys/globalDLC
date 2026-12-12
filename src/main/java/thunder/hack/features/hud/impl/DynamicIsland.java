@@ -2,845 +2,724 @@ package thunder.hack.features.hud.impl;
 
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.hud.ClientBossBar;
-import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.Identifier;
-import org.jetbrains.annotations.NotNull;
-import org.lwjgl.glfw.GLFW;
-import thunder.hack.core.manager.client.ModuleManager;
 import thunder.hack.events.impl.EventAttack;
 import thunder.hack.events.impl.EventDeath;
-import thunder.hack.events.impl.EventMouse;
 import thunder.hack.events.impl.TotemPopEvent;
 import thunder.hack.features.hud.HudElement;
 import thunder.hack.features.modules.Module;
-import thunder.hack.gui.font.BkFonts;
+import thunder.hack.features.modules.client.HudEditor;
 import thunder.hack.gui.font.FontRenderer;
-import thunder.hack.gui.mainmenu.MenuMusicPanel;
+import thunder.hack.gui.font.FontRenderers;
 import thunder.hack.setting.Setting;
+import thunder.hack.utility.CoverArt;
+import thunder.hack.utility.Smtc;
 import thunder.hack.utility.UiSounds;
-import thunder.hack.utility.render.BkIslandMorph;
-import thunder.hack.utility.render.BkLiquidGlass;
-import thunder.hack.utility.render.GuiRender;
 import thunder.hack.utility.render.Render2DEngine;
 import thunder.hack.utility.render.TextureStorage;
+import thunder.hack.utility.spotify.LyricPhrase;
 import thunder.hack.utility.spotify.Lyrics;
-import thunder.hack.utility.spotify.SpotifyAuth;
-import thunder.hack.utility.spotify.SpotifyModels;
-import thunder.hack.utility.spotify.SpotifyPlayer;
+import thunder.hack.utility.spotify.MusicNow;
 
 import java.awt.Color;
-import java.time.LocalTime;
-import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
- * BKClient's Dynamic Island ({@code ui/hud/impl/island/DynamicDock} and its statuses, MIT, bkubiakdev), ported 1:1
- * onto this client: the capsule fixed at the top centre, its size eased with BK's curves, the logo bubble rolling
- * out of its right end through the island-morph glass, the clock and connection beside it, and the same statuses
- * in the same priority - notifications, config loads, FakeLag, PvP timer, music (expandable from chat) and the
- * idle logo pill.
+ * A black pill at the top of the screen that grows to tell you what is happening - a kill, a totem pop, a
+ * module switched on or off - and, while you are in a fight, stays open as a live "Walczysz z X" card with the
+ * opponent's health. Between events it shrinks back to a small idle pill.
  *
- * <p>What BK read from its own systems is read from ours: module toggles, kills and totem pops feed the
- * notification row, music comes from the main menu's player source (Spotify or the window title) and the PvP
- * timer from the boss bar exactly like BK's BossBarHud hook.
+ * <p>Whether a kill or a pop was YOURS is decided by who you hit last: the attack event remembers the target and
+ * when, and a death or pop of that same player within {@link #CREDIT_MS} counts as yours. The same window is
+ * what "in a fight" means.
+ *
+ * <p>Size is eased, never snapped: the pill reshapes first and the text fades in once the shape has nearly
+ * arrived, so it reads as one surface morphing rather than a box appearing.
  */
 public class DynamicIsland extends HudElement {
     public DynamicIsland() {
-        super("DynamicIsland", 48, 15, 0.46f, 0.008f);
+        super("DynamicIsland", (int) IDLE_W, (int) IDLE_H, 0.46f, 0.008f);
     }
 
-    /* ------------------------------------------------------------------ */
-    /* Settings (BK's hud.dynamic_dock.*)                                  */
-    /* ------------------------------------------------------------------ */
-
-    private final Setting<Float> islandScale = new Setting<>("Scale", 1f, 1f, 2f);
-    private final Setting<Boolean> musicLyrics = new Setting<>("MusicLyrics", true);
-    /** The word being sung lights up in the GUI colour and hands the light on smoothly to the next one. */
-    private final Setting<Boolean> karaoke = new Setting<>("KaraokeWords", true, v -> musicLyrics.getValue());
-    private final Setting<Boolean> liquidBubble = new Setting<>("LiquidBubble", true);
-    private final Setting<Boolean> showAlerts = new Setting<>("Alerts", true);
-    private final Setting<Boolean> showConfig = new Setting<>("Config", true);
-    private final Setting<Boolean> showBlink = new Setting<>("FakeLag", true);
-    private final Setting<Boolean> showPvp = new Setting<>("PVP", true);
-    private final Setting<Boolean> showMusic = new Setting<>("Music", true);
-    private final Setting<Boolean> modules = new Setting<>("Modules", true);
     private final Setting<Boolean> kills = new Setting<>("Kills", true);
     private final Setting<Boolean> pops = new Setting<>("TotemPops", true);
-    /** Off: also report pops of players you were not fighting. */
+    /** Off: also show pops of players you were not fighting. */
     private final Setting<Boolean> onlyMine = new Setting<>("OnlyMine", true);
+    private final Setting<Boolean> modules = new Setting<>("Modules", true);
+    /** The live card while you are fighting someone: their name and health. */
+    private final Setting<Boolean> fight = new Setting<>("Fight", true);
+    /** The small pill while nothing is happening. Off: the island only appears when it has something to say. */
+    private final Setting<Boolean> idle = new Setting<>("IdlePill", true);
+    private final Setting<Float> duration = new Setting<>("Duration", 2.8f, 1f, 8f);
     private final Setting<Boolean> sound = new Setting<>("Sound", true);
+    /** The words of whatever is playing, while there is no news to show: one line, sung word highlighted. */
+    private final Setting<Boolean> music = new Setting<>("Music", true);
+    /** The album art of the song, when one is available - the media session's own cover first. */
+    private final Setting<Boolean> artwork = new Setting<>("Artwork", true);
+    /** BK's dock clock, beside the pill. */
+    private final Setting<Boolean> clock = new Setting<>("Clock", true);
+    // BK's liquidBubble: the bump on the right edge with the client's logo in it, sliding out with the news.
+    private final Setting<Boolean> bubble = new Setting<>("Bubble", true);
+    /** BK's connection chip: latency bars, hidden in singleplayer like theirs. */
+    private final Setting<Boolean> connection = new Setting<>("Connection", true);
+    /** BK's NotificationStatus: the newest live notification, with its ring running out. */
+    private final Setting<Boolean> alerts = new Setting<>("Alerts", true);
+    /** BK's ConfigStatus: "Config &lt;name&gt; Loaded" for three seconds after a config is loaded. */
+    private final Setting<Boolean> config = new Setting<>("Config", true);
+    /**
+     * BK's dock order: the statuses top to bottom, comma separated - the first one with something to say is the
+     * one the island shows. Drag a row in the open panel to change it.
+     */
+    private final Setting<String> order = new Setting<>("Order", "config,alerts,pvp,fight,music,kills,pops,modules");
+    /** BK's PVPStatus: the combat tag running down, with its ring. */
+    private final Setting<Boolean> pvp = new Setting<>("PVP", true);
+    /** How long our own combat tag lasts after the last hit dealt or taken - BK takes this from the server. */
+    private final Setting<Float> combatTag = new Setting<>("CombatTag", 15f, 5f, 30f);
 
-    private static final float DOCK_Y = 7.0F;
-    private static final float COMPACT_SCALE = 0.75F;
-    private static final int[] PING_THRESHOLDS = {450, 300, 150, 75};
-    private static final Color WHITE = Color.WHITE;
-    private static final Identifier AIRPLANE_ICON = Identifier.of("bkclient", "icons/airplane.png");
-    private static final Identifier COMBAT_ICON = Identifier.of("bkclient", "icons/category/combat.png");
-    private static final Identifier CONFIG_ICON = Identifier.of("gombal", "textures/gui/icons/configs.png");
-    private static final Identifier SPOTIFY_ICON = Identifier.of("bkclient", "icons/media/spotify.png");
-    private static final Identifier REPEAT = Identifier.of("bkclient", "icons/music/repeat.png");
-    private static final Identifier REPEAT_ONE = Identifier.of("bkclient", "icons/music/repeat1.png");
+    // BK's dock measures 48 x 15 design units (DynamicDock.IslandSize); the island idles at exactly that size.
+    private static final float IDLE_W = 48f, IDLE_H = 15f;
+    private static final float OPEN_H = 32f;
+    private static final long CREDIT_MS = 5000L;
+    /** Module toggles are quick glances, shorter than the fight news. */
+    private static final float TOGGLE_SECONDS = 1.4f;
+    /** BK's compact music card is 15 tall, the same as the idle dock. */
+    private static final float MUSIC_H = 15f;
+    /** How many of a song's words fit in the pill - the same short phrases the world lyrics use. */
+    private static final int MUSIC_WORDS = 3;
+    /** Shown a second early, so the word is already readable when it is actually sung. */
+    private static final long MUSIC_LEAD_MS = 1000L;
 
-    /* ------------------------------------------------------------------ */
-    /* BK's animation framework                                            */
-    /* ------------------------------------------------------------------ */
+    private enum Kind {KILL, POP, ON, OFF, FIGHT, PVP, MUSIC, NOTIFICATION, CONFIG}
 
-    interface Easing {
-        float ease(float t);
-
-        Easing LINEAR = t -> t;
-
-        static Easing bezier(double x1, double y1, double x2, double y2) {
-            float ax = (float) x1, ay = (float) y1, bx = (float) x2, by = (float) y2;
-            return progress -> {
-                if (progress <= 0f) return 0f;
-                if (progress >= 1f) return 1f;
-                float t = progress;
-                for (int i = 0; i < 8; i++) {
-                    float x = 3f * (1f - t) * (1f - t) * t * ax + 3f * (1f - t) * t * t * bx + t * t * t;
-                    float dx = 3f * ((1f - t) * (1f - 3f * t) * ax + (2f * t - 3f * t * t) * bx) + 3f * t * t;
-                    if (Math.abs(x - progress) < 1.0E-5F || Math.abs(dx) < 1.0E-6F) break;
-                    t -= (x - progress) / dx;
-                    t = Math.max(0f, Math.min(1f, t));
-                }
-                return 3f * (1f - t) * (1f - t) * t * ay + 3f * (1f - t) * t * t * by + t * t * t;
-            };
+    /** @param who the player whose head is shown, or null for module notes */
+    /** @param active index of the word being sung, for {@link Kind#MUSIC}; -1 for the news cards */
+    private record Message(Kind kind, String title, String subtitle, Color accent, java.util.UUID who, int active) {
+        Message(Kind kind, String title, String subtitle, Color accent, java.util.UUID who) {
+            this(kind, title, subtitle, accent, who, -1);
         }
     }
 
-    static final Easing BAKEK = Easing.bezier(0.45F, 1.45F, 0.49F, 1.15F);
-    static final Easing BAKEK_SIZE = Easing.bezier(0.27F, 1.09F, 0.49F, 1.06F);
-    static final Easing FIGMA_EASE_IN_OUT = Easing.bezier(0.42, 0.0, 0.58, 1.0);
-
-    /** BK's {@code Animation}: eases from wherever it is to a new target over a fixed time. */
-    static final class Anim {
-        long duration;
-        private final Easing easing;
-        private float value, startValue, targetValue;
-        private long startTime;
-
-        Anim(long duration, float initial, Easing easing) {
-            this.duration = duration;
-            this.easing = easing;
-            this.value = this.startValue = this.targetValue = initial;
-        }
-
-        float update(boolean on) {
-            return update(on ? 1f : 0f);
-        }
-
-        float update(float target) {
-            long now = System.currentTimeMillis();
-            if (target != targetValue) {
-                startValue = value;
-                targetValue = target;
-                startTime = now;
-            }
-            long elapsed = now - startTime;
-            if (elapsed >= duration) value = targetValue;
-            else value = startValue + (targetValue - startValue) * easing.ease((float) elapsed / duration);
-            return value;
-        }
-
-        float get() {
-            return value;
-        }
-    }
-
-    /* ------------------------------------------------------------------ */
-    /* Statuses                                                            */
-    /* ------------------------------------------------------------------ */
-
-    /** BK's {@code IslandStatus}: one thing the island can show, with its own size and crossfade. */
-    abstract class Status {
-        float width = 48f, height = 15f;
-        final Anim animation = new Anim(500L, 0f, BAKEK_SIZE);
-
-        abstract boolean canShow();
-
-        abstract boolean enabled();
-
-        /** @param a this status' opacity (BK's drawWithAlpha shader colour) */
-        void draw(DrawContext ctx, float a) {
-        }
-
-        void click(float mx, float my, int button) {
-        }
-
-        boolean extendable() {
-            return false;
-        }
-    }
-
-    /** BK's {@code IslandTokenStatus}: a row of icon / divider / text / ring tokens. */
-    abstract class TokenStatus extends Status {
-        static final int TEXT = 0, ICON = 1, DIVIDER = 2, RING = 3;
-        // 6 px em left the SF Pro glyphs with ~4 px capitals - the smallest, softest type in the whole client.
-        // 7 px keeps the same layout (widths are measured, not hardcoded) and gives the caps a real pixel budget.
-        static final float FONT_SIZE = 7f, ICON_SIZE = 6f, DIVIDER_WIDTH = 1f, DIVIDER_HEIGHT = 5f, RING_RADIUS = 3.5f;
-
-        record Token(int type, String text, Identifier icon, Color color, boolean tight, float progress) {
-            static Token text(String text, Color color, boolean tight) {
-                return new Token(TEXT, text, null, color, tight, 0f);
-            }
-
-            static Token icon(Identifier icon, Color color) {
-                return new Token(ICON, "", icon, color, false, 0f);
-            }
-
-            static Token divider() {
-                return new Token(DIVIDER, "", null, WHITE, false, 0f);
-            }
-
-            static Token ring(float progress) {
-                return new Token(RING, "", null, accent(), false, progress);
-            }
-        }
-
-        abstract List<Token> tokens();
-
-        @Override
-        void draw(DrawContext ctx, float a) {
-            FontRenderer font = BkFonts.MEDIUM.get(FONT_SIZE);
-            List<Token> tokens = tokens();
-            float padding = 8f, gap = 5f, w = padding * 2f;
-            for (int i = 0; i < tokens.size(); i++) {
-                if (i > 0 && !tokens.get(i).tight()) w += gap;
-                w += tokenWidth(font, tokens.get(i));
-            }
-            width = w;
-            height = 15f;
-            float left = cx() - size.width / 2f;
-            float centerY = height / 2f;
-            float cursor = left + padding;
-            for (int i = 0; i < tokens.size(); i++) {
-                Token t = tokens.get(i);
-                if (i > 0 && !t.tight()) cursor += gap;
-                switch (t.type()) {
-                    case ICON -> {
-                        // BK draws a 10 px icon-font glyph over the 6 px slot; the PNG's ink fills its box, so 7 px matches
-                        float iconSize = 7f;
-                        BkMusicUi.icon(ctx, t.icon(), cursor + ICON_SIZE / 2f - iconSize / 2f, centerY - iconSize / 2f - 0.25f, iconSize,
-                                alpha(t.color(), t.color().getAlpha() * a));
-                    }
-                    case DIVIDER -> Render2DEngine.drawRound(ctx, cursor, centerY - DIVIDER_HEIGHT / 2f, DIVIDER_WIDTH, DIVIDER_HEIGHT, 0.5f,
-                            alpha(WHITE, 42f * a));
-                    case RING -> ring(ctx, cursor + RING_RADIUS, centerY, RING_RADIUS, 1f, t.progress(),
-                            alpha(accent(), 38f * a), alpha(accent(), 255f * a));
-                    default -> text(ctx, font, t.text(), cursor, centerY - textHeight(FONT_SIZE) / 2f - 0.5f,
-                            alpha(t.color(), t.color().getAlpha() * a));
-                }
-                cursor += tokenWidth(font, t);
-            }
-        }
-
-        private float tokenWidth(FontRenderer font, Token t) {
-            return switch (t.type()) {
-                case ICON -> ICON_SIZE;
-                case DIVIDER -> DIVIDER_WIDTH;
-                case RING -> RING_RADIUS * 2f;
-                default -> font.getStringWidth(t.text());
-            };
-        }
-    }
-
-    /* --- notifications ------------------------------------------------- */
-
-    private enum NotificationType {
-        SUCCESS(new Color(74, 222, 128)), ERROR(new Color(239, 68, 68)), INFO(new Color(234, 179, 8));
-
-        final Color color;
-
-        NotificationType(Color color) {
-            this.color = color;
-        }
-    }
-
-    private static final class Notification {
-        final NotificationType type;
-        final String text;
-        final long created = System.currentTimeMillis();
-        final long duration;
-        final Anim showing = new Anim(500L, 0f, BAKEK_SIZE);
-
-        Notification(NotificationType type, String text, long duration) {
-            this.type = type;
-            this.text = text;
-            this.duration = Math.max(250L, duration);
-        }
-
-        long elapsed() {
-            return System.currentTimeMillis() - created;
-        }
-
-        boolean finished() {
-            return elapsed() >= duration;
-        }
-    }
-
-    private final List<Notification> notifications = new ArrayList<>();
-
-    private void notify(NotificationType type, String text, long duration) {
-        notifications.add(new Notification(type, text, duration));
-        if (notifications.size() > 12) notifications.removeFirst();
-        if (sound.getValue()) UiSounds.play(UiSounds.Sound.ISLAND);
-    }
-
-    final class NotificationStatus extends TokenStatus {
-        @Override
-        boolean enabled() {
-            return showAlerts.getValue();
-        }
-
-        boolean hasNotification() {
-            return !notifications.isEmpty() && !notifications.getLast().finished();
-        }
-
-        @Override
-        boolean canShow() {
-            return hasNotification();
-        }
-
-        @Override
-        List<Token> tokens() {
-            return List.of();
-        }
-
-        @Override
-        void draw(DrawContext ctx, float a) {
-            if (!hasNotification()) {
-                super.draw(ctx, a);
-                return;
-            }
-            Notification active = notifications.getLast();
-            FontRenderer font = BkFonts.MEDIUM.get(7.5f);
-            float padding = 8f, gap = 5f, ringSize = 6f;
-            width = padding * 2f + ringSize + gap + 1f + gap + font.getStringWidth(active.text);
-            height = 15f;
-            float left = cx() - size.width / 2f;
-            float centerY = height / 2f;
-
-            for (Notification n : notifications) {
-                n.showing.update(active == n);
-                float al = Math.clamp(animation.get() * n.showing.get(), 0f, 1f) * a;
-                float remaining = n.duration - n.elapsed();
-                al *= Math.clamp(remaining / 250f, 0f, 1f);
-                if (al <= 0.001f) continue;
-                Color tint = n.type.color;
-                // the tint stays inside the capsule and fades out across its left 69%
-                Color from = alpha(tint, 71.4f * al), to = alpha(tint, 0);
-                // (the coloured wash across the capsule was dropped: the island stays 100% liquid glass)
-            }
-            for (Notification n : notifications) {
-                float al = animation.get() * n.showing.get() * a;
-                if (al <= 0.001f) continue;
-                Color accent = n.type.color;
-                float cursor = left + padding;
-                float remaining = 1f - Math.min(1f, (float) n.elapsed() / n.duration);
-                ring(ctx, cursor + ringSize / 2f, centerY, ringSize / 2f, 1f, remaining, alpha(accent, 38f * al), alpha(accent, 255f * al));
-                cursor += ringSize + gap;
-                Render2DEngine.drawRound(ctx, cursor, centerY - 2.5f, 1f, 5f, 0.5f, alpha(WHITE, 64f * al));
-                cursor += 1f + gap;
-                text(ctx, font, n.text, cursor, centerY - textHeight(7.5f) / 2f, alpha(WHITE, 255f * al));
-            }
-            notifications.removeIf(n -> n != notifications.getLast() && n.finished() && n.showing.get() <= 0.001f);
-        }
-    }
-
-    /* --- config -------------------------------------------------------- */
-
+    /**
+     * BK's ConfigStatus: three seconds of "Config <name> Loaded" with the ring running out, raised by the config
+     * manager itself when a local config is loaded.
+     */
+    private static final long CONFIG_MS = 3000L;
     private static String configName = "";
     private static long configAt;
-    private static final long CONFIG_DURATION = 3000L;
 
-    /** Called by the config manager after a config has been loaded. */
-    public static void configLoaded(String name) {
+    public static void showConfig(String name) {
         configName = name == null || name.isBlank() ? "Config" : name;
         configAt = System.currentTimeMillis();
     }
 
-    final class ConfigStatus extends TokenStatus {
-        @Override
-        boolean enabled() {
-            return showConfig.getValue();
-        }
-
-        @Override
-        boolean canShow() {
-            return configAt != 0L && System.currentTimeMillis() - configAt < CONFIG_DURATION;
-        }
-
-        @Override
-        List<Token> tokens() {
-            float remaining = 1f - Math.min(1f, (System.currentTimeMillis() - configAt) / (float) CONFIG_DURATION);
-            return List.of(
-                    Token.icon(CONFIG_ICON, accent()),
-                    Token.divider(),
-                    Token.text("Config ", WHITE, false),
-                    Token.text(configName, accent(), true),
-                    Token.text(" Loaded", WHITE, true),
-                    Token.divider(),
-                    Token.ring(remaining));
-        }
+    /** The config manager's entry point: the island announces a freshly loaded config for its three seconds. */
+    public static void configLoaded(String name) {
+        showConfig(name);
     }
 
-    /* --- FakeLag ------------------------------------------------------- */
+    private final ArrayDeque<Message> queue = new ArrayDeque<>();
+    private Message showing;
+    private long shownAt;
 
-    final class BlinkStatus extends Status {
-        @Override
-        boolean enabled() {
-            return showBlink.getValue();
-        }
+    /** Eased size of the pill and opacity of its content. */
+    private float w = IDLE_W, h = IDLE_H, content;
+    /** When the message now in the pill took it over. */
+    private long drawnAt;
+    /** Whether the content is fading in (scrolls up from below) or out (scrolls away upward). */
+    private boolean contentRising = true;
+    private final thunder.hack.utility.render.core.Spring wSpring = new thunder.hack.utility.render.core.Spring(230f, 24f, IDLE_W);
+    private final thunder.hack.utility.render.core.Spring hSpring = new thunder.hack.utility.render.core.Spring(260f, 26f, IDLE_H);
+    private long lastFrame;
+    /** BK's bubble: 0 is tucked into the capsule, 1 is fully out - its own spring, so it trails the pill. */
+    private final thunder.hack.utility.render.core.Spring bubbleSpring = new thunder.hack.utility.render.core.Spring(210f, 20f, 0f);
+    /** How far the ping bars have slid right to make room for the latency label on hover. */
+    private final thunder.hack.utility.render.core.Spring pingSpring = new thunder.hack.utility.render.core.Spring(260f, 22f, 0f);
+    private float bubbleT, pingT;
+    /** BK's expandable dock: clicking the bump opens a panel listing every status, and what it has to say. */
+    private boolean expanded;
+    private float expandT;
+    private final thunder.hack.utility.render.core.Spring expandSpring = new thunder.hack.utility.render.core.Spring(220f, 22f, 0f);
+    /** Where the pill and its bump were last drawn, in GUI pixels - the click targets. */
+    private float lastX, lastY, lastW, lastH, bumpX, bumpW;
+    /** The open panel's row geometry, and which row is currently being dragged to a new place. */
+    private float rowsTop;
+    private final float rowsRowH = 14f;
+    private int rowsCount, draggingRow = -1;
+    /** Our own combat tag: when it runs out, and the span it started with (the ring's denominator). */
+    private static long combatUntil, combatSpanMs = 15_000L;
+    /** BK's PVPStatus danger red. */
+    private static final Color PVP_DANGER = new Color(248, 91, 103);
 
-        @Override
-        boolean canShow() {
-            return ModuleManager.blink != null && ModuleManager.blink.isEnabled();
-        }
-
-        @Override
-        void draw(DrawContext ctx, float a) {
-            FontRenderer font = BkFonts.MEDIUM.get(7.5f);
-            float x = cx() - size.width / 2f;
-            width = 80f;
-            height = 15f;
-            text(ctx, font, "FakeLag", x - 4f + 10f * animation.get(), 5f, alpha(WHITE, 255f * a));
-            float blinkWidth = width - font.getStringWidth("FakeLag") - 14f;
-            float progress = blinkWidth * ModuleManager.blink.remainingFraction();
-            Render2DEngine.drawRound(ctx, x + width - 5f - blinkWidth, 4.5f, blinkWidth, 6f, 2.5f, alpha(new Color(24, 24, 27), 255f * a));
-            if (progress > 0.5f)
-                Render2DEngine.drawRound(ctx, x + width - 5f - progress, 4.5f, progress, 6f, 2.5f, alpha(accent(), 255f * a));
-        }
+    /**
+     * Starts (or refreshes) the combat tag. BK reads the server's combat timer through ServerUtility; we have no
+     * such packet, so the tag is ours: 15 s by default, restarted by every hit dealt or taken against a player.
+     */
+    private void markCombat() {
+        long span = Math.round(combatTag.getValue() * 1000f);
+        combatSpanMs = span;
+        combatUntil = Math.max(combatUntil, System.currentTimeMillis() + span);
     }
+    /** What the content is currently showing, kept while it fades out so the text does not vanish mid-fade. */
+    private Message drawn;
+    /** The song's words, cut into short phrases, and where the highlight cloud is on its way to. */
+    private List<LyricPhrase.Phrase> phrases = List.of();
+    private String phraseKey = "";
+    private float cloudX = -1f;
+    private float dtMs = 16f;
+    /** Album art of the song in the pill, looked up once per track (null while nothing has answered yet). */
+    private net.minecraft.util.Identifier cover;
+    /** The line the music card is showing, and when it changed - BK rises each word in from below. */
+    private String musicText = "";
+    private long musicTextAt;
+    private String coverKey = "";
 
-    /* --- PvP ----------------------------------------------------------- */
-
-    /** BK's BossBarHud hook: a boss bar naming combat with a "N sec" counter. */
-    private static final Pattern PVP_TIME_PATTERN = Pattern.compile("(\\d+)\\s*[сcs][еe][кkc]?", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-    private static final Pattern ANY_NUMBER = Pattern.compile("(\\d+)");
-
-    private static int combatSeconds() {
-        if (mc.inGameHud == null) return 0;
-        var bars = mc.inGameHud.getBossBarHud().bossBars;
-        for (ClientBossBar bar : bars.values()) {
-            if (bar.getName() == null) continue;
-            String raw = bar.getName().getString();
-            String name = raw.toLowerCase();
-            if (name.contains("бой") || name.contains("pvp") || name.contains("walk") || name.contains("combat")) {
-                Matcher m = PVP_TIME_PATTERN.matcher(raw);
-                if (m.find()) return Integer.parseInt(m.group(1));
-                m = ANY_NUMBER.matcher(raw);
-                return m.find() ? Integer.parseInt(m.group(1)) : 0;
-            }
-        }
-        return 0;
-    }
-
-    final class PvpStatus extends Status {
-        private final Color danger = new Color(248, 91, 103);
-        private int combatDuration;
-        private int seconds;
-
-        @Override
-        boolean enabled() {
-            return showPvp.getValue();
-        }
-
-        @Override
-        boolean canShow() {
-            seconds = combatSeconds();
-            if (seconds <= 0) combatDuration = 0;
-            return mc.player != null && seconds > 0;
-        }
-
-        @Override
-        void draw(DrawContext ctx, float a) {
-            FontRenderer font = BkFonts.MEDIUM.get(7f);
-            FontRenderer timerFont = BkFonts.SEMIBOLD.get(6.5f);
-            String label = "PVP Mode";
-            String timer = seconds + "s";
-            float badgeWidth = Math.max(20f, timerFont.getStringWidth(timer) + 9f);
-            width = 39f + font.getStringWidth(label) + badgeWidth;
-            height = 18f;
-            float x = cx() - size.width / 2f;
-            BkMusicUi.icon(ctx, COMBAT_ICON, x + 6, 5, 8, alpha(danger, 255f * a));
-            text(ctx, font, label, x + 19, (18 - textHeight(7f)) / 2f, alpha(WHITE, 255f * a));
-            float badgeX = x + width - badgeWidth - 16;
-            Render2DEngine.drawRound(ctx, badgeX, 3, badgeWidth, 12, 4, alpha(danger, 30f * a));
-            text(ctx, timerFont, timer, badgeX + badgeWidth / 2f - timerFont.getStringWidth(timer) / 2f,
-                    (18 - textHeight(6.5f)) / 2f, alpha(danger, 255f * a));
-            combatDuration = Math.max(combatDuration, seconds);
-            float remaining = Math.clamp((float) seconds / Math.max(1, combatDuration), 0f, 1f);
-            ring(ctx, x + width - 7, 9, 3, 1f, remaining, alpha(danger, 38f * a), alpha(danger, 255f * a));
-        }
-    }
-
-    /* --- music --------------------------------------------------------- */
-
-    final class MusicStatus extends Status {
-        private final Anim[] waveAnims = new Anim[4];
-        private final Anim pausingAnim = new Anim(600L, 0f, BAKEK_SIZE);
-        private final Anim hoverPrevious = new Anim(300L, 0f, FIGMA_EASE_IN_OUT);
-        private final Anim hoverPause = new Anim(300L, 0f, FIGMA_EASE_IN_OUT);
-        private final Anim hoverNext = new Anim(300L, 0f, FIGMA_EASE_IN_OUT);
-        private boolean showLyrics;
-        private int lyricsOffset;
-        private String compactText = "";
-        private String previousCompactText = "";
-        private String compactTrack = "";
-        /** Karaoke never runs backwards: the furthest position reached on the current line (see litPosition). */
-        private String litLine = "";
-        private long litMax;
-
-        /**
-         * The position the karaoke and the scroll use. The player's position jitters - the media session and the
-         * title clock correct it a little backwards now and then - and the highlight followed it back. On one line
-         * it now only moves forward; a real jump back (a seek, over 1.5 s) or a new line starts over.
-         */
-        private long litPosition(String key, long positionMs) {
-            if (!key.equals(litLine) || positionMs < litMax - 1500L) {
-                litLine = key;
-                litMax = positionMs;
-            } else if (positionMs > litMax) litMax = positionMs;
-            return litMax;
-        }
-        private long compactChangedAt;
-        private MenuMusicPanel.View view;
-
-        MusicStatus() {
-            for (int i = 0; i < waveAnims.length; i++) waveAnims[i] = new Anim(1000L, 0f, Easing.LINEAR);
-        }
-
-        @Override
-        boolean enabled() {
-            return showMusic.getValue();
-        }
-
-        @Override
-        boolean extendable() {
-            return true;
-        }
-
-        @Override
-        boolean canShow() {
-            view = MenuMusicPanel.read();
-            return view != null && view.present() && view.title() != null && !view.title().isBlank();
-        }
-
-        private Lyrics.Track lyrics() {
-            if (view == null || !musicLyrics.getValue()) return null;
-            Lyrics.Track t = Lyrics.get(view.title(), view.artist(), view.live() ? view.duration() : 0L);
-            return t == null || !t.found() || t.lines() == null || t.lines().isEmpty() ? null : t;
-        }
-
-        @Override
-        void draw(DrawContext ctx, float a) {
-            if (view == null || !view.present()) return;
-            float x = cx() - size.width / 2f;
-            float y = 0f;
-            Color textColor = WHITE;
-            long positionMs = view.position();
-            if (!musicLyrics.getValue()) {
-                showLyrics = false;
-                previousCompactText = "";
-            }
-            Lyrics.Track synced = lyrics();
-            int lyricIndex = synced != null && synced.synced() ? synced.indexAt(positionMs) : -1;
-            boolean hasActiveLyric = lyricIndex >= 0 && lyricIndex < synced.lines().size()
-                    && !synced.lines().get(lyricIndex).text().isBlank();
-            String line = hasActiveLyric ? synced.lines().get(lyricIndex).text() : view.title();
-            if (line == null || line.isBlank()) line = view.artist() == null || view.artist().isBlank() ? "Music" : view.artist();
-            String track = view.title() + "\u0000" + view.artist();
-            if (!track.equals(compactTrack)) {
-                compactTrack = track;
-                compactText = "";
-                previousCompactText = "";
-            }
-            if (!line.equals(compactText)) {
-                previousCompactText = musicLyrics.getValue() ? compactText : "";
-                compactText = line;
-                compactChangedAt = System.nanoTime();
-            }
-
-            FontRenderer medium7 = BkFonts.MEDIUM.get(7f);
-            // the collapsed capsule's one line is the most-read text on the HUD: a step up from the panel's 7 px
-            FontRenderer compact8 = BkFonts.MEDIUM.get(8f);
-            FontRenderer regular7 = BkFonts.REGULAR.get(7f);
-            // the elapsed / total clock under the progress bar: 5 px was a grey smudge, 6 px is legible
-            FontRenderer regular5 = BkFonts.REGULAR.get(6f);
-            float expWidth = 164f;
-            float expHeight = showLyrics ? 125f : 80f;
-            float maxWidth = Math.min(170f, sw() - 24f);
-            float defaultWidth = Math.max(100f, 36f + compact8.getStringWidth(compactText));
-            width = extended ? expWidth : Math.min(defaultWidth, maxWidth);
-            height = extended ? expHeight : 15f;
-            float extending = extendingAnim.get();
-            float imageMargin = 4f + 6f * extending;
-            float imageSize = 7f + 19f * extending;
-            float imageY = y + (extended ? imageMargin : (size.height - imageSize) / 2f);
-            float ia = animation.get();
-            float coverX = x + imageMargin - 10f + 10f * ia;
-            if (view.cover() != null)
-                BkMusicUi.roundedTexture(ctx, view.cover(), coverX, imageY, imageSize, imageSize, 1f + 5f * extending, alpha(WHITE, 255f * a));
-            else
-                BkMusicUi.roundedTexture(ctx, BkMusicUi.NO_IMAGE, coverX, imageY, imageSize, imageSize, 1f + 5f * extending, alpha(WHITE, 255f * a));
-
-            if (extending < 1f) {
-                float lyricX = x + 15f;
-                float lyricWidth = Math.max(0f, size.width - 34f);
-                float elapsed = (System.nanoTime() - compactChangedAt) / 1_000_000_000f;
-                float transition = Math.min(1f, elapsed / 0.32f);
-                float visibility = (1f - extending) * ia * a;
-                Render2DEngine.addWindow(ctx, lyricX, y + 2f, lyricX + lyricWidth, y + 13f, 1.0);
-                try {
-                    if (transition < 1f && !previousCompactText.isEmpty())
-                        text(ctx, compact8, previousCompactText, lyricX, y + 4.5f - transition * 7.5f,
-                                alpha(textColor, 255f * visibility * (1f - transition)));
-                    float textWidth = compact8.getStringWidth(compactText);
-                    long litPos = hasActiveLyric ? litPosition(compactTrack + "0000" + lyricIndex, positionMs) : positionMs;
-                    float lineAge = hasActiveLyric ? Math.max(0L, litPos - synced.lines().get(lyricIndex).atMs()) / 1000f : 0f;
-                    // a line too long for the island scrolls in step with how long it is actually sung: it holds
-                    // at the start, glides through the middle of the line's time and rests at the end before the
-                    // next line - a slow, drawn-out line scrolls slowly, a quick one quickly (it used to run at a
-                    // fixed 24 px/s, so a long-held line was done scrolling far too early)
-                    float scroll = 0f;
-                    float overflow = Math.max(0f, textWidth - lyricWidth);
-                    if (hasActiveLyric && overflow > 0f) {
-                        long at = synced.lines().get(lyricIndex).atMs();
-                        long next = lyricIndex + 1 < synced.lines().size() ? synced.lines().get(lyricIndex + 1).atMs() : at + 5000L;
-                        float lineDur = Math.max(0.6f, (next - at) / 1000f);
-                        float p = Math.clamp((lineAge - lineDur * 0.12f) / (lineDur * 0.72f), 0f, 1f);
-                        scroll = overflow * (p * p * (3f - 2f * p));
-                    }
-                    float wordX = lyricX - scroll;
-                    String[] words = compactText.split("\\s+");
-                    float[] lit = karaoke.getValue() && hasActiveLyric ? karaokeWeights(words, synced, lyricIndex, litPos) : null;
-                    Color litColor = thunder.hack.gui.clickui.ClickGUI.accentColor();
-                    for (int i = 0; i < words.length; i++) {
-                        float progress = Math.max(0f, Math.min(1f, (elapsed - Math.min(i, 10) * 0.025f) / 0.30f));
-                        float eased = 1f - (float) Math.pow(1f - progress, 3);
-                        Color c = lit == null ? textColor : mix(textColor, litColor, lit[i]);
-                        text(ctx, compact8, words[i], wordX, y + 4.5f + (1f - eased) * 6.5f, alpha(c, 255f * visibility * eased));
-                        wordX += compact8.getStringWidth(words[i] + " ");
-                    }
-                } finally {
-                    Render2DEngine.popWindow();
-                }
-            }
-
-            if (extending > 0f) {
-                fadeText(ctx, medium7, view.title(), x - 5f + 20f * ia + 29f * extending, y + 5f + 11f * extending,
-                        alpha(textColor, 255f * a), extended ? expWidth - 30f : maxWidth + 5f, 0.85f);
-                fadeText(ctx, regular7, view.artist(), x + 20f + 24f * extending, y + 5f + 19f * extending,
-                        alpha(textColor, 178.5f * extending * a), extended ? expWidth - 30f : maxWidth + 5f, 0.85f);
-                String pos = BkMusicUi.formatTime(positionMs / 1000L);
-                String dur = view.duration() > 0 ? BkMusicUi.formatTime(view.duration() / 1000L) : "--:--";
-                text(ctx, regular5, pos, cx() - expWidth / 2f + 11f * extending, y + 43f * extending, alpha(textColor, 255f * a));
-                text(ctx, regular5, dur, cx() + expWidth / 2f - (9.5f + regular5.getStringWidth(dur) * extending), y + 43f * extending,
-                        alpha(textColor, 255f * a));
-                float barWidth = 116f;
-                float barX = cx() - barWidth / 2f;
-                float barY = y + expHeight - (showLyrics ? 45 : 0) - 36.5f * extending;
-                Render2DEngine.drawRound(ctx, barX, barY, barWidth, 3f, 0.5f, alpha(textColor, 63.75f * a));
-                float progressWidth = barWidth * (view.duration() > 0L ? Math.min(1f, (float) positionMs / view.duration()) : 0f);
-                if (progressWidth > 0.5f) Render2DEngine.drawRound(ctx, barX, barY, progressWidth, 3f, 0.5f, alpha(textColor, 150f * a));
-                pausingAnim.update(view.playing() ? 1f : 0f);
-
-                if (extending > 0.7f) {
-                    float controlY = y + expHeight - 25f * extending;
-                    float[] mouse = localMouse();
-                    float mx = mouse[0], my = mouse[1] - dockTop;
-                    float prevX = cx() - 40f, pauseX = cx() - 8f, nextX = cx() + 24f;
-                    boolean hp = inside(mx, my, prevX, controlY, 16, 16), hz = inside(mx, my, pauseX, controlY, 16, 16),
-                            hn = inside(mx, my, nextX, controlY, 16, 16);
-                    hoverPrevious.update(hp);
-                    hoverPause.update(hz);
-                    hoverNext.update(hn);
-                    BkMusicUi.icon(ctx, BkMusicUi.PREVIOUS, prevX, controlY, 16, alpha(textColor, (255f - 100f * hoverPrevious.get()) * a));
-                    float anim = pausingAnim.get();
-                    float cx = pauseX + 8f, cy = controlY + 8f;
-                    var m = ctx.getMatrices();
-                    m.pushMatrix();
-                    m.translate(cx, cy);
-                    m.rotate((float) Math.toRadians(90f * anim));
-                    m.scale(Math.max(0.0001f, 1f - anim));
-                    m.translate(-cx, -cy);
-                    BkMusicUi.icon(ctx, BkMusicUi.PLAY, pauseX, controlY, 16,
-                            alpha(textColor, Math.max(0f, 255f * (1f - anim) - 100f * hoverPause.get()) * a));
-                    m.popMatrix();
-                    m.pushMatrix();
-                    m.translate(cx, cy);
-                    m.rotate((float) Math.toRadians(-90f + 90f * anim));
-                    m.scale(Math.max(0.0001f, anim));
-                    m.translate(-cx, -cy);
-                    BkMusicUi.icon(ctx, BkMusicUi.PAUSE, pauseX, controlY, 16,
-                            alpha(textColor, Math.max(0f, 255f * anim - 100f * hoverPause.get()) * a));
-                    m.popMatrix();
-                    BkMusicUi.icon(ctx, BkMusicUi.NEXT, nextX, controlY, 16, alpha(textColor, (255f - 100f * hoverNext.get()) * a));
-                }
-
-                BkMusicUi.icon(ctx, SPOTIFY_ICON, x + expWidth - 24f, y + expHeight - 23f, 12f, alpha(WHITE, 255f * a));
-
-                SpotifyModels.Repeat repeat = view.live() ? SpotifyPlayer.state().repeat() : SpotifyModels.Repeat.off;
-                BkMusicUi.icon(ctx, repeat == SpotifyModels.Repeat.track ? REPEAT_ONE : REPEAT, x + 14f, y + expHeight - 21f, 8f,
-                        alpha(textColor, (repeat == SpotifyModels.Repeat.off ? 150f : 255f) * a));
-
-                if (synced == null) showLyrics = false;
-                if (synced != null) {
-                    float[] r = lyricsButton(x, y, expWidth, expHeight);
-                    text(ctx, BkFonts.MEDIUM.get(6f), "TXT", r[0], r[1] + 1f, alpha(textColor, (showLyrics ? 255f : 150f) * a));
-                }
-
-                if (showLyrics && synced != null) {
-                    List<Lyrics.Line> lines = synced.lines();
-                    int activeIndex = synced.synced() ? synced.indexAt(positionMs) : -1;
-                    int from = Math.max(0, Math.min(synced.synced() ? activeIndex : lyricsOffset, Math.max(0, lines.size() - 6)));
-                    int maxLines = Math.min(6, lines.size());
-                    for (int i = 0; i < maxLines && from + i < lines.size(); i++) {
-                        int idx = from + i;
-                        boolean current = idx == activeIndex;
-                        fadeText(ctx, BkFonts.REGULAR.get(current ? 7.5f : 7f), lines.get(idx).text(), x + 10f, y + 55f + i * 8,
-                                current ? alpha(WHITE, 255f * a) : alpha(textColor, 150f * extending * a), expWidth - 20f, 0.91f);
-                    }
-                }
-            }
-
-            Color waveColor = accent();
-            long seconds = positionMs / 1000L;
-            for (int i = 0; i < waveAnims.length; i++) {
-                float phase = seconds * 8f + i * 0.7f;
-                float sz = view.playing() ? (float) (2.0 + Math.abs(Math.sin(phase)) * 8.0) : 3f;
-                waveAnims[i].update(sz);
-                float wv = waveAnims[i].get();
-                float barX = x + lerp(size.width, expWidth - 10f, extending) - 2f - 10f * ia + i * (2f + extending);
-                float barY = y + lerp(4.25f, 14f, extending) + (7f - wv) / 2f;
-                Render2DEngine.drawRound(ctx, barX, barY, 1f + extending, wv, 0.5f, alpha(waveColor, 255f * a));
-            }
-        }
-
-        @Override
-        void click(float mx, float my, int button) {
-            if (view == null || !view.present()) return;
-            float x = cx() - size.width / 2f;
-            float y = 0f;
-            float w = width, h = height;
-            if (inside(mx, my, x + w / 2f - 40f, y + h - 9f - 16f, 16, 16)) MenuMusicPanel.previous();
-            if (inside(mx, my, x + w / 2f - 8f, y + h - 9f - 16f, 16, 16)) MenuMusicPanel.toggle();
-            if (inside(mx, my, x + w / 2f + 24f, y + h - 9f - 16f, 16, 16)) MenuMusicPanel.next();
-            if (inside(mx, my, x + 14f, y + h - 21f, 8, 8) && view.live() && SpotifyAuth.authorised())
-                SpotifyPlayer.repeat(SpotifyPlayer.state().repeat().next());
-            float[] r = lyricsButton(x, y, w, h);
-            if (lyrics() != null && inside(mx, my, r[0], r[1], r[2], r[3])) {
-                showLyrics = !showLyrics;
-                if (showLyrics) lyricsOffset = 0;
-            }
-        }
-
-        private float[] lyricsButton(float x, float y, float w, float h) {
-            return new float[]{x + w - 40f, y + h - 21f, 14f, 8f};
-        }
-    }
-
-    /* --- idle ---------------------------------------------------------- */
-
-    final class DefaultStatus extends Status {
-        static final float LOGO_SIZE = 13f;
-
-        @Override
-        boolean enabled() {
-            return true;
-        }
-
-        @Override
-        boolean canShow() {
-            return mc.world != null && mc.player != null;
-        }
-
-        @Override
-        void draw(DrawContext ctx, float a) {
-            String label = "GlobalDLC";
-            FontRenderer font = BkFonts.MEDIUM.get(7.5f);
-            float padding = 8f, gap = 5f;
-            width = padding * 2f + LOGO_SIZE + gap + 1f + gap + font.getStringWidth(label);
-            height = 15f;
-            float left = cx() - width / 2f;
-            float cursor = left + padding;
-            float centerY = height / 2f;
-            BkMusicUi.icon(ctx, thunder.hack.utility.render.GombalLogo.texture(ctx, LOGO_SIZE), cursor - 1f, centerY - LOGO_SIZE / 2f - 0.2f, LOGO_SIZE, alpha(WHITE, 255f * a));
-            cursor += LOGO_SIZE + gap;
-            Render2DEngine.drawRound(ctx, cursor, centerY - 2.5f, 1f, 5f, 0.5f, alpha(WHITE, 64f * a));
-            cursor += 1f + gap;
-            text(ctx, font, label, cursor, centerY - textHeight(7.5f) / 2f, alpha(WHITE, 220f * a));
-        }
-    }
-
-    // BK's order: TinyTask, Config, Notification, Displacement, Blink, PVP, Xray, Music, Default
-    private final ConfigStatus configStatus = new ConfigStatus();
-    private final NotificationStatus notificationStatus = new NotificationStatus();
-    private final BlinkStatus blinkStatus = new BlinkStatus();
-    private final PvpStatus pvpStatus = new PvpStatus();
-    private final MusicStatus musicStatus = new MusicStatus();
-    private final DefaultStatus defaultStatus = new DefaultStatus();
-    private final List<Status> statuses = List.of(configStatus, notificationStatus, blinkStatus, pvpStatus, musicStatus, defaultStatus);
+    /** Who you hit last, and when - the basis for "yours" and for "in a fight". */
+    private PlayerEntity lastHit;
+    private long lastHitAt;
 
     /* ------------------------------------------------------------------ */
-    /* Dock state                                                          */
+    /* Events                                                              */
     /* ------------------------------------------------------------------ */
 
-    /** BK's IslandSize - the eased size the capsule is drawn at. */
-    private static final class Size {
-        float width = 48f, height = 15f;
+    @EventHandler
+    public void onAttack(EventAttack e) {
+        Entity target = e.getEntity();
+        // only a living, real player starts a fight - lobby NPCs and holograms are PlayerEntities too
+        if (target instanceof PlayerEntity p && p != mc.player && p.getHealth() > 0 && realPlayer(p)) {
+            lastHit = p;
+            lastHitAt = System.currentTimeMillis();
+            markCombat();
+        }
     }
 
-    private final Size size = new Size();
-    private boolean extended;
-    private final Anim extendingAnim = new Anim(200L, 0f, Easing.LINEAR);
-    private final Anim widthAnim = new Anim(500L, 48f, BAKEK_SIZE);
-    private final Anim heightAnim = new Anim(500L, 15f, BAKEK_SIZE);
-    private final Anim showPing = new Anim(500L, 0f, BAKEK);
-    private final Anim bubbleAnimation = new Anim(650L, 0f, FIGMA_EASE_IN_OUT);
-    private float bubbleOffset;
-    private Status last;
-    private float x, y;
-
-    private Status active() {
-        List<Status> list = new ArrayList<>();
-        for (Status s : statuses) if (s.enabled() && s.canShow()) list.add(s);
-        if (list.size() > 1) list.remove(defaultStatus);
-        return list.isEmpty() ? null : list.getFirst();
-    }
-
-    private float scaleValue() {
-        return (1f + 0.5f * Math.clamp(islandScale.getValue(), 1f, 2f)) * COMPACT_SCALE;
-    }
-
-    private static float sw() {
-        return mc.getWindow().getScaledWidth();
+    private boolean mine(PlayerEntity p) {
+        return lastHit != null && p.getId() == lastHit.getId() && System.currentTimeMillis() - lastHitAt <= CREDIT_MS;
     }
 
     /**
-     * Where the island sits, from its HUD position (dragged in the HUD editor / chat): its top-centre point.
-     * Within a few pixels of the top-middle it snaps there, so it is easy to put back exactly in the centre
-     * (and the default spot, 0.46 / 0.008 of the screen, lands on the centre as before).
+     * A real player, not a server NPC: a valid Minecraft name and an entry in the tab list. NPCs (lobby
+     * characters, shop keepers, hologram rigs) are PlayerEntities with odd generated names, usually not in
+     * the tab list, and often sitting at 0 health - which is what produced "Zabiłeś <garbage>".
      */
-    private static float dockCenter = Float.NaN, dockTop = DOCK_Y;
-
-    private static float cx() {
-        return Float.isNaN(dockCenter) ? sw() / 2f : dockCenter;
+    private static boolean realPlayer(PlayerEntity p) {
+        String name = p.getName().getString();
+        if (!name.matches("[A-Za-z0-9_]{3,16}")) return false;
+        var handler = mc.getNetworkHandler();
+        return handler == null || handler.getPlayerListEntry(p.getUuid()) != null;
     }
 
-    private void updateDock() {
-        float s = sw();
-        float c = getPosX() + 24f;
-        if (Math.abs(c - s / 2f) < 14f) c = s / 2f;
-        dockCenter = Math.clamp(c, 20f, Math.max(20f, s - 20f));
-        float top = getPosY() + 4.5f;
-        if (Math.abs(top - DOCK_Y) < 5f) top = DOCK_Y;
-        dockTop = Math.clamp(top, 0f, Math.max(0f, mc.getWindow().getScaledHeight() - 20f));
+    /** Deaths already reported - EventDeath fires every tick for as long as the body is on the ground. */
+    private final java.util.Set<Integer> reportedDeaths = new java.util.HashSet<>();
+
+    @EventHandler
+    public void onDeath(EventDeath e) {
+        PlayerEntity p = e.getPlayer();
+        if (p == null || p == mc.player || !reportedDeaths.add(p.getId())) return;
+        boolean yours = mine(p) && realPlayer(p);
+        if (yours) lastHit = null; // the fight is over
+        if (!kills.getValue() || !yours) return;
+        push(new Message(Kind.KILL, "Zabiłeś " + p.getName().getString(), "Eliminacja", new Color(255, 92, 92), p.getUuid()));
+    }
+
+    @EventHandler
+    public void onPop(TotemPopEvent e) {
+        PlayerEntity p = e.getEntity();
+        if (!pops.getValue() || p == null || p == mc.player || !realPlayer(p)) return;
+        boolean yours = mine(p);
+        if (onlyMine.getValue() && !yours) return;
+        String name = p.getName().getString();
+        String count = e.getPops() > 1 ? "  #" + e.getPops() : "";
+        push(new Message(Kind.POP, yours ? "Popnąłeś totem " + name : name + " popnął totem",
+                "Totem of Undying" + count, new Color(255, 205, 80), p.getUuid()));
+    }
+
+    /** Called by {@link Module} when a module is switched on or off by hand. */
+    /** True when a module toggle would show a card and play the chime, so nothing else needs to sound for it.
+     * Module checks this before playing SoundFX's enable/disable sound: with ClientSound's "DynamicIsland"
+     * switch on, a toggle is announced by the island alone - not by the island and the client sound at once.
+     */
+    public boolean willChimeOnToggle() {
+        var cs = thunder.hack.core.manager.client.ModuleManager.clientSound;
+        return isEnabled() && modules.getValue() && sound.getValue()
+                && cs != null && cs.isEnabled() && cs.island.getValue();
+    }
+
+    public void onToggle(Module module, boolean on) {
+        if (!isEnabled() || !modules.getValue() || module == this) return;
+        // a quick flick off-and-on replaces the pending note for that module instead of queueing both
+        queue.removeIf(m -> (m.kind() == Kind.ON || m.kind() == Kind.OFF) && m.title().equals(module.getName()));
+        push(new Message(on ? Kind.ON : Kind.OFF, module.getName(), on ? "Włączono" : "Wyłączono",
+                on ? new Color(90, 220, 120) : new Color(255, 95, 95), null));
+    }
+
+    private void push(Message m) {
+        // No queue: the newest news replaces whatever is showing, at once. Queued messages each waited their
+        // full time, so a few quick toggles made the island lag seconds behind what was actually happening.
+        queue.clear();
+        queue.addLast(m);
+    }
+
+    /** BK's ConfigStatus card, alive for three seconds after a config is loaded. */
+    private Message configCard() {
+        if (!config.getValue() || configAt == 0L || System.currentTimeMillis() - configAt > CONFIG_MS) return null;
+        return new Message(Kind.CONFIG, configName, "Loaded", HudEditor.getColor(0), null);
+    }
+
+    /** The newest notification that still has life left, or null - BK's NotificationStatus. */
+    private static thunder.hack.gui.notification.Notification latestNotification() {
+        var list = thunder.hack.core.Managers.NOTIFICATION.list();
+        if (list.isEmpty()) return null;
+        var last = list.getLast();
+        return last.getRemaining() <= 0.001f ? null : last;
+    }
+
+    private Message notificationCard() {
+        if (!alerts.getValue()) return null;
+        var note = latestNotification();
+        if (note == null) return null;
+        return new Message(Kind.NOTIFICATION, note.getText(), "", note.getType().getAccent(), null);
+    }
+
+    /** How much of the status's life is left, for the ring - 1 is fresh, 0 is gone. */
+    private float statusProgress() {
+        if (drawn == null) return 0f;
+        if (drawn.kind() == Kind.CONFIG)
+            return Math.clamp(1f - (System.currentTimeMillis() - configAt) / (float) CONFIG_MS, 0f, 1f);
+        if (drawn.kind() == Kind.PVP)
+            return Math.clamp((combatUntil - System.currentTimeMillis()) / (float) Math.max(1L, combatSpanMs), 0f, 1f);
+        var note = latestNotification();
+        return note == null ? 0f : note.getRemaining();
+    }
+
+    /** BK's PVPStatus card, while our own combat tag is running. */
+    private Message pvpCard() {
+        if (!pvp.getValue() || mc.player == null || !mc.player.isAlive()) return null;
+        long left = combatUntil - System.currentTimeMillis();
+        if (left <= 0) return null;
+        int seconds = Math.max(1, (int) Math.ceil(left / 1000.0));
+        return new Message(Kind.PVP, "PVP Mode", seconds + "s", PVP_DANGER, null);
+    }
+
+    /** The live fight card, or null when you are not fighting anyone. */
+    private Message fightCard() {
+        if (!fight.getValue() || lastHit == null) return null;
+        if (System.currentTimeMillis() - lastHitAt > CREDIT_MS || !lastHit.isAlive() || lastHit.isRemoved()) return null;
+        float hp = lastHit.getHealth() + lastHit.getAbsorptionAmount();
+        float frac = Math.clamp(hp / Math.max(1f, lastHit.getMaxHealth()), 0f, 1f);
+        Color c = frac > 0.5f
+                ? Render2DEngine.interpolateColorC(new Color(255, 205, 80), new Color(90, 220, 120), (frac - 0.5f) * 2f)
+                : Render2DEngine.interpolateColorC(new Color(255, 92, 92), new Color(255, 205, 80), frac * 2f);
+        return new Message(Kind.FIGHT, "Walczysz z " + lastHit.getName().getString(),
+                String.format("%.1f HP", hp), c, lastHit.getUuid());
+    }
+
+    /**
+     * The words of the song, as the island's idle content.
+     *
+     * <p>Short phrases, not lines, and a second early: what is on screen is always the words about to be sung.
+     * The phrase split is the one {@link LyricPhrase} does for the world lyrics, so the two agree word for word.
+     */
+    private Message musicCard() {
+        if (!music.getValue()) return null;
+
+        MusicNow.Track track = MusicNow.read();
+        if (track == null) return null;
+
+        // The cover is looked up once per track, and retried while the lookup is still in flight: the media
+        // session's own thumbnail is exact, the catalogue's search is only the fallback.
+        if (artwork.getValue() && (!track.key().equals(coverKey) || cover == null)) {
+            if (!track.key().equals(coverKey)) {
+                coverKey = track.key();
+                cover = Smtc.cover();
+            }
+            if (cover == null) cover = CoverArt.of(track.artist(), track.title());
+        }
+        if (!artwork.getValue()) cover = null;
+
+        Lyrics.Track lyrics = Lyrics.get(track.title(), track.artist(), track.duration());
+        // BK's MusicStatus always names what is playing; only the words are ours, so an instrumental or a
+        // track the lyrics service has never seen still gets its card instead of vanishing from the island.
+        if (lyrics == null || lyrics.lines().isEmpty())
+            return new Message(Kind.MUSIC, track.title(), track.artist(), HudEditor.getColor(0), null);
+
+        String key = track.key() + "#" + MUSIC_WORDS;
+        if (!key.equals(phraseKey)) {
+            phraseKey = key;
+            phrases = LyricPhrase.split(lyrics, MUSIC_WORDS, 3000L);
+            cloudX = -1f;
+        }
+        if (phrases.isEmpty()) return null;
+
+        long at = track.position() + MUSIC_LEAD_MS;
+        int index = LyricPhrase.indexAt(phrases, at);
+        if (index < 0) return null;
+
+        LyricPhrase.Phrase phrase = phrases.get(index);
+        if (phrase.words().isEmpty()) return null;
+        // between two lines the island shows the news (or nothing) instead of the words of a line already sung
+        if (at > phrase.end() + 120L) return null;
+
+        int active = Math.max(0, LyricPhrase.wordAt(phrase, at));
+        return new Message(Kind.MUSIC, phrase.text(), track.artist(), HudEditor.getColor(0), null, active);
+    }
+
+    /**
+     * The song as the island shows it: the artwork on the left, the words in the middle with a soft cloud that
+     * slides onto the word being sung, the three-dot handle and the round chip on the right.
+     *
+     * <p>The cloud is the whole point: a highlight that jumps word by word reads as a strikethrough, so it is
+     * eased towards the sung word over a few frames - it is the pill that moves, the text stays put.
+     */
+    /**
+     * BK's compact MusicStatus, measure for measure: a 7 px artwork 4 px from the edge, the line at 15 px in the
+     * card's own font, and the words rising in one after another - 25 ms apart, 300 ms each, from 6 px below.
+     */
+    private void drawMusic(DrawContext context, float x, float y, float pw, float ph) {
+        float fade = smooth(content);
+        int a = Math.round(255 * fade);
+        if (a <= 4) return;
+
+        // the line changes with the song, so its words start from the bottom again on every new one
+        if (!drawn.title().equals(musicText)) {
+            musicText = drawn.title();
+            musicTextAt = System.currentTimeMillis();
+        }
+
+        float art = 7f;
+        float ax = Render2DEngine.snap(x + 4f);
+        float ay = Render2DEngine.snap(y + (ph - art) / 2f);
+        if (cover != null) {
+            Render2DEngine.renderTexture(context, cover, ax, ay, art, art, 0, 0, art, art, art, art,
+                    new Color(255, 255, 255, a));
+        } else {
+            Render2DEngine.drawRoundSmooth(context, ax, ay, art, art, 1f, placeholder());
+        }
+
+        float textLeft = Render2DEngine.snap(x + 15f);
+        float textWidth = Math.max(0f, pw - 34f);
+        String line = trim(FontRenderers.sf_medium_mini, musicText, textWidth);
+        String[] words = line.split("\\s+");
+        float elapsed = (System.currentTimeMillis() - musicTextAt) / 1000f;
+
+        float wx = textLeft;
+        for (int i = 0; i < words.length; i++) {
+            if (words[i].isEmpty()) continue;
+            // each word starts 25 ms after the one before (capped at ten), rising 6 px and fading in over 300 ms
+            float progress = Math.clamp((elapsed - Math.min(i, 10) * 0.025f) / 0.30f, 0f, 1f);
+            float eased = 1f - (float) Math.pow(1f - progress, 3);
+            FontRenderers.sf_medium_mini.drawString(context, words[i], Render2DEngine.snap(wx),
+                    Render2DEngine.snap(y + 4.5f + (1f - eased) * 6f),
+                    new Color(255, 255, 255, Math.round(a * eased)).getRGB());
+            wx += FontRenderers.sf_medium_mini.getStringWidth(words[i] + " ");
+            if (wx > textLeft + textWidth) break;
+        }
+    }
+
+
+    /**
+     * BK's NotificationStatus and ConfigStatus on one line: the progress ring, a 1 px divider, then the text - the
+     * config one in three parts with the config's name in the accent colour, the notification one plain.
+     */
+    private void drawStatusLine(DrawContext context, float x, float y, float ph) {
+        float fade = smooth(content);
+        int a = Math.round(255 * fade);
+        if (a <= 4) return;
+
+        Color accent = drawn.accent();
+        float cy = Render2DEngine.snap(y + ph / 2f);
+        float r = 2.6f;
+        float ringX = x + 8f + r + 1.2f;
+        drawRing(context, ringX, cy, r, statusProgress(), accent, fade);
+
+        float cursor = x + 8f + (r + 1.2f) * 2f + 5f;
+        Render2DEngine.drawRoundSmooth(context, cursor, cy - 2.5f, 1f, 5f, 0.5f,
+                new Color(255, 255, 255, Math.round(64 * fade)));
+        cursor += 1f + 5f;
+
+        var font = FontRenderers.sf_medium_mini;
+        float ty = cy - font.getFontHeight("A") / 2f;
+        if (drawn.kind() == Kind.CONFIG) {
+            String head = "Config ";
+            font.drawString(context, head, cursor, ty, new Color(255, 255, 255, a).getRGB());
+            float w1 = font.getStringWidth(head);
+            font.drawString(context, drawn.title(), cursor + w1, ty, Render2DEngine.injectAlpha(accent, a).getRGB());
+            font.drawString(context, " Loaded", cursor + w1 + font.getStringWidth(drawn.title()), ty,
+                    new Color(255, 255, 255, a).getRGB());
+        } else {
+            font.drawString(context, drawn.title(), cursor, ty, new Color(255, 255, 255, a).getRGB());
+        }
+    }
+
+
+    private record Row(String label, String value, boolean lit) {
+    }
+
+    /** BK's dock order as keys, in the order the user dragged them into. */
+    private java.util.List<String> orderKeys() {
+        java.util.List<String> keys = new java.util.ArrayList<>();
+        for (String key : order.getValue().split(",")) {
+            String trimmed = key.trim().toLowerCase(java.util.Locale.ROOT);
+            if (!trimmed.isEmpty()) keys.add(trimmed);
+        }
+        return keys;
+    }
+
+    /** The card a status key stands for, or null when that status has nothing to say right now. */
+    private Message cardFor(String key) {
+        return switch (key) {
+            case "config" -> configCard();
+            case "alerts" -> notificationCard();
+            case "pvp" -> pvpCard();
+            case "fight" -> fightCard();
+            case "music" -> musicCard();
+            default -> null; // kills, pops and modules are event cards: they arrive through `showing`
+        };
+    }
+
+    /** Every status the island can show, in the order it picks them, with what each one has right now. */
+    private java.util.List<Row> statusRows() {
+        java.util.List<Row> rows = new java.util.ArrayList<>();
+        for (String key : orderKeys()) {
+            Row row = rowFor(key);
+            if (row != null) rows.add(row);
+        }
+        return rows;
+    }
+
+    private Row rowFor(String key) {
+        long now = System.currentTimeMillis();
+        return switch (key) {
+            case "config" -> {
+                long left = configAt == 0L ? 0 : CONFIG_MS - (now - configAt);
+                yield new Row("Config", left > 0 ? configName : "-", left > 0);
+            }
+            case "alerts" -> {
+                int notes = thunder.hack.core.Managers.NOTIFICATION.list().size();
+                yield new Row("Alerts", notes == 0 ? "-" : String.valueOf(notes), notes > 0);
+            }
+            case "pvp" -> {
+                long left = combatUntil - now;
+                yield new Row("PVP", left > 0 ? Math.max(1, (int) Math.ceil(left / 1000.0)) + "s" : "-", left > 0);
+            }
+            case "fight" -> {
+                boolean fighting = fight.getValue() && lastHit != null && lastHit.isAlive();
+                yield new Row("Fight", fighting ? lastHit.getName().getString() : "-", fighting);
+            }
+            case "music" -> {
+                MusicNow.Track track = music.getValue() ? MusicNow.read() : null;
+                yield new Row("Music", track == null ? "-" : track.title(), track != null);
+            }
+            case "kills" -> new Row("Kills", kills.getValue() ? "On" : "Off", kills.getValue());
+            case "pops" -> new Row("Pops", pops.getValue() ? "On" : "Off", pops.getValue());
+            case "modules" -> new Row("Modules", modules.getValue() ? "On" : "Off", modules.getValue());
+            default -> null;
+        };
+    }
+
+    /** Moves a status in the dock order, which is what the island reads as its priority. */
+    private void moveRow(int from, int to) {
+        if (from == to) return;
+        java.util.List<String> keys = orderKeys();
+        if (from < 0 || from >= keys.size() || to < 0 || to >= keys.size()) return;
+        keys.add(to, keys.remove(from));
+        order.setValue(String.join(",", keys));
+    }
+
+    /** BK's extended dock: the statuses listed out, each with a dot that lights while it has something to say. */
+    private void drawExpanded(DrawContext context, float x, float y, float pw, float ph) {
+        float fade = expandT * expandT * (3f - 2f * expandT);
+        int a = Math.round(255 * fade);
+        if (a <= 4) return;
+
+        var rows = statusRows();
+        var font = FontRenderers.sf_medium_mini;
+        float pad = 8f, rowH = rowsRowH, top = y + 7f;
+        rowsTop = top;
+        rowsCount = rows.size();
+        String onShow = drawn == null ? "" : switch (drawn.kind()) {
+            case CONFIG -> "Config";
+            case NOTIFICATION -> "Alerts";
+            case PVP -> "PVP";
+            case FIGHT, KILL -> "Fight";
+            case MUSIC -> "Music";
+            case POP -> "Pops";
+            case ON, OFF -> "Modules";
+        };
+
+        for (int i = 0; i < rows.size(); i++) {
+            Row row = rows.get(i);
+            float ry = Render2DEngine.snap(top + i * rowH);
+            if (ry + rowH > y + ph - 4f) break;
+            boolean live = row.lit();
+            Render2DEngine.drawRoundSmooth(context, x + pad, ry + 4.5f, 4f, 4f, 2f,
+                    Render2DEngine.injectAlpha(HudEditor.getColor(0), live ? a : Math.round(a * 0.22f)));
+            font.drawString(context, row.label(), Render2DEngine.snap(x + pad + 9f), ry + 3f,
+                    new Color(255, 255, 255, Math.round(a * (row.label().equals(onShow) ? 1f : 0.82f))).getRGB());
+            String value = trim(font, row.value(), pw - 92f);
+            font.drawString(context, value, Render2DEngine.snap(x + pw - pad - font.getStringWidth(value)), ry + 3f,
+                    new Color(255, 255, 255, Math.round(a * (live ? 0.72f : 0.4f))).getRGB());
+        }
+    }
+
+    /**
+     * BK's dock opens when its bump is clicked and closes when the open panel is clicked again. In the HUD editor
+     * the click belongs to the drag, so it is left alone there - except on a row of the open panel, which is how
+     * the statuses are put in a new order.
+     */
+    @Override
+    public void onMouse(@org.jetbrains.annotations.NotNull thunder.hack.events.impl.EventMouse event) {
+        boolean press = event.getAction() == org.lwjgl.glfw.GLFW.GLFW_PRESS
+                && event.getButton() == org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
+
+        if (!press) {
+            if (event.getAction() == org.lwjgl.glfw.GLFW.GLFW_RELEASE) draggingRow = -1;
+            super.onMouse(event);
+            return;
+        }
+
+        int row = rowAt(mouseX(), mouseY());
+        if (row >= 0) {
+            // the press belongs to the list, not to the HUD drag underneath it
+            draggingRow = row;
+            return;
+        }
+
+        super.onMouse(event);
+        if (mc.currentScreen instanceof thunder.hack.gui.hud.HudEditorGui) return;
+
+        double mx = mouseX(), my = mouseY();
+        boolean onPill = mx >= lastX && mx <= lastX + lastW && my >= lastY && my <= lastY + lastH;
+        boolean onBump = bumpW > 0f && mx >= bumpX && mx <= bumpX + bumpW && my >= lastY && my <= lastY + lastH;
+        if (!expanded && !onBump) return;
+        if (expanded && !onPill && !onBump) return;
+        // the panel is the island's own surface: opening it must not be blocked by the click-to-switch of a card
+        expanded = !expanded;
+    }
+
+    /** The row of the open panel under the cursor, or -1. */
+    private int rowAt(double mx, double my) {
+        if (!expanded || rowsCount <= 0) return -1;
+        if (mx < lastX + 6f || mx > lastX + lastW - 6f) return -1;
+        int index = (int) Math.floor((my - rowsTop) / rowsRowH);
+        return index >= 0 && index < rowsCount ? index : -1;
+    }
+
+    /** The width a card has when it is the one on show - the same numbers the render loop uses. */
+    private static float stillWidth(Message m) {
+        return switch (m.kind()) {
+            case PVP -> {
+                float badge = Math.max(20f, FontRenderers.sf_medium_mini.getStringWidth(m.subtitle()) + 9f);
+                yield 39f + FontRenderers.sf_medium_mini.getStringWidth(m.title()) + badge;
+            }
+            case NOTIFICATION, CONFIG -> 35f + FontRenderers.sf_medium_mini.getStringWidth(
+                    m.kind() == Kind.CONFIG ? "Config " + m.title() + " Loaded" : m.title());
+            case MUSIC -> Math.min(170f, Math.max(100f, 36f + FontRenderers.sf_medium_mini.getStringWidth(m.title())));
+            default -> 10f + 16f + 10f + Math.max(FontRenderers.sf_bold.getStringWidth(m.title()),
+                    FontRenderers.sf_medium_mini.getStringWidth(m.subtitle())) + 16f;
+        };
+    }
+
+    private static float stillHeight(Message m) {
+        return switch (m.kind()) {
+            case PVP -> 18f;
+            case NOTIFICATION, CONFIG, MUSIC -> 15f;
+            default -> OPEN_H;
+        };
+    }
+
+    /**
+     * A still of the island for the preview screen: every card on show at once, drawn with fixed sizes and fixed
+     * samples, without a world, without springs and without touching what the game is currently displaying.
+     *
+     * @return the height the whole stack took
+     */
+    public float renderPreview(DrawContext context, float centreX, float top) {
+        Message savedDrawn = drawn;
+        float savedContent = content, savedBubble = bubbleT;
+        boolean savedRising = contentRising;
+        long savedConfigAt = configAt, savedCombat = combatUntil;
+        String savedConfigName = configName;
+        long savedMusicTextAt = musicTextAt;
+        String savedMusicText = musicText;
+
+        Message[] stills = {
+                new Message(Kind.KILL, "Zabiłeś Steve", "Eliminacja", new Color(255, 92, 92), null),
+                new Message(Kind.PVP, "PVP Mode", "12s", PVP_DANGER, null),
+                new Message(Kind.NOTIFICATION, "Client loaded", "", new Color(90, 220, 120), null),
+                new Message(Kind.CONFIG, "pvp", "Loaded", HudEditor.getColor(0), null),
+                new Message(Kind.MUSIC, "Każdego dnia", "Quebonafide", HudEditor.getColor(0), null),
+        };
+
+        content = 1f;
+        contentRising = true;
+        float y = top;
+        try {
+            for (Message m : stills) {
+                drawn = m;
+                configAt = m.kind() == Kind.CONFIG ? System.currentTimeMillis() : 0L;
+                configName = m.title();
+                combatUntil = m.kind() == Kind.PVP ? System.currentTimeMillis() + 12_000L : 0L;
+                combatSpanMs = 15_000L;
+                // a still shows the finished state, so the words of the music card have already risen in
+                musicText = "";
+                musicTextAt = System.currentTimeMillis() - 5_000L;
+                bubbleT = m.kind() == Kind.KILL ? 1f : 0f;
+
+                float w = Render2DEngine.snap(stillWidth(m)), h = Render2DEngine.snap(stillHeight(m));
+                drawPill(context, Render2DEngine.snap(centreX - w / 2f), Render2DEngine.snap(y), w, h);
+                FontRenderers.sf_medium_mini.drawString(context, m.kind().name().toLowerCase(java.util.Locale.ROOT),
+                        Render2DEngine.snap(centreX - w / 2f), Render2DEngine.snap(y + h + 3f),
+                        new Color(255, 255, 255, 120).getRGB());
+                y += h + 16f;
+            }
+
+            // and the open panel, which is the other half of the island
+            Message savedInner = drawn;
+            drawn = new Message(Kind.PVP, "PVP Mode", "12s", PVP_DANGER, null);
+            expandT = 1f;
+            float panelW = 160f, panelH = 14f + statusRows().size() * rowsRowH;
+            Render2DEngine.drawHudGlass(context, Render2DEngine.snap(centreX - panelW / 2f), Render2DEngine.snap(y),
+                    panelW, panelH, 3f, 1f);
+            Render2DEngine.drawRoundSmooth(context, Render2DEngine.snap(centreX - panelW / 2f), Render2DEngine.snap(y),
+                    panelW, panelH, 3f, new Color(8, 8, 10, 60));
+            drawExpanded(context, Render2DEngine.snap(centreX - panelW / 2f), Render2DEngine.snap(y), panelW, panelH);
+            FontRenderers.sf_medium_mini.drawString(context, "panel", Render2DEngine.snap(centreX - panelW / 2f),
+                    Render2DEngine.snap(y + panelH + 3f), new Color(255, 255, 255, 120).getRGB());
+            expandT = 0f;
+            drawn = savedInner;
+            y += panelH + 16f;
+        } finally {
+            drawn = savedDrawn;
+            content = savedContent;
+            bubbleT = savedBubble;
+            contentRising = savedRising;
+            configAt = savedConfigAt;
+            combatUntil = savedCombat;
+            configName = savedConfigName;
+            musicText = savedMusicText;
+            musicTextAt = savedMusicTextAt;
+        }
+        return y - top;
+    }
+
+    /** A colour for the placeholder chip: derived from the track, so a new song changes it. */
+    private Color placeholder() {
+        int hash = (drawn == null ? "" : drawn.title()).hashCode();
+        return new Color(Color.HSBtoRGB(((hash >>> 8) & 0xFFFF) / 65535f, 0.5f, 0.42f));
+    }
+
+    /** Cuts the words to the pill at their own size, so a long title never runs under the chip. */
+    private static String trim(FontRenderer font, String text, float maxWidth) {
+        if (font.getStringWidth(text) <= maxWidth) return text;
+        String ellipsis = "...";
+        StringBuilder sb = new StringBuilder();
+        for (char c : text.toCharArray()) {
+            if (font.getStringWidth(sb + String.valueOf(c) + ellipsis) > maxWidth) break;
+            sb.append(c);
+        }
+        return sb + ellipsis;
     }
 
     /* ------------------------------------------------------------------ */
@@ -850,321 +729,459 @@ public class DynamicIsland extends HudElement {
     @Override
     public void onRender2D(DrawContext context) {
         super.onRender2D(context);
-        updateDock();
-        forgetRevivedPlayers();
 
-        float scale = scaleValue();
-        float centerX = cx();
-        float centerY = dockTop + size.height / 2f;
-        var m = context.getMatrices();
-        m.pushMatrix();
-        m.translate(centerX, centerY);
-        m.scale(scale, scale);
-        m.translate(-centerX, -centerY);
-        try {
-            renderComponent(context);
-        } finally {
-            m.popMatrix();
+        long now = System.currentTimeMillis();
+        float dt = lastFrame == 0L ? 16f : Math.min(100f, now - lastFrame);
+        lastFrame = now;
+        dtMs = dt;
+
+        // Dragging a row in the open panel: the row under the cursor takes the dragged one's place as it passes.
+        if (expanded && draggingRow >= 0) {
+            int target = (int) Math.floor((mc.mouse.getScaledY(mc.getWindow()) - rowsTop) / rowsRowH);
+            target = Math.clamp(target, 0, Math.max(0, rowsCount - 1));
+            moveRow(draggingRow, target);
+            draggingRow = target;
+            if (org.lwjgl.glfw.GLFW.glfwGetMouseButton(mc.getWindow().getHandle(),
+                    org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT) != org.lwjgl.glfw.GLFW.GLFW_PRESS)
+                draggingRow = -1;
         }
 
-        float sw = size.width * scale, sh = size.height * scale;
-        setBounds(centerX - sw / 2f, dockTop + (size.height - sh) / 2f, sw, sh);
-    }
+        // a player back on their feet can die again; forget them once they are alive (or gone)
+        if (mc.world != null && !reportedDeaths.isEmpty())
+            reportedDeaths.removeIf(id -> {
+                Entity ent = mc.world.getEntityById(id);
+                return ent == null || (ent instanceof PlayerEntity pl && pl.getHealth() > 0);
+            });
 
-    private void renderComponent(DrawContext ctx) {
-        Status status = active();
-        if (status == null) return;
-        if (status != last) extended = false;
+        // the combat tag restarts on a hit dealt (onAttack) and on a hit taken: a player still swinging at us
+        if (mc.player != null && mc.player.getAttacker() instanceof PlayerEntity) markCombat();
 
-        x = cx() - size.width / 2f;
-        y = dockTop;
+        if (showing != null) {
+            float seconds = showing.kind() == Kind.ON || showing.kind() == Kind.OFF ? TOGGLE_SECONDS : duration.getValue();
+            if (now - shownAt > seconds * 1000f) showing = null;
+        }
+        // a new message takes over immediately, even mid-display - the pill just morphs to the new size
+        if (!queue.isEmpty()) {
+            showing = queue.pollFirst();
+            shownAt = now;
+            if (sound.getValue()) UiSounds.play(UiSounds.Sound.ISLAND);
+        }
 
-        this.bubbleAnimation.update(liquidBubble.getValue() && !(status instanceof DefaultStatus) && !extended);
-        float bubbleProgress = Math.clamp(bubbleAnimation.get(), 0f, 1f);
-        float bubbleX = size.width - 7.5f + 19f * bubbleProgress;
-        bubbleOffset = 19f * bubbleProgress;
+        // BK's dock shows the first status in its list that has something to say, so the list order is the priority.
+        Message current = showing;
+        if (current == null) {
+            for (String key : orderKeys()) {
+                current = cardFor(key);
+                if (current != null) break;
+            }
+        }
+        // The same message updating (the fight card's HP) swaps in place. A different one waits until the old
+        // text has faded out, so two messages never flash across each other mid-morph.
+        // A lyric phrase changes every second or two, and fading each one out would blink the pill; the music
+        // card updates in place, only the news cards get the ticker hand-over.
+        boolean sameMessage = current != null && drawn != null && current.kind() == drawn.kind()
+                && (current.kind() == Kind.MUSIC || current.title().equals(drawn.title()));
+        if (current != null && (drawn == null || sameMessage || content < 0.05f)) {
+            if (!sameMessage) drawnAt = now;
+            drawn = current;
+        }
+        boolean switching = current != null && drawn != current;
 
-        float alpha = 1f;
-        boolean accentGlow = !(status instanceof NotificationStatus ns && ns.hasNotification());
-        // the bubble with the logo comes out of the LEFT end of the capsule
-        if (bubbleProgress > 0.001f) BkIslandMorph.draw(ctx, x, y, size.width, size.height, bubbleProgress, alpha, true);
-        else BkLiquidGlass.panel(ctx, x, y, size.width, size.height, Math.min(7f, size.height / 2f), alpha);
-        // no accent wash over the capsule: it is plain liquid glass, whatever the GUI colour
-
-
-        // the logo shows up only once the bubble has cleared the capsule's text
-        float logoAlpha = Math.clamp((bubbleProgress - 0.7f) / 0.3f, 0f, 1f);
-        if (logoAlpha > 0f)
-            BkMusicUi.icon(ctx, thunder.hack.utility.render.GombalLogo.texture(ctx, 11f), x + 7.5f - 19f * bubbleProgress - 5.5f, y + size.height / 2f - 5.5f, 11f,
-                    alpha(WHITE, 255f * logoAlpha * alpha));
-
-        for (Status s : statuses) s.animation.update(status == s ? 1f : 0f);
-
-        var m = ctx.getMatrices();
-        m.pushMatrix();
-        m.translate(0f, dockTop);
-        Render2DEngine.addWindow(ctx, x, 0f, x + size.width, size.height, 1.0);
-        try {
-            if (status.animation.get() == 1f) {
-                status.draw(ctx, 1f);
+        float targetW = IDLE_W, targetH = IDLE_H;
+        if (current != null) {
+            if (current.kind() == Kind.PVP) {
+                // BK's PVP card is 18 tall: 39 px of icon and gap, the label, then the badge and its ring.
+                float badge = Math.max(20f, FontRenderers.sf_medium_mini.getStringWidth(current.subtitle()) + 9f);
+                targetW = 39f + FontRenderers.sf_medium_mini.getStringWidth(current.title()) + badge;
+                targetH = 18f;
+            } else if (current.kind() == Kind.NOTIFICATION || current.kind() == Kind.CONFIG) {
+                // BK's status pills are 15 tall: padding 8, the ring, gap 5, a 1 px divider, gap 5, then the text.
+                // BK's padding 8 + ring 6 + gap 5 + divider 1 + gap 5 + padding 8; ours draws the ring at radius
+                // 2.6 with 1.2 of track, so the same slots come to 35.
+                String line = current.kind() == Kind.CONFIG ? "Config " + current.title() + " Loaded" : current.title();
+                targetW = 35f + FontRenderers.sf_medium_mini.getStringWidth(line);
+                targetH = 15f;
+            } else if (current.kind() == Kind.MUSIC) {
+                // BK's compact width: max(100, 36 + the line), never wider than 170 or the screen allows
+                float text = FontRenderers.sf_medium_mini.getStringWidth(current.title());
+                targetW = Math.min(Math.min(mc.getWindow().getScaledWidth() - 24f, 170f), Math.max(100f, 36f + text));
+                targetH = MUSIC_H;
             } else {
-                for (Status s : statuses) {
-                    if (s.animation.get() > 0f) s.draw(ctx, Math.clamp(s.animation.get(), 0f, 1f));
-                }
+                float textW = Math.max(FontRenderers.sf_bold.getStringWidth(current.title()),
+                        FontRenderers.sf_medium_mini.getStringWidth(current.subtitle()));
+                targetW = 10f + 16f + 10f + textW + 16f;
+                targetH = OPEN_H;
             }
+        }
+
+        // Springs, not eases: the pill stretches to its new size with a little overshoot and settles back - the
+        // liquid feel of the real Dynamic Island - and the content follows once the shape has nearly arrived.
+        w = wSpring.update(targetW, dt);
+        h = hSpring.update(targetH, dt);
+        float arrived = current == null ? 0f : Math.clamp(1f - Math.abs(targetW - w) / Math.max(8f, Math.abs(targetW - IDLE_W)), 0f, 1f);
+        // BK's extended dock replaces the card with the list of statuses, so the card fades out as it opens
+        if (expanded) {
+            targetW = Math.max(IDLE_W, 160f);
+            targetH = Math.max(IDLE_H, 14f + statusRows().size() * 14f);
+        }
+
+        float contentTarget = current != null && !expanded && !switching && arrived > 0.75f && Math.abs(targetH - h) < 5f ? 1f : 0f;
+        // out quicker than in, so a new message is not kept waiting behind the old one
+        contentRising = contentTarget > content;
+        content += (contentTarget - content) * Math.min(1f, dt / (contentRising ? 110f : 55f));
+
+        // BK slides the bubble out with any status that has something to say, but never for the idle dock - and
+        // not over the music chip or the status text, which already run to the pill's right edge.
+        // BK shows the bump for every status but the idle dock; the music and status cards keep their right
+        // padding clear of it, so it can stay exactly as theirs is.
+        bubbleT = bubbleSpring.update(bubble.getValue() && !expanded && drawn != null && content > 0.6f ? 1f : 0f, dt);
+        // the panel opens on its own spring, so the pill grows into it instead of snapping open
+        expandT = expandSpring.update(expanded ? 1f : 0f, dt);
+
+        boolean visible = current != null || content > 0.02f || idle.getValue() || Math.abs(w - IDLE_W) > 1f;
+        // Everything lands on the physical pixel grid: the pill eases through fractional widths, and text or a
+        // skin drawn half a pixel off is resampled into a blur that shimmers while the pill moves.
+        float cx = getPosX() + IDLE_W / 2f;
+        float pw = Render2DEngine.snap(w), ph = Render2DEngine.snap(h);
+        float x = Render2DEngine.snap(cx - pw / 2f), y = Render2DEngine.snap(getPosY());
+        setBounds(getPosX(), getPosY(), IDLE_W, IDLE_H);
+        lastX = x;
+        lastY = y;
+        lastW = pw;
+        lastH = ph;
+        if (!visible) return;
+
+        // A new message lands with a little springy pop: the pill swells and settles in a few quick, damped
+        // wobbles instead of just changing size.
+        var matrices = context.getMatrices();
+        matrices.pushMatrix();
+        float since = showing != null ? now - shownAt : Float.MAX_VALUE;
+        if (since < 900f) {
+            float pop = 1f + 0.07f * (float) (Math.exp(-since / 170.0) * Math.sin(since / 42.0));
+            matrices.translate(x + pw / 2f, y + ph / 2f);
+            matrices.scale(pop, pop);
+            matrices.translate(-(x + pw / 2f), -(y + ph / 2f));
+        }
+        try {
+            drawPill(context, x, y, pw, ph);
         } finally {
-            Render2DEngine.popWindow();
-            m.popMatrix();
+            matrices.popMatrix();
         }
-
-        widthAnim.update(status.width);
-        heightAnim.update(status.height);
-        size.width = widthAnim.get();
-        size.height = heightAnim.get();
-        extendingAnim.update(extended ? 1f : 0f);
-        last = status;
-
-        if (!status.extendable()) extended = false;
-        if (!(mc.currentScreen instanceof ChatScreen) && mc.player != null) extended = false;
     }
 
-    private String clockText;
-    private long clockSecond = Long.MIN_VALUE;
-
-    private String clockText() {
-        long second = Math.floorDiv(System.currentTimeMillis(), 1000L);
-        if (clockText == null || second != clockSecond) {
-            clockSecond = second;
-            LocalTime t = LocalTime.now();
-            clockText = String.format("%02d:%02d", t.getHour(), t.getMinute());
+    private void drawPill(DrawContext context, float x, float y, float pw, float ph) {
+        // BK's dock is a rounded rect at radius 3, not a full capsule - until the bump comes out, when the
+        // capsule grows by the bump's travel and its right end rounds over into the bump itself.
+        float bump = Math.clamp(bubbleT, 0f, 1f);
+        float grow = 19f * bump;
+        float r = 3f + 4.5f * bump;
+        // One pane, not a pane plus a circle: drawn as two shapes the circle slid 4 px clear of the capsule and
+        // read as a second rectangle hanging beside the island.
+        drawShadow(context, x, y, pw + grow, ph, r);
+        // no bump on screen means no bump to click: a stale rect would open the panel from an empty patch
+        bumpW = 0f;
+        // The island is the client's liquid glass, not a flat black plate: the backdrop blurs through it and
+        // the GUI colour tints it, exactly like every other pane of HUD glass.
+        Render2DEngine.drawHudGlass(context, x, y, pw + grow, ph, r, 1f);
+        Render2DEngine.drawRoundSmooth(context, x, y, pw + grow, ph, r, new Color(8, 8, 10, 60));
+        if (bump > 0.001f) {
+            float d = Math.min(15f, ph);
+            float cx = x + pw + grow - d / 2f;
+            bumpX = cx - d / 2f;
+            bumpW = d;
+            // the logo goes over the pill's surface, never under it
+            drawBumpLogo(context, cx, y, ph, bump);
         }
-        return clockText;
-    }
+        drawDockSides(context, x, y, pw, ph);
 
-
-    /* ------------------------------------------------------------------ */
-    /* Input                                                               */
-    /* ------------------------------------------------------------------ */
-
-    /** The cursor in the island's unscaled coordinates (the same space everything above is drawn in). */
-    private float[] localMouse() {
-        float scale = Math.max(0.001f, scaleValue());
-        float mx = (float) mc.mouse.getScaledX(mc.getWindow());
-        float my = (float) mc.mouse.getScaledY(mc.getWindow());
-        float centerX = cx();
-        float centerY = dockTop + size.height / 2f;
-        return new float[]{centerX + (mx - centerX) / scale, centerY + (my - centerY) / scale};
-    }
-
-    private boolean islandHovered() {
-        float[] p = localMouse();
-        return inside(p[0], p[1], cx() - size.width / 2f, dockTop, size.width, size.height);
-    }
-
-    @Override
-    public void onMouse(@NotNull EventMouse event) {
-        super.onMouse(event);
-        // BK resolves the island on release, and only while the cursor is free (chat)
-        if (event.getAction() != GLFW.GLFW_RELEASE || !(mc.currentScreen instanceof ChatScreen)) return;
-        handleClick(event.getButton());
-    }
-
-    private void handleClick(int button) {
-        boolean hovered = islandHovered();
-        Status active = active();
-        if (extended) {
-            if (!hovered) {
-                extended = false;
-                if (mc.currentScreen instanceof ChatScreen) mc.setScreen(null);
-            } else if (active != null) {
-                float[] p = localMouse();
-                active.click(p[0], p[1] - dockTop, button);
-            }
+        if (expandT > 0.01f) {
+            drawExpanded(context, x, y, pw, ph);
             return;
         }
-        if (!hovered || active == null || !active.extendable()) return;
-        extended = true;
-    }
-
-    /* ------------------------------------------------------------------ */
-    /* Feeds: module toggles, kills, totem pops                            */
-    /* ------------------------------------------------------------------ */
-
-    private static final long CREDIT_MS = 5000L;
-    private PlayerEntity lastHit;
-    private long lastHitAt;
-    private final java.util.Set<Integer> reportedDeaths = new java.util.HashSet<>();
-
-    /** Called by {@link Module} when a module is switched on or off by hand. BK: "Name enabled/disabled", 1 s. */
-    public void onToggle(Module module, boolean on) {
-        if (!isEnabled() || !modules.getValue() || module == this) return;
-        notify(on ? NotificationType.SUCCESS : NotificationType.ERROR,
-                module.getName().replace(" ", "") + (on ? " włączony" : " wyłączony"), 1000L);
-    }
-
-    @EventHandler
-    public void onAttack(EventAttack e) {
-        Entity target = e.getEntity();
-        if (target instanceof PlayerEntity p && p != mc.player && p.getHealth() > 0 && realPlayer(p)) {
-            lastHit = p;
-            lastHitAt = System.currentTimeMillis();
+        if (drawn == null || content <= 0.02f) return;
+        if (drawn.kind() == Kind.PVP) {
+            drawPvpCard(context, x, y, pw, ph);
+            return;
         }
+        if (drawn.kind() == Kind.NOTIFICATION || drawn.kind() == Kind.CONFIG) {
+            drawStatusLine(context, x, y, ph);
+            return;
+        }
+        if (drawn.kind() == Kind.MUSIC) {
+            drawMusic(context, x, y, pw, ph);
+            return;
+        }
+        // The text scrolls like a ticker: a new message rises in from below, an old one rises out the top. The
+        // subtitle trails the title by a beat, so the two lines arrive one after the other, not as one block.
+        float title = smooth(content);
+        float sub = smooth(Math.clamp((content - 0.3f) / 0.7f, 0f, 1f));
+        float dir = contentRising ? 1f : -1f;
+        int a = Math.round(255 * title);
+
+        // the icon pops: grows in past full size and settles
+        float iconPop = 0.6f + 0.4f * easeOutBack(Math.clamp(content * 1.15f, 0f, 1f));
+        var m = context.getMatrices();
+        float icx = Render2DEngine.snap(x + 10f + 8f), icy = Render2DEngine.snap(y + ph / 2f);
+        m.pushMatrix();
+        m.translate(icx, icy);
+        m.scale(iconPop, iconPop);
+        m.translate(-icx, -icy);
+        drawIcon(context, drawn, icx, icy, a);
+        m.popMatrix();
+
+        float tx = Render2DEngine.snap(x + 10f + 16f + 8f);
+        FontRenderers.sf_bold.drawString(context, drawn.title(), tx, Render2DEngine.snap(y + 8f + (1f - title) * 6f * dir),
+                new Color(255, 255, 255, a).getRGB());
+        int sa = Math.round(255 * sub * 0.9f);
+        if (sa > 4)
+            FontRenderers.sf_medium_mini.drawString(context, drawn.subtitle(), tx, Render2DEngine.snap(y + 20f + (1f - sub) * 6f * dir),
+                    Render2DEngine.injectAlpha(drawn.accent(), sa).getRGB());
     }
 
-    private boolean mine(PlayerEntity p) {
-        return lastHit != null && p.getId() == lastHit.getId() && System.currentTimeMillis() - lastHitAt <= CREDIT_MS;
+    private static float smooth(float t) {
+        return t * t * (3f - 2f * t);
     }
 
-    /** A real player, not a server NPC: a valid name and a tab-list entry. */
-    private static boolean realPlayer(PlayerEntity p) {
-        String name = p.getName().getString();
-        if (!name.matches("[A-Za-z0-9_]{3,16}")) return false;
+    /** BK's ping thresholds: a bar lights up while the latency is under it. */
+    private static final int[] PING_BARS = {450, 300, 150, 75};
+
+    /**
+     * BK's dock, around the capsule: the clock on the left and the connection bars on the right. Their dock keeps
+     * these outside the pill so the pill itself stays about the event; ours does the same now.
+     */
+    private void drawDockSides(DrawContext context, float x, float y, float pw, float ph) {
+        if (mc.player == null) return;
+        float cy = Render2DEngine.snap(y + ph / 2f);
+
+        if (clock.getValue()) {
+            String time = java.time.LocalTime.now()
+                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+            float tw = FontRenderers.sf_medium_mini.getStringWidth(time);
+            FontRenderers.sf_medium_mini.drawString(context, time, Render2DEngine.snap(x - tw - 4f),
+                    Render2DEngine.snap(y + 5f), new Color(255, 255, 255, 190).getRGB());
+        }
+
+        if (!connection.getValue() || mc.isInSingleplayer()) return;
         var handler = mc.getNetworkHandler();
-        return handler == null || handler.getPlayerListEntry(p.getUuid()) != null;
-    }
+        if (handler == null) return;
+        var entry = handler.getPlayerListEntry(mc.player.getUuid());
+        if (entry == null) return;
+        int ping = entry.getLatency();
 
-    @EventHandler
-    public void onDeath(EventDeath e) {
-        PlayerEntity p = e.getPlayer();
-        if (p == null || p == mc.player || !reportedDeaths.add(p.getId())) return;
-        boolean yours = mine(p) && realPlayer(p);
-        if (yours) lastHit = null;
-        if (!kills.getValue() || !yours) return;
-        notify(NotificationType.ERROR, "Zabiłeś " + p.getName().getString(), 2500L);
-    }
-
-    @EventHandler
-    public void onPop(TotemPopEvent e) {
-        PlayerEntity p = e.getEntity();
-        if (!pops.getValue() || p == null || p == mc.player || !realPlayer(p)) return;
-        boolean yours = mine(p);
-        if (onlyMine.getValue() && !yours) return;
-        String count = e.getPops() > 1 ? " #" + e.getPops() : "";
-        notify(NotificationType.INFO, p.getName().getString() + " popnął totem" + count, 2500L);
-    }
-
-    private void forgetRevivedPlayers() {
-        if (mc.world == null || reportedDeaths.isEmpty()) return;
-        reportedDeaths.removeIf(id -> {
-            Entity ent = mc.world.getEntityById(id);
-            return ent == null || (ent instanceof PlayerEntity pl && pl.getHealth() > 0);
-        });
-    }
-
-    /* ------------------------------------------------------------------ */
-    /* Drawing helpers                                                     */
-    /* ------------------------------------------------------------------ */
-
-    private static Color accent() {
-        return BkMusicUi.accent();
+        // The bars ride on the bubble: as it slides out they go with it, exactly like BK's bubbleOffset.
+        float connectionX = x + pw + 19f * Math.clamp(bubbleT, 0f, 1f);
+        float baseX = connectionX + 4f;
+        // BK's showPing: hovering the latency reveals "NN ms", and the bars step right to make room for it.
+        pingT = pingSpring.update(Render2DEngine.isHovered(mouseX(), mouseY(), baseX, y + 5f, 12.8f, 7f) ? 1f : 0f, dtMs);
+        float reveal = Math.clamp(pingT, 0f, 1f);
+        if (reveal > 0.01f) {
+            FontRenderers.sf_medium_mini.drawString(context, ping + " ms",
+                    Render2DEngine.snap(baseX + 4f * reveal), Render2DEngine.snap(y + 5f),
+                    new Color(255, 255, 255, Math.round(200 * reveal)).getRGB());
+        }
+        // BK's bars: 2 px wide, stepping up to the right every 2.7 px, sitting on the dock's baseline.
+        for (int i = 0; i < PING_BARS.length; i++) {
+            float barH = 3f + i;
+            boolean lit = ping < PING_BARS[i];
+            int alpha = Math.round((lit ? 200 : 48) * (1f - reveal));
+            if (alpha <= 0) continue;
+            Render2DEngine.drawRound(context, Render2DEngine.snap(baseX + 5f + i * 2.7f + 4f * reveal),
+                    Render2DEngine.snap(y + 8f - i), 2f, barH, 0.1f, new Color(255, 255, 255, alpha));
+        }
     }
 
     /**
-     * How lit each word of the sung line is right now, 0..1. The line's real length (to the next line) is shared
-     * out by syllables; a word lights up as it is reached and fades back as the next takes over, both over 160 ms,
-     * so the light glides along the line instead of jumping.
+     * BK's liquid bubble: a 15 px rounded bump on the capsule's right edge, pushed 19 px out as it opens, with the
+     * client's logo fading in over the last 30% of the travel. Drawn before the pill so the capsule covers where
+     * the two meet - one surface, not two touching discs.
      */
-    private static float[] karaokeWeights(String[] words, Lyrics.Track track, int index, long positionMs) {
-        var lines = track.lines();
-        long start = lines.get(index).atMs();
-        long end = index + 1 < lines.size() ? lines.get(index + 1).atMs() : start + 4000L;
-        // the last stretch of a line is usually a held note or a breath: words are spread over 90% of it
-        float span = Math.max(300f, (end - start) * 0.9f);
-        int total = 0;
-        int[] syl = new int[words.length];
-        for (int i = 0; i < words.length; i++) total += syl[i] = thunder.hack.features.modules.render.LyricsText.syllables(words[i]);
-        float[] out = new float[words.length];
-        float t = positionMs - start, at = 0f;
-        for (int i = 0; i < words.length; i++) {
-            float ws = span * at / Math.max(1, total);
-            at += syl[i];
-            float we = i == words.length - 1 ? Float.MAX_VALUE : span * at / Math.max(1, total);
-            out[i] = smooth(ws - 80f, ws + 80f, t) * (1f - smooth(we - 80f, we + 80f, t));
+    /**
+     * The client's logo in the bump, drawn over the finished cylinder - the bump is the capsule's rounded end, so
+     * the logo sits centred in that end and fades in over the last 30% of the travel.
+     */
+    private void drawBumpLogo(DrawContext context, float cx, float y, float ph, float bump) {
+        float logo = Math.clamp((bump - 0.7f) / 0.3f, 0f, 1f);
+        if (logo <= 0.01f) return;
+
+        float size = 11f;
+        Render2DEngine.renderTexture(context, thunder.hack.utility.render.TextureStorage.miniLogo,
+                Render2DEngine.snap(cx - size / 2f), Render2DEngine.snap(y + ph / 2f - size / 2f), size, size,
+                0, 0, 128, 128, 128, 128, new Color(255, 255, 255, Math.round(255 * logo)));
+    }
+
+    /**
+     * BK's PVPStatus: the crossing swords, "PVP Mode", the seconds in a rounded badge and the ring running down at
+     * the card's right edge.
+     */
+    private void drawPvpCard(DrawContext context, float x, float y, float pw, float ph) {
+        float fade = smooth(content);
+        int a = Math.round(255 * fade);
+        if (a <= 4) return;
+
+        Color danger = drawn.accent();
+        float cy = Render2DEngine.snap(y + ph / 2f);
+
+        // the category icon: BK's 8 px combat sprite, drawn here as two crossing blades
+        float cx = Render2DEngine.snap(x + 10f), s = 3.2f;
+        int ink = Render2DEngine.injectAlpha(danger, a).getRGB();
+        Render2DEngine.drawThickLine(context, cx - s, cy + s, cx + s, cy - s, ink, 1.5f);
+        Render2DEngine.drawThickLine(context, cx + s, cy + s, cx - s, cy - s, ink, 1.5f);
+
+        var font = FontRenderers.sf_medium_mini;
+        float fontH = font.getFontHeight("A");
+        font.drawString(context, drawn.title(), Render2DEngine.snap(x + 19f), Render2DEngine.snap(cy - fontH / 2f),
+                new Color(255, 255, 255, a).getRGB());
+
+        String timer = drawn.subtitle();
+        float badgeW = Math.max(20f, font.getStringWidth(timer) + 9f);
+        float badgeX = Render2DEngine.snap(x + pw - badgeW - 16f);
+        float badgeY = Render2DEngine.snap(y + 3f);
+        Render2DEngine.drawRoundSmooth(context, badgeX, badgeY, badgeW, 12f, 4f,
+                Render2DEngine.injectAlpha(danger, Math.round(30 * fade)));
+        font.drawString(context, timer, Render2DEngine.snap(badgeX + (badgeW - font.getStringWidth(timer)) / 2f),
+                Render2DEngine.snap(badgeY + (12f - fontH) / 2f), Render2DEngine.injectAlpha(danger, a).getRGB());
+
+        drawRing(context, Render2DEngine.snap(x + pw - 7f), cy, 2.6f, statusProgress(), danger, fade);
+    }
+
+    /** BK's RingRenderer.progress: a dim track with the arc drawn over it, dot by dot. */
+    private static void drawRing(DrawContext context, float cx, float cy, float r, float progress, Color colour,
+                                 float fade) {
+        Render2DEngine.drawRoundSmooth(context, cx - r - 1.2f, cy - r - 1.2f, (r + 1.2f) * 2f, (r + 1.2f) * 2f,
+                r + 1.2f, Render2DEngine.injectAlpha(colour, Math.round(38 * fade)));
+        int segments = 20;
+        int lit = Math.round(Math.clamp(progress, 0f, 1f) * segments);
+        for (int i = 0; i < lit; i++) {
+            double angle = -Math.PI / 2 + (Math.PI * 2) * (i / (double) segments);
+            float px = cx + (float) Math.cos(angle) * r;
+            float py = cy + (float) Math.sin(angle) * r;
+            Render2DEngine.drawRoundSmooth(context, px - 0.65f, py - 0.65f, 1.3f, 1.3f, 0.65f,
+                    Render2DEngine.injectAlpha(colour, Math.round(255 * fade)));
         }
-        return out;
     }
 
-    private static float smooth(float a, float b, float x) {
-        float k = Math.clamp((x - a) / (b - a), 0f, 1f);
-        return k * k * (3f - 2f * k);
+    /** The cursor in GUI pixels - what the ping label's hover test and the panel's rows are measured against. */
+    private static float mouseX() {
+        return (float) mc.mouse.getScaledX(mc.getWindow());
     }
 
-    private static Color mix(Color a, Color b, float t) {
-        t = Math.clamp(t, 0f, 1f);
-        return new Color(Math.round(a.getRed() + (b.getRed() - a.getRed()) * t), Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * t),
-                Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * t), a.getAlpha());
+    private static float mouseY() {
+        return (float) mc.mouse.getScaledY(mc.getWindow());
     }
 
-    private static Color alpha(Color c, float a255) {
-        return new Color(c.getRed(), c.getGreen(), c.getBlue(), Math.max(0, Math.min(255, Math.round(a255))));
+    /** A soft drop shadow: many thin feathered rings, so it fades out evenly instead of in visible steps. */
+    private static void drawShadow(DrawContext context, float x, float y, float w, float h, float r) {
+        int rings = 10;
+        float spread = 7f;
+        for (int i = rings; i >= 1; i--) {
+            float g = spread * i / rings;
+            float t = 1f - i / (float) (rings + 1);
+            int alpha = Math.round(26f * t * t);
+            if (alpha <= 0) continue;
+            Render2DEngine.drawRoundSmooth(context, x - g, y - g + 1.5f, w + g * 2f, h + g * 2f, r + g, new Color(0, 0, 0, alpha));
+        }
     }
 
-    /** BK's MSDF font height (size * 0.7). */
-    private static float textHeight(float size) {
-        return size * 0.7f;
+    /* ------------------------------------------------------------------ */
+    /* Icons                                                               */
+    /* ------------------------------------------------------------------ */
+
+    /** The player's skin from the tab list, or null once they have left (the drawn icon is used instead). */
+    private static net.minecraft.util.Identifier skinOf(java.util.UUID uuid) {
+        var handler = mc.getNetworkHandler();
+        if (handler == null) return null;
+        var entry = handler.getPlayerListEntry(uuid);
+        return entry == null ? null : entry.getSkinTextures().body().texturePath();
     }
 
-    private static void text(DrawContext ctx, FontRenderer font, String s, float x, float y, Color c) {
-        if (s == null || s.isEmpty() || c.getAlpha() <= 2) return;
-        font.drawString(ctx, s, x, y, c.getRGB());
+    /**
+     * The event's icon, centred on (cx, cy): a round chip in the event's colour with a white glyph drawn from
+     * shapes - crossed swords for a fight or a kill, a totem figure for a pop, a switch for a module. Drawn,
+     * not item sprites, so it stays sharp at any GUI scale and matches the rest of the pill.
+     */
+    /** Overshoots a little past 1 before settling - the snap of a switch. */
+    private static float easeOutBack(float t) {
+        float c1 = 1.70158f, c3 = c1 + 1f, u = t - 1f;
+        return 1f + c3 * u * u * u + c1 * u * u;
     }
 
-    /** BK's drawFadeoutText: text that runs past {@code maxWidth} fades out over its last stretch instead of clipping hard. */
-    private static void fadeText(DrawContext ctx, FontRenderer font, String s, float x, float y, Color c, float maxWidth, float fadeFrom) {
-        if (s == null || s.isEmpty() || c.getAlpha() <= 2) return;
-        if (font.getStringWidth(s) <= maxWidth) {
-            font.drawString(ctx, s, x, y, c.getRGB());
+    private void drawIcon(DrawContext context, Message m, float cx, float cy, int a) {
+        float r = 8f;
+        Color accent = m.accent();
+
+        // a fight, a kill or a pop shows the other player's face: a thin ring in the event's colour, then the
+        // skin's face with its hat layer on top - the same two regions PlayerHead draws
+        net.minecraft.util.Identifier skin = m.who() != null ? skinOf(m.who()) : null;
+        if (skin != null && a > 150) {
+            Render2DEngine.drawRoundSmooth(context, cx - r - 1f, cy - r - 1f, r * 2f + 2f, r * 2f + 2f, 4f,
+                    Render2DEngine.injectAlpha(accent, a));
+            // an 8x8 face blown up to 16: linear filtering smears it, nearest keeps the pixels crisp
+            thunder.hack.utility.render.GuiRender.preferNearest(skin);
+            float s = r * 2f;
+            Render2DEngine.renderTexture(context, skin, cx - r, cy - r, s, s, 8, 8, 8, 8, 64, 64);
+            Render2DEngine.renderTexture(context, skin, cx - r, cy - r, s, s, 40, 8, 8, 8, 64, 64);
             return;
         }
-        float start = maxWidth * fadeFrom;
-        float cursor = 0f;
-        for (int i = 0; i < s.length(); ) {
-            int cp = s.codePointAt(i);
-            String ch = new String(Character.toChars(cp));
-            float w = font.getStringWidth(ch);
-            if (cursor + w > maxWidth) break;
-            float mid = cursor + w / 2f;
-            float f = mid <= start ? 1f : Math.max(0f, 1f - (mid - start) / Math.max(1f, maxWidth - start));
-            if (f > 0.01f) font.drawString(ctx, ch, x + cursor, y, alpha(c, c.getAlpha() * f).getRGB());
-            cursor += w;
-            i += Character.charCount(cp);
-        }
-    }
 
-    /** BK's RingRenderer.progress: a full track ring, then the filled arc from the top, clockwise. */
-    private static void ring(DrawContext ctx, float cx, float cy, float radius, float thickness, float progress, Color track, Color fill) {
-        arc(ctx, cx, cy, radius, thickness, 0f, 360f, track);
-        float p = Math.max(0f, Math.min(1f, progress));
-        if (p > 0f) arc(ctx, cx, cy, radius, thickness, 0f, 360f * p, fill);
-    }
 
-    private static void arc(DrawContext ctx, float cx, float cy, float radius, float thickness, float start, float sweep, Color color) {
-        if (radius <= 0 || thickness <= 0 || sweep <= 0 || color.getAlpha() <= 0) return;
-        thickness = Math.min(thickness, radius);
-        float outer = radius, inner = radius - thickness;
-        int segments = Math.max(6, Math.round(sweep / 360f * 48f));
-        int argb = color.getRGB();
-        var pose = GuiRender.pose(ctx);
-        GuiRender.quads(ctx, Render2DEngine.currentClip(), vc -> {
-            for (int i = 0; i < segments; i++) {
-                double a0 = Math.toRadians(start - 90f + sweep * i / segments);
-                double a1 = Math.toRadians(start - 90f + sweep * (i + 1) / segments);
-                float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0), c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
-                GuiRender.quad(vc, pose,
-                        cx + c0 * outer, cy + s0 * outer,
-                        cx + c0 * inner, cy + s0 * inner,
-                        cx + c1 * inner, cy + s1 * inner,
-                        cx + c1 * outer, cy + s1 * outer,
-                        argb, argb, argb, argb);
+        Render2DEngine.drawRoundSmooth(context, cx - r, cy - r, r * 2f, r * 2f, r, Render2DEngine.injectAlpha(accent, Math.round(a * 0.28f)));
+        Color ink = new Color(255, 255, 255, a);
+        int inkRgb = ink.getRGB();
+
+        switch (m.kind()) {
+            case NOTIFICATION, CONFIG, PVP -> {
+                // these cards draw their own indicator, no chip
             }
-        });
-    }
+            case KILL, FIGHT -> {
+                // two blades crossing, each with a short guard near its hilt
+                float s = 4.6f;
+                Render2DEngine.drawThickLine(context, cx - s, cy + s, cx + s, cy - s, inkRgb, 1.6f);
+                Render2DEngine.drawThickLine(context, cx + s, cy + s, cx - s, cy - s, inkRgb, 1.6f);
+                float g = 1.8f, hx = cx - s * 0.55f, hy = cy + s * 0.55f;
+                Render2DEngine.drawThickLine(context, hx - g, hy - g, hx + g, hy + g, inkRgb, 1.4f);
+                hx = cx + s * 0.55f;
+                Render2DEngine.drawThickLine(context, hx - g, hy + g, hx + g, hy - g, inkRgb, 1.4f);
+                if (m.kind() == Kind.KILL) {
+                    // a small spark at the crossing marks the finished fight
+                    Render2DEngine.drawRoundSmooth(context, cx - 1.6f, cy - 1.6f, 3.2f, 3.2f, 1.6f, accent);
+                }
+            }
+            case POP -> {
+                // totem figure: head, body, outstretched wings
+                Render2DEngine.drawRoundSmooth(context, cx - 2.2f, cy - 5.6f, 4.4f, 4.4f, 2.2f, ink);
+                Render2DEngine.drawRoundSmooth(context, cx - 2.4f, cy - 1.2f, 4.8f, 6.6f, 1.6f, ink);
+                Render2DEngine.drawThickLine(context, cx - 2.4f, cy + 0.2f, cx - 5.6f, cy - 2.4f, inkRgb, 1.5f);
+                Render2DEngine.drawThickLine(context, cx + 2.4f, cy + 0.2f, cx + 5.6f, cy - 2.4f, inkRgb, 1.5f);
+            }
+            case ON, OFF -> {
+                // A little switch that actually flips: it shows up in its old position, then the knob springs
+                // across (overshooting a touch) while the track fades to its new colour and a ring ripples out.
+                boolean on = m.kind() == Kind.ON;
+                // timed from when this message took the pill, so the flip plays while it is on show
+                long t = System.currentTimeMillis() - drawnAt - 120L;
+                float flip = easeOutBack(Math.clamp((t - 140f) / 340f, 0f, 1f));
+                float state = on ? flip : 1f - flip;          // 0 = off, 1 = on, may overshoot slightly
 
-    private static boolean inside(float mx, float my, float x, float y, float w, float h) {
-        return mx >= x && mx <= x + w && my >= y && my <= y + h;
-    }
+                if (t > 140 && t < 700) {
+                    float u = (t - 140f) / 560f;
+                    float rr = r * (0.7f + 1.1f * u);
+                    Render2DEngine.drawRoundSmooth(context, cx - rr, cy - rr, rr * 2f, rr * 2f, rr,
+                            Render2DEngine.injectAlpha(accent, Math.round(a * 0.35f * (1f - u) * (1f - u))));
+                }
 
-    private static float lerp(float a, float b, float t) {
-        return a + (b - a) * t;
+                float tw = 10f, th = 5.6f;
+                Color offTrack = new Color(255, 255, 255, Math.round(a * 0.35f));
+                Color onTrack = Render2DEngine.injectAlpha(accent, a);
+                Render2DEngine.drawRoundSmooth(context, cx - tw / 2f, cy - th / 2f, tw, th, th / 2f,
+                        Render2DEngine.interpolateColorC(offTrack, onTrack, Math.clamp(state, 0f, 1f)));
+                float knob = th - 1.6f;
+                float kOff = cx - tw / 2f + 0.8f, kOn = cx + tw / 2f - knob - 0.8f;
+                float kx = kOff + (kOn - kOff) * state;
+                // the knob stretches a little while it travels, like a drop of liquid
+                float stretch = 1f + 0.45f * (float) Math.sin(Math.PI * Math.clamp(flip, 0f, 1f));
+                float kw = knob * stretch;
+                Render2DEngine.drawRoundSmooth(context, kx - (kw - knob) / 2f, cy - knob / 2f, kw, knob, knob / 2f, ink);
+            }
+        }
     }
 }
