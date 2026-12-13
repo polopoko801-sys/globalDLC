@@ -91,7 +91,6 @@ final class RockstarRender {
         // The client's one glass, not a second recipe: the same pane the ClickGUI cards, the music widget and
         // the AutoMarket window draw, so the HUD panels cannot drift away from the rest of the interface.
         Render2DEngine.drawHudGlass(context, x, y, width, height, radius, 1f);
-        Render2DEngine.drawGlassRim(context, x, y, width, height, radius, 1f, 0.45f);
         // a whisker of the GUI colour along the top, which is what made these panels feel like Rockstar's
         if (tint != null) {
             Render2DEngine.horizontalGradient(context, x + radius, y, x + width / 2f, y + 0.6f, withAlpha(tint.brighter(), 0), withAlpha(tint.brighter(), 90));

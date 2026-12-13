@@ -27,6 +27,12 @@ public abstract class MixinCosmeticPlayerRenderer {
             ci.cancel();
     }
 
+    /** Emotki: poza liczona teraz (także dla podglądów w GUI, które rysują się później) jedzie razem ze stanem. */
+    @Inject(method = "updateRenderState(Lnet/minecraft/entity/PlayerLikeEntity;Lnet/minecraft/client/render/entity/state/PlayerEntityRenderState;F)V", at = @At("TAIL"))
+    private void gombal$emotePose(net.minecraft.entity.PlayerLikeEntity entity, net.minecraft.client.render.entity.state.PlayerEntityRenderState state, float tickProgress, CallbackInfo ci) {
+        ((thunder.hack.features.emotes.IEmoteState) state).gombal$setEmotePose(thunder.hack.features.emotes.EmoteManager.poseFor(entity));
+    }
+
     @Inject(method = "<init>", at = @At("TAIL"))
     private void gombal$cosmetics(CallbackInfo ci) {
         ((ILivingEntityRendererFeatures) (Object) this).gombal$addFeature(new CosmeticFeatureRenderer((PlayerEntityRenderer<?>) (Object) this));

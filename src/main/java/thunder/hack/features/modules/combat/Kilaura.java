@@ -82,6 +82,8 @@ public class Kilaura extends Module {
 
     /** The running aura of the two sharing this engine: MaceAura when it is on, Kilaura otherwise. */
     public static Kilaura active() {
+        var komar = thunder.hack.core.manager.client.ModuleManager.komar;
+        if (komar != null && komar.aura.isEnabled()) return komar.aura;
         var mace = thunder.hack.core.manager.client.ModuleManager.maceAura;
         return mace != null && mace.isEnabled() ? mace : thunder.hack.core.manager.client.ModuleManager.kilaura;
     }
@@ -176,7 +178,7 @@ public class Kilaura extends Module {
     public final Setting<Float> oldPvpSystemDelayMax = new Setting<>("Max APS", 13.0f, 1.0f, 20.0f, v -> clickMode.getValue() == ClickMode.V1_8).addToGroup(gAttack);
     public final Setting<Boolean> tpsSync = new Setting<>("TPS Sync", false).addToGroup(gAttack);
     public final Setting<Float> hitChance = new Setting<>("HitChance", 100.0f, 1.0f, 100.0f).addToGroup(gAttack);
-    /** Master switch: Kilaura never changes your hotbar slot (blocks Auto Weapon and the Shield Breaker axe swap). */
+    /** Kilaura nie zmienia slotu (blokuje Auto Weapon); Shield Breaker, jeśli włączony, i tak bierze siekierę. */
     public final Setting<Boolean> noSlotSwitch = new Setting<>("No Slot Switch", true).addToGroup(gAttack);
     public final Setting<Boolean> autoWeapon = new Setting<>("Auto Weapon", false, v -> !noSlotSwitch.getValue()).addToGroup(gAttack);
     public final Setting<Boolean> weaponOnly = new Setting<>("Weapon Only", false).addToGroup(gAttack);
@@ -274,7 +276,6 @@ public class Kilaura extends Module {
     private boolean isBlocking;
     private double circleAnim;
     private boolean canDown;
-    private int changeSlotCounter;
     public static int critCounter;
     public static int shieldHitCounter;
     public static boolean canDo;
@@ -340,6 +341,9 @@ public class Kilaura extends Module {
         // Kilaura and MaceAura share one engine (and its static target / rotation state): only one runs at a time
         for (Module other : new Module[]{thunder.hack.core.manager.client.ModuleManager.kilaura, thunder.hack.core.manager.client.ModuleManager.maceAura})
             if (other != null && other != this && other.isEnabled()) other.disable();
+        // your Kilaura / MaceAura takes over from Komar's own aura (they share the engine's static state)
+        var komar = thunder.hack.core.manager.client.ModuleManager.komar;
+        if (komar != null && this != komar.aura) komar.stopAura();
         circleAnim = 0.0;
         lastMS = System.currentTimeMillis();
         progress = 0f;
@@ -550,13 +554,15 @@ public class Kilaura extends Module {
                 return;
             if (isActiveItemStackBlocking(target, 5) && target.isBlocking() && target.isUsingItem()
                     && (target.getOffHandStack().isOf(Items.SHIELD) || target.getMainHandStack().isOf(Items.SHIELD))
-                    && shieldBlockCheck.getValue() && isAimAtMe(target, 85.0f))
+                    && shieldBlockCheck.getValue() && isAimAtMe(target, 85.0f)
+                    && !(target == shieldGraceTarget && System.currentTimeMillis() < shieldGraceUntil))
                 return;
         } else if (autoDisable.getValue()) {
             toggle();
             Managers.NOTIFICATION.publicity("KillAura", "KillAura was disabled because of Death!", 3, Notification.Type.INFO);
         }
         if (target == null) return;
+        if (shieldBreakActive()) return; // tarczę zbija onPreMotion siekierą
         // Auto Weapon only arms you when you are holding something that is not a weapon - a sword (or axe, mace,
         // trident) already in hand is never swapped for whatever hits a little harder
         if (shouldSwitchWeapon()) {
@@ -668,50 +674,69 @@ public class Kilaura extends Module {
         }
     }
 
-    /** onPreMotion(EventPreMotion): the shield breaker. */
+    /**
+     * Po uderzeniu siekierą tarcza jest już zbita na serwerze, ale u nas cel opuszcza ją dopiero po pingu.
+     * Do tej chwili traktujemy ją jako zbitą: bez tego Shield Breaker bił siekierą co tick, a każde takie
+     * uderzenie resetowało cooldown - stąd opóźnienie, zanim Smart Crits zaczynało krytować mieczem.
+     */
+    private long shieldGraceUntil;
+    private LivingEntity shieldGraceTarget;
+
+    /** Czy cel właśnie trzyma podniesioną tarczę od naszej strony - wtedy bije Shield Breaker, a nie zwykła aura. */
+    private boolean shieldBreakActive() {
+        if (!shieldBreaker.getValue() || target == null || mc.player == null || !doesHotbarHaveAxe()) return false;
+        if (!target.isUsingItem() || !target.getActiveItem().isOf(Items.SHIELD)) return false;
+        if (target == shieldGraceTarget && System.currentTimeMillis() < shieldGraceUntil) return false;
+        // ile ticków już trzyma tarczę (vanilla zaczyna blokować po 5, isBlocking() to uwzględnia)
+        int held = target.getActiveItem().getMaxUseTime(target) - target.getItemUseTimeLeft();
+        if (!target.isBlocking() && held < (int) (float) shieldBlockTicks.getValue()) return false;
+        // tarcza zasłania tylko przód - z tyłu i tak wchodzi zwykłe uderzenie
+        float facing = MathHelper.wrapDegrees(target.getHeadYaw());
+        return Math.abs(MathHelper.wrapDegrees(getYawToEntity(target, mc.player) - facing)) <= Math.max(breakRadius.getValue(), 90f);
+    }
+
+    /**
+     * Shield Breaker: cel zasłania się tarczą -> w jednym ticku przełącz na siekierę, uderz i wróć na poprzedni
+     * slot (siekiera wyłącza tarczę na 5 s). Powrót w tym samym ticku nie dokłada resetu cooldownu za zmianę
+     * przedmiotu, więc miecz ładuje się od razu po tym jednym uderzeniu i Smart Crits łapie najbliższy spadek.
+     * Działa niezależnie od „No Slot Switch”.
+     */
     private void onPreMotion() {
-        if (target == null) return;
-        if (!doesHotbarHaveAxe()) return;
-        if (noSlotSwitch.getValue() || autoWeapon.getValue()) return;
-        if (shieldBreaker.getValue() && (target.getOffHandStack().isOf(Items.SHIELD) || target.getMainHandStack().isOf(Items.SHIELD))) {
-            if (target.isBlocking() && target.isUsingItem() && isActiveItemStackBlocking(target, (int) (float) shieldBlockTicks.getValue())) {
-                RotationMode mode = rotationMode.getValue();
-                boolean packetLike = mode == RotationMode.Packet || mode == RotationMode.Sunrise || mode == RotationMode.ReallyWorld || mode == RotationMode.AAC;
-                float yaw = packetLike ? packetYaw : mc.player.getYaw();
-                float pitch = packetLike ? packetPitch : mc.player.getPitch();
-                if (!isLookingAtEntity(yaw, pitch, 0.06f, 0.06f, 0.06f, target, range.getValue() + preAimRange.getValue()) && mode != RotationMode.None)
-                    return;
-                if (isAimAtMe(target, breakRadius.getValue())) {
-                    if (setRotations.getValue()) {
-                        float[] rots = getRotationsCustom(target, Float.MAX_VALUE, mode != RotationMode.Sunrise);
-                        applyLateRotation(rots[0], rots[1]);
-                    }
-                    if (mc.player.getInventory().getSelectedSlot() != getAxe()) {
-                        mc.player.getInventory().setSelectedSlot(getAxe());
-                        sendPacket(new UpdateSelectedSlotC2SPacket(mc.player.getInventory().getSelectedSlot()));
-                    }
-                    if (mc.player.getInventory().getSelectedSlot() == getAxe()) {
-                        if (shieldBreakerTimer.passedMs((long) (float) breakerDelay.getValue())) {
-                            isBreaked = true;
-                            mc.interactionManager.attackEntity(mc.player, target);
-                            mc.player.swingHand(Hand.MAIN_HAND);
-                            mc.player.resetTicksSinceLastAttack();
-                            shieldBreakerTimer.reset();
-                        }
-                        changeSlotCounter = -1;
-                    } else {
-                        changeSlotCounter = 0;
-                    }
-                }
-            } else if (!(mc.player.getInventory().getSelectedSlot() == getSwordAtHotbar() || changeSlotCounter != -1 || getSwordAtHotbar() == -1
-                    || target.isBlocking() && target.isUsingItem() && isActiveItemStackBlocking(target, 2))) {
-                mc.player.getInventory().setSelectedSlot(getSwordAtHotbar());
-                sendPacket(new UpdateSelectedSlotC2SPacket(mc.player.getInventory().getSelectedSlot()));
-                changeSlotCounter = 0;
-                Managers.NOTIFICATION.publicity(Formatting.GREEN + "Shield-Breaker", Formatting.RESET + "Successfully destroyed " + target.getName().getString() + " shield", 2, Notification.Type.SUCCESS);
+        if (mc.player == null) return;
+        if (!shieldBreakActive()) {
+            if (isBreaked && target != null && !(target.isUsingItem() && target.getActiveItem().isOf(Items.SHIELD))) {
+                Managers.NOTIFICATION.publicity(Formatting.GREEN + "Shield-Breaker", Formatting.RESET + "Zbito tarczę " + target.getName().getString(), 2, Notification.Type.SUCCESS);
                 isBreaked = false;
             }
+            return;
         }
+        if (!shieldBreakerTimer.passedMs((long) (float) breakerDelay.getValue())) return;
+        RotationMode mode = rotationMode.getValue();
+        boolean packetLike = mode == RotationMode.Packet || mode == RotationMode.Sunrise || mode == RotationMode.ReallyWorld || mode == RotationMode.AAC;
+        float yaw = packetLike ? packetYaw : mc.player.getYaw();
+        float pitch = packetLike ? packetPitch : mc.player.getPitch();
+        boolean looking = mode == RotationMode.None
+                || isLookingAtEntity(yaw, pitch, 0.06f, 0.06f, 0.06f, target, range.getValue() + preAimRange.getValue());
+        if (setRotations.getValue() || !looking) {
+            float[] rots = getRotationsCustom(target, Float.MAX_VALUE, mode != RotationMode.Sunrise);
+            applyLateRotation(rots[0], rots[1]);
+        }
+        int back = mc.player.getInventory().getSelectedSlot();
+        int axe = getAxe();
+        if (back != axe) {
+            mc.player.getInventory().setSelectedSlot(axe);
+            ((thunder.hack.injection.accesors.IInteractionManager) mc.interactionManager).syncSlot();
+        }
+        mc.interactionManager.attackEntity(mc.player, target);
+        mc.player.swingHand(Hand.MAIN_HAND);
+        if (back != axe) {
+            mc.player.getInventory().setSelectedSlot(back);
+            ((thunder.hack.injection.accesors.IInteractionManager) mc.interactionManager).syncSlot();
+        }
+        isBreaked = true;
+        shieldBreakerTimer.reset();
+        shieldGraceTarget = target;
+        shieldGraceUntil = System.currentTimeMillis() + Math.max(300L, Managers.SERVER.getPing() * 2L + 150L);
     }
 
     /** onAttackSilent(EventAttackSilent). */

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { AppState, DeviceCode, ProgressEvent, Settings } from '../shared/types';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import type { AppState, Background, DeviceCode, ProgressEvent, Settings } from '../shared/types';
 import { api, errText } from './api';
 import { TopBar } from './components/TopBar';
 import { BottomTabs } from './components/BottomTabs';
 import { ConfirmHost } from './components/ConfirmDialog';
+import { EmptyProfiles } from './components/EmptyProfiles';
 import { HomePage } from './pages/HomePage';
 import { ModsPage } from './pages/ModsPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -70,6 +71,35 @@ export default function App() {
     style.setProperty('--acc-b', accentB);
   }, [accentA, accentB]);
 
+  // Zmiana tapety: nowa wylewa się kołem od miejsca kliknięcia (warstwa pod treścią), dopiero potem okno
+  // przełącza swoją klasę. Akcent przechodzi płynnie sam (zarejestrowane zmienne CSS).
+  const pointer = useRef({ x: window.innerWidth / 2, y: 60 });
+  useEffect(() => {
+    const down = (e: PointerEvent) => (pointer.current = { x: e.clientX, y: e.clientY });
+    window.addEventListener('pointerdown', down, true);
+    return () => window.removeEventListener('pointerdown', down, true);
+  }, []);
+  const bg = state?.settings.background;
+  const [shownBg, setShownBg] = useState(bg);
+  const [reveal, setReveal] = useState<{ bg: Background; x: number; y: number; key: number } | null>(null);
+  useEffect(() => {
+    if (!bg) return;
+    if (!shownBg || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setShownBg(bg);
+      return;
+    }
+    if (bg === shownBg && !reveal) return;
+    if (reveal && reveal.bg === bg) return;
+    if (reveal) setShownBg(reveal.bg); // kolejny klik w trakcie: poprzednia tapeta od razu zostaje
+    setReveal({ bg, ...pointer.current, key: Date.now() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bg]);
+  const finishReveal = () => {
+    if (!reveal) return;
+    setShownBg(reveal.bg);
+    setReveal(null);
+  };
+
   if (!state) {
     return (
       <div className="window">
@@ -87,12 +117,27 @@ export default function App() {
   };
 
   return (
-    <div className={`window theme-${state.settings.background}`}>
+    <div className={`window theme-${shownBg ?? state.settings.background}`}>
       <div className="ambient" aria-hidden="true">
         <i className="blob b1" />
         <i className="blob b2" />
         <i className="blob b3" />
       </div>
+      {reveal && (
+        <div
+          key={reveal.key}
+          className={`theme-reveal theme-${reveal.bg}`}
+          style={{ '--rx': `${reveal.x}px`, '--ry': `${reveal.y}px` } as CSSProperties}
+          onAnimationEnd={(e) => e.target === e.currentTarget && finishReveal()}
+          aria-hidden="true"
+        >
+          <div className="ambient">
+            <i className="blob b1" />
+            <i className="blob b2" />
+            <i className="blob b3" />
+          </div>
+        </div>
+      )}
       <TopBar
         maximized={maximized}
         onControl={(a) => api.windowControl(a)}
@@ -104,7 +149,8 @@ export default function App() {
       </TopBar>
 
       <main className="content">
-        {page === 'home' && (
+        {state.profiles.length === 0 && page !== 'settings' && <EmptyProfiles apply={setState} flash={flash} />}
+        {state.profiles.length > 0 && page === 'home' && (
           <HomePage
             state={state}
             apply={setState}
@@ -116,12 +162,13 @@ export default function App() {
             flash={flash}
           />
         )}
-        {page === 'mods' && <ModsPage state={state} flash={flash} />}
+        {state.profiles.length > 0 && page === 'mods' && <ModsPage state={state} flash={flash} />}
         {page === 'settings' && <SettingsPage state={state} apply={setState} flash={flash} onLogin={login} />}
       </main>
 
 
       {toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}
+
 
       <ConfirmHost />
 
@@ -129,14 +176,14 @@ export default function App() {
         <div className="modal-backdrop">
           <div className="modal" role="dialog" aria-label="Logowanie Microsoft">
             <h3>Zaloguj się kontem Microsoft</h3>
-            <p>Otwórz stronę logowania i wpisz poniższy kod. Launcher sam wykryje zakończenie logowania.</p>
-            <div className="device-code">{device.userCode}</div>
+            <p>W przeglądarce otworzyła się strona logowania Microsoft. Zaloguj się tam kontem z Minecraftem — launcher sam wykryje koniec logowania.</p>
+            <div className="login-wait">
+              <span className="login-spin" />
+              Czekam na logowanie w przeglądarce…
+            </div>
             <div className="modal-actions">
-              <button className="btn" onClick={() => navigator.clipboard.writeText(device.userCode)}>
-                Kopiuj kod
-              </button>
               <button className="btn primary" onClick={() => api.openExternal(device.uri)}>
-                Otwórz stronę logowania
+                Otwórz stronę ponownie
               </button>
               <button className="btn ghost" onClick={() => api.cancelLogin()}>
                 Anuluj

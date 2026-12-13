@@ -20,6 +20,7 @@ public final class CosmeticFeatureRenderer extends FeatureRenderer<PlayerEntityR
                                  PlayerEntityRenderState state, float limbAngle, float limbDistance) {
         var client=MinecraftClient.getInstance();
         if (client.player==null || state.id!=client.player.getId() || state.invisible) return;
+        thunder.hack.features.emotes.EmoteFinger.render(getContextModel(), state, matrices, queue, light);
         float seconds=state.age/20f;
         boolean gliding=client.player.isGliding();
         flightWeight+=((!gliding&&client.player.getAbilities().flying?1:0)-flightWeight)*.1f;

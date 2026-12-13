@@ -14,6 +14,8 @@ export interface Secrets {
   mcAccessToken?: string;
   mcExpiresAt?: number;
   msRefreshToken?: string;
+  /** Sesja z logowania login.live.com (publiczne ID launchera Minecrafta) - inaczej odświeżana. */
+  msLive?: boolean;
 }
 
 interface Stored {
@@ -65,12 +67,14 @@ function load(): Data {
   const settings: Settings = { ...DEFAULT_SETTINGS, ...(raw.settings ?? {}) };
   if (!settings.gameRoot) settings.gameRoot = defaultGameRoot();
   // Stare lub usunięte motywy wracają do domyślnego, żeby nie zostawić pustego tła.
-  if (!['night', 'natural', 'sunset', 'ember'].includes(settings.background)) settings.background = 'night';
-  const profiles: Profile[] = raw.profiles?.length
+  // tylko kosmiczne tapety - każda starsza (Noc, Zorza, Wulkan...) przechodzi na Kosmos
+  if (!['nebula', 'galaxy', 'blackhole', 'orion', 'blobs', 'mesh'].includes(settings.background)) settings.background = 'nebula';
+  // Pierwsze uruchomienie dostaje profil startowy; pusta lista po usunięciu wszystkich zostaje pusta.
+  const profiles: Profile[] = Array.isArray(raw.profiles)
     ? raw.profiles
-    : [{ id: 'profil-1', name: 'Fabric 1.21.4', ...DEFAULT_PROFILE_FIELDS }];
+    : [{ id: 'profil-1', name: 'Fabric 1.21.11', ...DEFAULT_PROFILE_FIELDS }];
   if (!profiles.some((p) => p.id === settings.selectedProfileId)) {
-    settings.selectedProfileId = profiles[0].id;
+    settings.selectedProfileId = profiles[0]?.id ?? '';
   }
   data = {
     settings,
@@ -138,18 +142,19 @@ export function createProfile(fromId: string | null): Profile {
   const profile: Profile = {
     ...(src ?? { id: '', name: '', ...DEFAULT_PROFILE_FIELDS }),
     id: `p-${Date.now().toString(36)}`,
-    name: src ? `${src.name} (kopia)` : `Profil ${d.profiles.length + 1}`,
+    name: src ? `${src.name} (kopia)` : d.profiles.length ? `Profil ${d.profiles.length + 1}` : `Fabric ${DEFAULT_PROFILE_FIELDS.mcVersion}`,
   };
   d.profiles.push(profile);
+  // pierwszy profil od razu jest wybrany
+  if (!d.profiles.some((p) => p.id === d.settings.selectedProfileId)) d.settings.selectedProfileId = profile.id;
   save();
   return { ...profile };
 }
 
 export function deleteProfile(id: string): void {
   const d = load();
-  if (d.profiles.length <= 1) throw new Error('Musi zostać przynajmniej jeden profil.');
   d.profiles = d.profiles.filter((p) => p.id !== id);
-  if (d.settings.selectedProfileId === id) d.settings.selectedProfileId = d.profiles[0].id;
+  if (d.settings.selectedProfileId === id) d.settings.selectedProfileId = d.profiles[0]?.id ?? '';
   save();
 }
 

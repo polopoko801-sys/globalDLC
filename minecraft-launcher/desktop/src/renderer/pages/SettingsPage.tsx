@@ -1,8 +1,13 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import type { AppState, Background, JavaInfo, Profile, ProfileStatus, Settings, UpdateInfo, VersionLists } from '../../shared/types';
+import type { AppState, Background, JavaInfo, Profile, ProfileStatus, Settings, VersionLists } from '../../shared/types';
 import { api, errText, fmtRam } from '../api';
 import type { Flash } from '../App';
 import { Icon } from '../icons';
+import { EmptyProfiles } from '../components/EmptyProfiles';
+import { Dropdown } from '../components/Dropdown';
+
+/** Wersja Minecrafta, pod którą jest zbudowany klient GlobalDLC. */
+const CLIENT_MC = '1.21.11';
 import { confirmDialog } from '../components/ConfirmDialog';
 
 interface Props {
@@ -45,23 +50,32 @@ export function SettingsPage({ state, apply, flash, onLogin }: Props) {
             </>
           ) : (
             <>
-              <p className="muted">Logowanie odbywa się oficjalnym mechanizmem Microsoft (kod urządzenia). Hasło nigdy nie trafia do launchera.</p>
-              <button className="btn primary" onClick={onLogin}>
-                Zaloguj kontem Microsoft
-              </button>
+              {state.loginReady ? (
+                <>
+                  <p className="muted">Logujesz się na stronie Microsoftu w przeglądarce. Hasło nigdy nie trafia do launchera.</p>
+                  <button className="btn primary" onClick={onLogin}>
+                    Zaloguj kontem Microsoft
+                  </button>
+                </>
+              ) : (
+                <p className="muted">Logowanie kontem Microsoft będzie dostępne wkrótce. Na razie grasz offline.</p>
+              )}
             </>
           )}
-          <Check
+          {state.loginReady && <Check
             label="Tryb testowy: graj bez logowania (offline)"
             checked={state.settings.offlineMode}
             onChange={(v) => patch({ offlineMode: v })}
-          />
-          <Field label="Azure Client ID (wymagane do logowania)">
-            <TextCommit value={state.settings.msClientId} placeholder="np. 1234abcd-…" onCommit={(v) => patch({ msClientId: v.trim() })} />
-          </Field>
+          />}
         </Section>
 
-        <ProfilesSection state={state} apply={apply} flash={flash} />
+        {state.profiles.length > 0 ? (
+          <ProfilesSection state={state} apply={apply} flash={flash} />
+        ) : (
+          <div className="card section wide">
+            <EmptyProfiles apply={apply} flash={flash} compact />
+          </div>
+        )}
 
         <JavaSection state={state} flash={flash} patch={patch} />
 
@@ -107,10 +121,12 @@ export function SettingsPage({ state, apply, flash, onLogin }: Props) {
           <div className="bg-picks">
             {(
               [
-                ['night', 'Noc', 'linear-gradient(135deg,#0b1430,#2b3f8a)'],
-                ['natural', 'Natural', 'linear-gradient(135deg,#0e3b36,#17405e)'],
-                ['sunset', 'Zachód', 'linear-gradient(135deg,#2b1840,#e0706a)'],
-                ['ember', 'Żar', 'linear-gradient(135deg,#2a1208,#9a3412)'],
+                ['nebula', 'Kosmos', 'linear-gradient(135deg,#0b0519,#7c3aed)'],
+                ['galaxy', 'Galaktyka', 'linear-gradient(135deg,#05060f,#93c5fd)'],
+                ['blackhole', 'Czarna dziura', 'linear-gradient(135deg,#050307,#f97316)'],
+                ['orion', 'Mgławica', 'linear-gradient(135deg,#12061a,#ec4899)'],
+                ['blobs', 'Plamy', 'linear-gradient(135deg,#7c3aed,#f472b6)'],
+                ['mesh', 'Kolory', 'linear-gradient(135deg,#06b6d4,#f59e0b)'],
               ] as [Background, string, string][]
             ).map(([id, label, grad]) => (
               <button
@@ -124,8 +140,6 @@ export function SettingsPage({ state, apply, flash, onLogin }: Props) {
             ))}
           </div>
         </Section>
-
-        <UpdateSection settings={state.settings} patch={patch} flash={flash} version={state.version} />
 
         <LogsSection flash={flash} />
       </div>
@@ -227,14 +241,14 @@ function ProfilesSection({ state, apply, flash }: { state: AppState; apply: (s: 
       flash('error', errText(e));
     }
   };
-  const remove = async () => {
+  const remove = async (target: Profile = current) => {
     const ok = await confirmDialog({
-      title: `Usunąć profil „${current.name}”?`,
+      title: `Usunąć profil „${target.name}”?`,
       message: 'Pliki instancji zostaną na dysku.',
     });
     if (!ok) return;
     try {
-      const s = await api.deleteProfile(current.id);
+      const s = await api.deleteProfile(target.id);
       apply(s);
       setSelId(s.settings.selectedProfileId);
     } catch (e) {
@@ -267,6 +281,9 @@ function ProfilesSection({ state, apply, flash }: { state: AppState; apply: (s: 
                   </small>
                 </div>
               </button>
+              <button className="row-del" title="Usuń profil" onClick={() => remove(p)}>
+                <Icon name="trash" size={14} />
+              </button>
             </li>
           ))}
         </ul>
@@ -282,19 +299,21 @@ function ProfilesSection({ state, apply, flash }: { state: AppState; apply: (s: 
           </div>
           <div className="two-col">
             <Field label="Wersja Minecrafta">
-              <select value={draft.mcVersion} onChange={(e) => setDraft({ ...draft, mcVersion: e.target.value })}>
-                {options.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
+              <Dropdown
+                value={draft.mcVersion}
+                onChange={(v) => setDraft({ ...draft, mcVersion: v })}
+                options={options.map((v) => ({ value: v, label: v, badge: v === CLIENT_MC ? 'GlobalDLC' : undefined }))}
+              />
             </Field>
             <Field label="Loader">
-              <select value={draft.loader} onChange={(e) => setDraft({ ...draft, loader: e.target.value as Profile['loader'] })}>
-                <option value="fabric">Fabric (obsługuje mody)</option>
-                <option value="vanilla">Vanilla</option>
-              </select>
+              <Dropdown<Profile['loader']>
+                value={draft.loader}
+                onChange={(v) => setDraft({ ...draft, loader: v })}
+                options={[
+                  { value: 'fabric', label: 'Fabric', hint: 'obsługuje mody i klienta' },
+                  { value: 'vanilla', label: 'Vanilla', hint: 'czysta gra' },
+                ]}
+              />
             </Field>
           </div>
           <Check label="Pokaż snapshoty" checked={snapshots} onChange={setSnapshots} />
@@ -337,7 +356,7 @@ function ProfilesSection({ state, apply, flash }: { state: AppState; apply: (s: 
             <button className="btn ghost" disabled={!dirty} onClick={() => setDraft(current)}>
               Cofnij zmiany
             </button>
-            <button className="btn danger" disabled={state.profiles.length <= 1} onClick={remove}>
+            <button className="btn danger" onClick={() => remove()}>
               <Icon name="trash" size={14} /> Usuń profil
             </button>
           </div>
@@ -354,15 +373,34 @@ function ProfileChecks({ profile }: { profile: Profile }) {
     api.profileStatus(profile.id).then(setStatus).catch(() => setStatus(null));
   }, [profile]);
   if (!status) return <p className="muted small">Sprawdzam profil…</p>;
+  const ok = status.checks.filter((c) => c.ok).length;
+  const all = status.checks.length;
+  const done = ok === all;
   return (
-    <ul className="checks">
-      {status.checks.map((c) => (
-        <li key={c.label} className={c.ok ? 'ok' : 'bad'}>
-          <Icon name={c.ok ? 'check' : 'close'} size={13} /> {c.label}
-        </li>
-      ))}
-      <li className="muted small">Katalog instancji: {status.instanceDir}</li>
-    </ul>
+    <div className={`pstat ${done ? 'done' : ''}`}>
+      <div className="pstat-head">
+        <strong>Stan profilu</strong>
+        <span className="pstat-pill">{done ? 'Gotowy do gry' : `${ok}/${all} gotowe`}</span>
+      </div>
+      <div className="pstat-bar">
+        <i style={{ width: `${all ? (ok / all) * 100 : 0}%` }} />
+      </div>
+      <ul className="pstat-list">
+        {status.checks.map((c) => (
+          <li key={c.label} className={c.ok ? 'ok' : 'bad'}>
+            <span className="pstat-ico">
+              <Icon name={c.ok ? 'check' : 'close'} size={11} />
+            </span>
+            {c.label}
+          </li>
+        ))}
+      </ul>
+      <button className="pstat-dir" title={status.instanceDir} onClick={() => api.openPath(status.instanceDir).catch(() => {})}>
+        <Icon name="folder" size={14} />
+        <span className="mono">{status.instanceDir}</span>
+        <small>Otwórz</small>
+      </button>
+    </div>
   );
 }
 
@@ -417,41 +455,6 @@ function JavaSection({ state, flash, patch }: { state: AppState; flash: Flash; p
         </ul>
       )}
       <p className="muted small">Minecraft 1.21 wymaga Javy 21, starsze wersje — Javy 8/16/17. Launcher sprawdza wymaganą wersję przed startem.</p>
-    </Section>
-  );
-}
-
-// ---------------------------------------------------------------- aktualizacje i linki
-
-function UpdateSection({ settings, patch, flash, version }: { settings: Settings; patch: (p: Partial<Settings>) => void; flash: Flash; version: string }) {
-  const [info, setInfo] = useState<UpdateInfo | null>(null);
-  const check = async () => {
-    try {
-      setInfo(await api.checkUpdate());
-    } catch (e) {
-      flash('error', errText(e));
-    }
-  };
-  return (
-    <Section title="Aktualizacje i linki" icon="book" tone="green">
-      <p className="muted small">Wersja launchera: {version}</p>
-      <Field label="Adres JSON z najnowszą wersją ({ version, url })">
-        <TextCommit value={settings.updateUrl} placeholder="https://…/latest.json" onCommit={(v) => patch({ updateUrl: v.trim() })} />
-      </Field>
-      <div className="row-inline">
-        <button className="btn" onClick={check}>
-          <Icon name="refresh" size={14} /> Sprawdź
-        </button>
-        {info && <span className={`small ${info.status === 'available' ? 'warn' : ''}`}>{info.message}</span>}
-      </div>
-      <div className="two-col">
-        <Field label="Link „Wesprzyj”">
-          <TextCommit value={settings.supportUrl} onCommit={(v) => patch({ supportUrl: v.trim() })} />
-        </Field>
-        <Field label="Link „Dokumentacja”">
-          <TextCommit value={settings.docsUrl} onCommit={(v) => patch({ docsUrl: v.trim() })} />
-        </Field>
-      </div>
     </Section>
   );
 }

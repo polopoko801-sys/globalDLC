@@ -38,11 +38,16 @@ const api: LauncherApi = {
   getLogs: () => invoke('logs:get'),
   logFile: () => invoke('logs:file'),
   checkUpdate: () => invoke('update:check'),
+  checkClientUpdate: () => invoke('client:check'),
+  downloadClientUpdate: () => invoke('client:download'),
+  onClientProgress: (cb) => subscribe('client:progress', cb),
   windowControl: (action) => invoke('win:control', action),
   onProgress: (cb) => subscribe('progress', cb),
   onAuthCode: (cb) => subscribe('auth:code', cb),
   onLog: (cb) => subscribe('log:line', cb),
   onGame: (cb) => subscribe('game:event', cb),
+  runningGames: () => invoke('game:running'),
+  stopGame: (id) => invoke('game:stop', id),
   onMaximized: (cb) => subscribe('win:maximized', cb),
 };
 

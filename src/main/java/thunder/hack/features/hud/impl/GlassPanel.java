@@ -68,9 +68,6 @@ final class GlassPanel {
         // with the fresnel rim and the two glares. Not the tap-blur approximation, which is what made these
         // panels read as flat dark cards. The slide-in/out fade rides on the shader's own alpha.
         Render2DEngine.drawHudGlass(context, x, y, w, h, RADIUS, 0.9f * pe);
-        // BK's rim: the bright hairline that makes a pane read as glass instead of a dark card. The shader has
-        // its own fresnel, but on these small panels it is almost invisible, so the edge is drawn explicitly.
-        Render2DEngine.drawGlassRim(context, x, y, w, h, RADIUS, 1f, 0.55f * pe);
 
         FontRenderer f = font();
         f.drawString(context, title, x + PAD, y + 8, new Color(255, 255, 255, Math.round(235 * pe)).getRGB());
@@ -115,7 +112,6 @@ final class GlassPanel {
 
         float h = height(rows);
         Render2DEngine.drawHudGlass(context, x, y, w, h, RADIUS, 0.9f * pe);
-        Render2DEngine.drawGlassRim(context, x, y, w, h, RADIUS, 1f, 0.55f * pe);
 
         FontRenderer f = font();
         f.drawString(context, title, x + w - PAD - f.getStringWidth(title), y + 8,

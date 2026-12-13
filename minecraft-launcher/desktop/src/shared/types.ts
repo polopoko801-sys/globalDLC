@@ -1,7 +1,7 @@
 // Typy i kontrakt IPC współdzielone przez proces główny i renderer.
 
 export type Loader = 'vanilla' | 'fabric';
-export type Background = 'night' | 'natural' | 'sunset' | 'ember';
+export type Background = 'nebula' | 'galaxy' | 'blackhole' | 'orion' | 'blobs' | 'mesh';
 
 export interface Profile {
   id: string;
@@ -35,6 +35,8 @@ export interface Settings {
   /** Kolory akcentu (gradient od–do), hex. */
   accentA: string;
   accentB: string;
+  /** Manifest aktualizacji klienta GlobalDLC (JSON: version, url, sha256, size, notes). */
+  clientUpdateUrl: string;
 }
 
 export interface AccountInfo {
@@ -48,6 +50,8 @@ export interface AppState {
   profiles: Profile[];
   account: AccountInfo | null;
   defaultGameRoot: string;
+  /** false, gdy launcher nie ma ID aplikacji Microsoft - wtedy nie ma przycisków logowania, gra idzie offline. */
+  loginReady: boolean;
 }
 
 export interface CheckItem {
@@ -79,6 +83,8 @@ export interface ModInfo {
   description: string;
   authors: string[];
   sizeKb: number;
+  /** Ikona moda z jara jako data URL (png), jeśli jest. */
+  icon?: string;
 }
 
 export interface JavaInfo {
@@ -98,6 +104,15 @@ export interface UpdateInfo {
   status: 'current' | 'available' | 'unknown' | 'error';
   latest?: string;
   url?: string;
+  message: string;
+}
+
+export interface ClientUpdateInfo {
+  status: 'current' | 'available' | 'unknown' | 'error';
+  installed?: string;
+  latest?: string;
+  size?: number;
+  notes?: string;
   message: string;
 }
 
@@ -138,11 +153,16 @@ export interface LauncherApi {
   getLogs(): Promise<string[]>;
   logFile(): Promise<string>;
   checkUpdate(): Promise<UpdateInfo>;
+  checkClientUpdate(): Promise<ClientUpdateInfo>;
+  downloadClientUpdate(): Promise<ClientUpdateInfo>;
+  onClientProgress(cb: (fraction: number | null) => void): () => void;
   windowControl(action: 'minimize' | 'maximize' | 'close'): Promise<void>;
   onProgress(cb: (p: ProgressEvent) => void): () => void;
   onAuthCode(cb: (c: DeviceCode | null) => void): () => void;
   onLog(cb: (line: string) => void): () => void;
   onGame(cb: (e: GameEvent) => void): () => void;
+  runningGames(): Promise<string[]>;
+  stopGame(profileId: string): Promise<boolean>;
   onMaximized(cb: (v: boolean) => void): () => void;
 }
 
@@ -155,7 +175,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fullscreen: false,
   minimizeOnLaunch: true,
   javaPath: '',
-  background: 'night',
+  background: 'nebula',
   msClientId: '',
   updateUrl: '',
   supportUrl: AUTHOR.url,
@@ -164,6 +184,7 @@ export const DEFAULT_SETTINGS: Settings = {
   offlineMode: false,
   accentA: '#22d3ee',
   accentB: '#6366f1',
+  clientUpdateUrl: 'https://raw.githubusercontent.com/polopoko801-sys/globalDLC/main/client-update.json',
 };
 
 export const DEFAULT_PROFILE_FIELDS = {

@@ -341,6 +341,10 @@ public class WallpaperGallery extends Screen {
         arrowLeft = new float[]{cx - cardW / 2f - ar - 18f, ay, ar, ar};
         arrowRight = new float[]{cx + cardW / 2f + 18f, ay, ar, ar};
         boolean canLeft = index > 0, canRight = index < n - 1;
+        // strzałki biorą barwę tapety na środku (szkło widzi tylko tapetę menu za sobą, nie karty z podglądem)
+        java.awt.Color avg = MenuBackground.averageColor(files.get(index));
+        float[] want = avg == null ? new float[]{60f, 64f, 80f} : vivid(avg);
+        for (int c = 0; c < 3; c++) arrowTint[c] += (want[c] - arrowTint[c]) * Math.min(1f, 0.12f * Math.max(0.5f, step));
         pressed(context, "left", arrowLeft[0] + ar / 2f, ay + ar / 2f, () -> drawArrow(context, arrowLeft, true, canLeft, mouseX, mouseY));
         pressed(context, "right", arrowRight[0] + ar / 2f, ay + ar / 2f, () -> drawArrow(context, arrowRight, false, canRight, mouseX, mouseY));
 
@@ -418,11 +422,27 @@ public class WallpaperGallery extends Screen {
     }
 
     private float[] applyRect = {-1, -1, 0, 0};
+
+    /** Aktualna barwa strzałek (RGB), płynnie dociągana do koloru tapety na środku. */
+    private final float[] arrowTint = {60f, 64f, 80f};
+
+    /** Średni kolor bywa szary i ciemny - trochę jaśniej i żywiej, żeby strzałka była widoczna na tapecie. */
+    private static float[] vivid(java.awt.Color c) {
+        float[] hsb = java.awt.Color.RGBtoHSB(c.getRed(), c.getGreen(), c.getBlue(), null);
+        int rgb = java.awt.Color.HSBtoRGB(hsb[0], Math.min(1f, hsb[1] * 1.35f + 0.08f), Math.max(0.32f, Math.min(0.62f, hsb[2] * 1.25f)));
+        return new float[]{(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255};
+    }
     private String applyFile;
 
     private void drawArrow(DrawContext context, float[] r, boolean left, boolean enabled, int mouseX, int mouseY) {
         float hov = hoverFor(left ? "left" : "right", enabled && Render2DEngine.isHovered(mouseX, mouseY, r[0], r[1], r[2], r[3]));
         MenuGlass.draw(context, r[0], r[1], r[2], r[3], r[2] / 2f, enabled ? 1f : 0.45f, hov);
+        // barwa aktualnej tapety przykrywa to, co szkło widzi za sobą (np. inną, czerwoną tapetę menu)
+        Render2DEngine.drawRoundSmooth(context, r[0], r[1], r[2], r[3], r[2] / 2f, new Color(Math.round(arrowTint[0]),
+                Math.round(arrowTint[1]), Math.round(arrowTint[2]), Math.round((enabled ? 175 : 110) + 40 * hov)));
+        Render2DEngine.drawRoundSmooth(context, r[0], r[1], r[2], r[3] / 2f, r[2] / 2f, new Color(255, 255, 255, Math.round(14 + 10 * hov)));
+        thunder.hack.gui.clickui.ClickGUI.roundedOutline(context, r[0] + 0.3f, r[1] + 0.3f, r[2] - 0.6f, r[3] - 0.6f, r[2] / 2f - 0.3f,
+                new Color(255, 255, 255, Math.round(45 + 50 * hov)), 0.8f);
         Color c = new Color(255, 255, 255, enabled ? Math.round(210 + 45 * hov) : 70);
         float mx = r[0] + r[2] / 2f + (left ? -1f : 1f) * hov * 1.5f, my = r[1] + r[3] / 2f;
         float s = 5f;

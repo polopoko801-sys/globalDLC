@@ -44,7 +44,7 @@ export function TopBar({ maximized, onControl, settings, onPatch, flash, childre
       <div className="left">
         <div className="brand">
           <Logo />
-          <span>Launcher</span>
+          <span>GlobalDLCLauncher</span>
         </div>
         <div className="pop-anchor">
           <button

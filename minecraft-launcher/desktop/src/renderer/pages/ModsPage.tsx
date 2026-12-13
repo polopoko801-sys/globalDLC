@@ -5,13 +5,43 @@ import type { Flash } from '../App';
 import { Icon } from '../icons';
 import { confirmDialog } from '../components/ConfirmDialog';
 
+/** Ostatnia lista modów per profil — ponowne wejście w zakładkę pokazuje ją od razu. */
+const modsCache = new Map<string, ModInfo[]>();
+
 const HUES = ['#60a5fa', '#a78bfa', '#34d399', '#f472b6', '#fbbf24', '#f87171', '#22d3ee'];
 const hueOf = (s: string) => HUES[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % HUES.length];
+
+/** Ikona moda z jara; bez ikony — pierwsza litera na kolorowym tle. */
+function ModIcon({ mod, big = false }: { mod: ModInfo; big?: boolean }) {
+  const [broken, setBroken] = useState(false);
+  const cls = `mod-ico${big ? ' big' : ''}`;
+  if (mod.icon && !broken) {
+    return (
+      <span className={`${cls} has-img`}>
+        <img src={mod.icon} alt="" onError={() => setBroken(true)} />
+      </span>
+    );
+  }
+  return (
+    <span className={cls} style={{ background: `linear-gradient(145deg, ${hueOf(mod.id)}, #1e2a52)` }}>
+      {mod.name.charAt(0).toUpperCase()}
+    </span>
+  );
+}
 
 export function ModsPage({ state, flash }: { state: AppState; flash: Flash }) {
   const profile = state.profiles.find((p) => p.id === state.settings.selectedProfileId) ?? state.profiles[0];
   const fabric = profile.loader === 'fabric';
-  const [mods, setMods] = useState<ModInfo[]>([]);
+  const [mods, setModsState] = useState<ModInfo[]>(() => modsCache.get(profile.id) ?? []);
+  const [loaded, setLoaded] = useState(() => modsCache.has(profile.id));
+  const setMods = useCallback(
+    (list: ModInfo[]) => {
+      modsCache.set(profile.id, list);
+      setModsState(list);
+      setLoaded(true);
+    },
+    [profile.id],
+  );
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -19,11 +49,17 @@ export function ModsPage({ state, flash }: { state: AppState; flash: Flash }) {
     api
       .listMods(profile.id)
       .then(setMods)
-      .catch((e) => flash('error', errText(e)));
-  }, [profile.id, flash]);
+      .catch((e) => {
+        setLoaded(true);
+        flash('error', errText(e));
+      });
+  }, [profile.id, flash, setMods]);
 
   useEffect(() => {
     setSelected(null);
+    const cached = modsCache.get(profile.id);
+    setModsState(cached ?? []);
+    setLoaded(!!cached);
     load();
   }, [load]);
 
@@ -75,7 +111,13 @@ export function ModsPage({ state, flash }: { state: AppState; flash: Flash }) {
 
       <div className="mods-layout">
         <div className="mods-list">
-          {mods.length === 0 && (
+          {!loaded && (
+            <div className="empty card">
+              <Icon name="refresh" size={32} />
+              <strong>Wczytywanie modów…</strong>
+            </div>
+          )}
+          {loaded && mods.length === 0 && (
             <div className="empty card">
               <Icon name="puzzle" size={32} />
               <strong>Brak modów w tym profilu</strong>
@@ -88,9 +130,7 @@ export function ModsPage({ state, flash }: { state: AppState; flash: Flash }) {
               className={`card mod-card ${selected === m.file ? 'sel' : ''} ${m.enabled ? '' : 'off'}`}
               onClick={() => setSelected(m.file)}
             >
-              <span className="mod-ico" style={{ background: `linear-gradient(145deg, ${hueOf(m.id)}, #1e2a52)` }}>
-                {m.name.charAt(0).toUpperCase()}
-              </span>
+              <ModIcon mod={m} />
               <div className="mod-main">
                 <strong>{m.name}</strong>
                 <small>
@@ -136,9 +176,7 @@ export function ModsPage({ state, flash }: { state: AppState; flash: Flash }) {
         <aside className="card mod-detail">
           {current ? (
             <>
-              <span className="mod-ico big" style={{ background: `linear-gradient(145deg, ${hueOf(current.id)}, #1e2a52)` }}>
-                {current.name.charAt(0).toUpperCase()}
-              </span>
+              <ModIcon mod={current} big />
               <h3>{current.name}</h3>
               <dl>
                 <dt>Identyfikator</dt>

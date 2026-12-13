@@ -32,7 +32,8 @@ import java.util.List;
 public class InventoryHud extends HudElement {
     private static final int COLUMNS = 9;
     private static final float ICON = 16f;
-    private static final float PADDING = 3f;
+    /** Margines siatki: większy niż zaokrąglenie panelu (max 6), żeby skrajne sloty nie wchodziły w rogi szkła. */
+    private static final float PADDING = 5f;
 
     private static final Color FRAME = new Color(255, 255, 255, 26);
     private static final Color BODY = new Color(14, 15, 20, 152);
@@ -91,10 +92,9 @@ public class InventoryHud extends HudElement {
         float panelRadius = Math.min(HudEditor.hudRound.getValue(), 6f);
         float slotRadius = Math.min(HudEditor.hudRound.getValue(), slot / 2f);
 
-        // panel: miękki cień -> mrożone szkło -> ramka -> ciało 1px w środku ramki
-        Render2DEngine.drawBlurredShadow(context, x, y, width, height, 9, new Color(0, 0, 0, 130));
+        // panel: mrożone szkło -> ramka
+        // bez cienia pod spodem: przez przezroczyste szkło prześwitywał ciemnymi rogami
         Render2DEngine.drawHudGlass(context, x, y, width, height, panelRadius, 0.9f);
-        Render2DEngine.drawGlassRim(context, x, y, width, height, panelRadius, 1f, 0.45f);
 
         if (showHeader.getValue()) {
             FontRenderers.sf_medium.drawString(context, title.getValue(), x + PADDING + 3f, y + 6f,

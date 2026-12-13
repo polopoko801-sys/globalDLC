@@ -105,7 +105,6 @@ public final class HudListStyle {
         float radius = style.mode() == Mode.Glass ? 4f : 2f;
         if (blurred)
             Render2DEngine.drawHudGlass(context, x, y, w, h, radius, 0.9f);
-            Render2DEngine.drawGlassRim(context, x, y, w, h, radius, 1f, 0.45f);
 
         switch (style.mode()) {
             case Glass -> {

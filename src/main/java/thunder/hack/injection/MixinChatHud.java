@@ -60,6 +60,8 @@ public abstract class MixinChatHud {
             at = @At("HEAD"), cancellable = true)
     private void thunderHack$chatBubbles(DrawContext context, TextRenderer font, int ticks, int mouseX, int mouseY,
                                          boolean focused, boolean hidden, CallbackInfo ci) {
+        // czat BK (CustomChat) rysuje historię sam - tu nic, żeby dymki nie dublowały się pod nim
+        if (thunder.hack.features.hud.impl.CustomChat.active()) return;
         if (hidden || visibleMessages == null || visibleMessages.isEmpty()) return;
         try {
             thunderHack$draw(context, font, focused);

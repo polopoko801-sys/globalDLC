@@ -148,10 +148,19 @@ public class ModuleManager implements IManager {
     public static AutoMine autoMine = new AutoMine();
     public static NightVision nightVision = new NightVision();
     public static Cosmetics cosmetics = new Cosmetics();
+    public static thunder.hack.features.modules.misc.Emotes emotes = new thunder.hack.features.modules.misc.Emotes();
     public static ItemInspect itemInspect = new ItemInspect();
     public static HandsShader handsShader = new HandsShader();
     public static BkSounds bkSounds = new BkSounds();
     public static Komar komar = new Komar();
+    // przywrócone - merge 5fbcba3 wyrzucił je z listy, więc nie było ich w grze (pliki zostały)
+    public static CustomChat customChat = new CustomChat();
+    public static thunder.hack.features.modules.render.TargetESP targetESP = new thunder.hack.features.modules.render.TargetESP();
+    public static thunder.hack.features.modules.render.SmoothCamera smoothCamera = new thunder.hack.features.modules.render.SmoothCamera();
+    public static thunder.hack.features.modules.render.GlassVapor glassVapor = new thunder.hack.features.modules.render.GlassVapor();
+    public static thunder.hack.features.modules.waypoints.DeathCords deathCords = new thunder.hack.features.modules.waypoints.DeathCords();
+    public static thunder.hack.features.modules.combat.AnchorExploder anchorExploder = new thunder.hack.features.modules.combat.AnchorExploder();
+    public static thunder.hack.features.modules.misc.AnticheatDetect anticheatDetect = new thunder.hack.features.modules.misc.AnticheatDetect();
     public static WaterMark waterMark = new WaterMark();
     public static ViewModel viewModel = new ViewModel();
     public static TunnelEsp tunnelEsp = new TunnelEsp();

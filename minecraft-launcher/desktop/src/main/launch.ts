@@ -89,31 +89,64 @@ export function launchGame(i: LaunchInput): ChildProcess {
   const args = buildCommand(i);
   i.onLine(`Uruchamiam: ${i.javaPath} (${args.length} argumentów), katalog gry: ${i.instanceDir}`);
 
-  const child = spawn(i.javaPath, args, {
-    cwd: i.instanceDir,
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  // Gra ma przeżyć zamknięcie launchera. Zwykły proces potomny na Windows trafia do job objectu libuv,
+  // który system zabija razem z launcherem - detached go z niego wyjmuje. Wyjście idzie do pliku (nie do
+  // potoku, który urwałby się po zamknięciu launchera), a launcher czyta ten plik na bieżąco.
+  const logDir = path.join(i.instanceDir, 'logs');
+  fs.mkdirSync(logDir, { recursive: true });
+  const outFile = path.join(logDir, 'launcher-output.log');
+  const outFd = fs.openSync(outFile, 'w');
+  let child: ChildProcess;
+  try {
+    child = spawn(i.javaPath, args, {
+      cwd: i.instanceDir,
+      windowsHide: true,
+      detached: true,
+      stdio: ['ignore', outFd, outFd],
+    });
+  } finally {
+    fs.closeSync(outFd);
+  }
+  child.unref();
 
-  const pipe = (stream: NodeJS.ReadableStream) => {
-    let rest = '';
-    stream.setEncoding('utf8');
-    stream.on('data', (chunk: string) => {
-      const lines = (rest + chunk).split(/\r?\n/);
+  let pos = 0;
+  let rest = '';
+  const readNew = () => {
+    let fd: number;
+    try {
+      fd = fs.openSync(outFile, 'r');
+    } catch {
+      return;
+    }
+    try {
+      const size = fs.fstatSync(fd).size;
+      if (size <= pos) return;
+      const buf = Buffer.alloc(size - pos);
+      fs.readSync(fd, buf, 0, buf.length, pos);
+      pos = size;
+      const lines = (rest + buf.toString('utf8')).split(/\r?\n/);
       rest = lines.pop() ?? '';
       for (const line of lines) if (line) i.onLine(line);
-    });
-    stream.on('end', () => {
-      if (rest) i.onLine(rest);
-    });
+    } finally {
+      fs.closeSync(fd);
+    }
   };
-  if (child.stdout) pipe(child.stdout);
-  if (child.stderr) pipe(child.stderr);
+  const timer = setInterval(readNew, 250);
+  const stopTail = () => {
+    clearInterval(timer);
+    readNew();
+    if (rest) i.onLine(rest);
+    rest = '';
+  };
 
   child.on('error', (e) => {
+    stopTail();
     i.onLine(`Nie udało się uruchomić Javy: ${e.message}`);
     i.onExit(-1);
   });
-  child.on('exit', (code) => i.onExit(code));
+  child.on('exit', (code) => {
+    stopTail();
+    i.onExit(code);
+  });
   return child;
 }

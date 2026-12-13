@@ -385,9 +385,9 @@ public class Render2DEngine {
      */
     public static void drawHudGlass(DrawContext context, float x, float y, float w, float h, float radius, float alpha) {
         if (alpha <= 0.01f || w <= 0f || h <= 0f) return;
-        if (LiquidGlass.draw(context, x, y, w, h, radius, alpha)) {
-            drawRoundSmooth(context, x, y, w, h, radius, new Color(10, 11, 15, Math.round(112 * alpha)));
-            drawGlassRim(context, x, y, w, h, radius, 1f, 0.55f * alpha);
+        // 1:1 z BK (drawClientRect): szkło BkLiquidGlass, na nim tło motywu (12,12,12) na 50%, bez obwódki
+        if (BkLiquidGlass.glass(context, x, y, w, h, radius, BkLiquidGlass.DISTORTION, alpha)) {
+            drawRoundSmooth(context, x, y, w, h, radius, new Color(12, 12, 12, Math.round(255 * 0.5f * alpha)));
             return;
         }
         drawRoundedBlur(context, x, y, w, h, radius, new Color(10, 11, 15, Math.round(150 * alpha)));
@@ -396,7 +396,9 @@ public class Render2DEngine {
     /** A surface inside a pane - a field, a tab, a button. The same glass, one step quieter. */
     public static void drawSurface(DrawContext context, float x, float y, float w, float h, float radius, float alpha) {
         if (alpha <= 0.01f || w <= 0f || h <= 0f) return;
-        if (!LiquidGlass.draw(context, x, y, w, h, radius, alpha * 0.9f))
+        if (BkLiquidGlass.glass(context, x, y, w, h, radius, BkLiquidGlass.DISTORTION, alpha * 0.9f))
+            drawRoundSmooth(context, x, y, w, h, radius, new Color(12, 12, 12, Math.round(255 * 0.5f * alpha * 0.9f)));
+        else
             drawRoundSmooth(context, x, y, w, h, radius, new Color(18, 19, 25, Math.round(210 * alpha)));
     }
 
@@ -407,10 +409,11 @@ public class Render2DEngine {
     public static void drawLiquidGlass(DrawContext context, float x, float y, float w, float h, float radius,
                                        float alpha, Color accent) {
         if (alpha <= 0.01f || w <= 0f || h <= 0f) return;
-        if (!LiquidGlass.draw(context, x, y, w, h, radius, alpha)) {
+        if (!BkLiquidGlass.glass(context, x, y, w, h, radius, BkLiquidGlass.DISTORTION, alpha)) {
             drawRoundSmooth(context, x, y, w, h, radius, new Color(18, 19, 25, Math.round(210 * alpha)));
             return;
         }
+        drawRoundSmooth(context, x, y, w, h, radius, new Color(12, 12, 12, Math.round(255 * 0.5f * alpha)));
         if (accent != null)
             drawRoundSmooth(context, x, y, w, h, radius, injectAlpha(accent, Math.round(18 * alpha)));
     }
@@ -424,7 +427,10 @@ public class Render2DEngine {
     public static void drawRoundedBlurNoShadow(DrawContext context, float x, float y, float w, float h, float radius,
                                                float strength) {
         if (w <= 0f || h <= 0f) return;
-        if (!LiquidGlass.draw(context, x, y, w, h, radius, MathHelper.clamp(strength, 0f, 1f)))
+        float a = MathHelper.clamp(strength, 0f, 1f);
+        if (BkLiquidGlass.glass(context, x, y, w, h, radius, BkLiquidGlass.DISTORTION, a))
+            drawRoundSmooth(context, x, y, w, h, radius, new Color(12, 12, 12, Math.round(255 * 0.5f * a)));
+        else
             drawRoundSmooth(context, x, y, w, h, radius, new Color(18, 19, 25, Math.round(190 * strength)));
     }
 
@@ -484,6 +490,59 @@ public class Render2DEngine {
                 GuiRender.tri(vc, pose, cx, cy, inX[j], inY[j], inX[i], inY[i], solid);
                 GuiRender.quad(vc, pose, inX[j], inY[j], outX[j], outY[j], outX[i], outY[i], inX[i], inY[i],
                         solid, clear, clear, solid);
+            }
+        });
+    }
+
+    /**
+     * A rounded-rect stroke drawn as one anti-aliased ring (solid band feathered by a pixel on both sides), so the
+     * corners are as clean as {@link #drawRoundSmooth}'s - the line-segment outlines showed joints at every arc
+     * step. The colour runs diagonally from {@code from} (top-left) to {@code to} (bottom-right). A stroke thinner
+     * than a screen pixel is drawn a pixel wide at proportionally lower alpha, which keeps it from flickering.
+     */
+    public static void drawRoundStroke(DrawContext context, float x, float y, float width, float height, float radius,
+                                       float stroke, Color from, Color to) {
+        if (width <= 0f || height <= 0f || stroke <= 0f || (from.getAlpha() <= 0 && to.getAlpha() <= 0)) return;
+        radius = Math.max(0f, Math.min(radius, Math.min(width, height) / 2f));
+        float px = pixel();
+        float half = Math.max(stroke, px) / 2f;
+        float alphaScale = Math.min(1f, stroke / px);
+        int steps = (int) MathHelper.clamp(radius / px * 0.6f, 4f, 40f);
+
+        float[][] centres = {
+                {x + radius, y + radius}, {x + width - radius, y + radius},
+                {x + width - radius, y + height - radius}, {x + radius, y + height - radius}
+        };
+        float[] radii = {Math.max(0f, radius - half - px), Math.max(0f, radius - half), radius + half, radius + half + px};
+        int n = 4 * (steps + 1);
+        float[][] rx = new float[4][n], ry = new float[4][n];
+        int[] col = new int[n];
+        int k = 0;
+        for (int c = 0; c < 4; c++) {
+            for (int s = 0; s <= steps; s++) {
+                double a = Math.PI + c * Math.PI / 2 + s * (Math.PI / 2) / steps;
+                float nx = (float) Math.cos(a), ny = (float) Math.sin(a);
+                for (int b = 0; b < 4; b++) {
+                    rx[b][k] = centres[c][0] + nx * radii[b];
+                    ry[b][k] = centres[c][1] + ny * radii[b];
+                }
+                float bx = centres[c][0] + nx * radius, by = centres[c][1] + ny * radius;
+                float t = MathHelper.clamp(((bx - x) / width + (by - y) / height) / 2f, 0f, 1f);
+                Color cc = interpolateColorC(from, to, t);
+                col[k] = injectAlpha(cc, Math.round(cc.getAlpha() * alphaScale)).getRGB();
+                k++;
+            }
+        }
+
+        Matrix3x2f pose = GuiRender.pose(context);
+        GuiRender.quads(context, currentClip(), vc -> {
+            for (int i = 0; i < n; i++) {
+                int j = (i + 1) % n;
+                int si = col[i], sj = col[j], ci = si & 0x00FFFFFF, cj = sj & 0x00FFFFFF;
+                // inner feather, solid band, outer feather - same winding as drawRoundSmooth's edge quads
+                GuiRender.quad(vc, pose, rx[0][j], ry[0][j], rx[1][j], ry[1][j], rx[1][i], ry[1][i], rx[0][i], ry[0][i], cj, sj, si, ci);
+                GuiRender.quad(vc, pose, rx[1][j], ry[1][j], rx[2][j], ry[2][j], rx[2][i], ry[2][i], rx[1][i], ry[1][i], sj, sj, si, si);
+                GuiRender.quad(vc, pose, rx[2][j], ry[2][j], rx[3][j], ry[3][j], rx[3][i], ry[3][i], rx[2][i], ry[2][i], sj, cj, ci, si);
             }
         });
     }

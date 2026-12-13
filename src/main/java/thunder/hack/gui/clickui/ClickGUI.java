@@ -168,6 +168,9 @@ public class ClickGUI extends Screen {
     private static long arrowCursor = 0L;
     private float scrollGrid, scrollSettings;
     private float scrollGridTarget, scrollSettingsTarget;
+    /** Kafelek „Dodaj waypoint” w zakładce Waypoints (x, y, w, h) - null poza nią. */
+    private float[] wpPlus;
+    private float wpPlusHover;
 
     private boolean searchActive;
     private String searchText = "";
@@ -318,8 +321,8 @@ public class ClickGUI extends Screen {
     /** @param matt draw this panel in the Matt style regardless of the setting (Edit GUI's hover preview) */
     static void glassPanel(DrawContext context, float x, float y, float w, float h, float r, boolean shadow, boolean matt) {
         // a shadow in the panel's own rounded shape (the blurred rectangle showed dark square corners)
-        if (shadow)
-            Render2DEngine.drawRoundedShadow(context, x, y + 2f, w, h, r, 12f, matt ? 120 : 90);
+        if (shadow && matt) // pod liquid glass cień prześwitywał ciemnymi rogami - tylko pod matowym panelem
+            Render2DEngine.drawRoundedShadow(context, x, y + 2f, w, h, r, 12f, 120);
 
         if (matt) {
             // truly matt: fully opaque, no blur, no glass - nothing of the world shows through
@@ -699,6 +702,28 @@ public class ClickGUI extends Screen {
         // ---- grid ----
         float gx = cx + 12f;
         float gy = py + HEADER_H + 6f;
+        // Waypoints: na górze duży kafelek z plusem - zapisuje waypoint (tu gdzie stoisz albo z wpisanych kordów)
+        wpPlus = null;
+        if (!searching && selectedCategory == Module.Category.WAYPOINTS) {
+            float pw = cw - 24f, ph = 58f;
+            float ppy = gy + scrollGrid;
+            wpPlus = new float[]{gx, ppy, pw, ph};
+            boolean hov = Render2DEngine.isHovered(mouseX, mouseY, gx, ppy, pw, ph) && mouseY >= gridTop;
+            wpPlusHover = AnimationUtility.fast(wpPlusHover, hov ? 1f : 0f, 14f);
+            Render2DEngine.addWindow(context, cx, gridTop, cx + cw, gridBottom, 1.0);
+            Render2DEngine.drawRoundSmooth(context, gx, ppy, pw, ph, 12f, new Color(255, 255, 255, Math.round(10 + 12 * wpPlusHover)));
+            roundedOutline(context, gx + 0.5f, ppy + 0.5f, pw - 1f, ph - 1f, 11.5f,
+                    Render2DEngine.interpolateColorC(new Color(255, 255, 255, 40), Render2DEngine.injectAlpha(accent(), 200), wpPlusHover), 1f);
+            // duży plus w kółku z akcentem
+            float pcx = gx + 34f, pcy = ppy + ph / 2f, r = 17f + wpPlusHover;
+            Render2DEngine.drawRoundSmooth(context, pcx - r, pcy - r, r * 2f, r * 2f, r, Render2DEngine.injectAlpha(accent(), Math.round(150 + 80 * wpPlusHover)));
+            Render2DEngine.drawRoundSmooth(context, pcx - 8f, pcy - 1.6f, 16f, 3.2f, 1.6f, Color.WHITE);
+            Render2DEngine.drawRoundSmooth(context, pcx - 1.6f, pcy - 8f, 3.2f, 16f, 1.6f, Color.WHITE);
+            FontRenderers.sf_bold.drawString(context, "Dodaj waypoint", gx + 62f, ppy + ph / 2f - 9f, TEXT.getRGB());
+            FontRenderers.sf_medium_mini.drawString(context, "Zapisz kordy, w których stoisz, albo wpisz własne", gx + 62f, ppy + ph / 2f + 4f, TEXT_DIM.getRGB());
+            Render2DEngine.popWindow();
+            gy += ph + 8f;
+        }
         float gw = cw - 24f;
         float gap = 8f;
         int cols = (ModuleManager.clickGui.threeColumns.getValue() && gw >= 430f) ? 3 : 2;
@@ -708,7 +733,7 @@ public class ClickGUI extends Screen {
         gridBottom = py + panelH - 6f;
 
         int rows = (mods.size() + cols - 1) / cols;
-        float totalH = rows * (CARD_H + gap);
+        float totalH = rows * (CARD_H + gap) + (wpPlus != null ? 66f : 0f);
         float maxScroll = Math.max(0f, totalH - viewH);
         scrollGridTarget = Math.max(-maxScroll, Math.min(0f, scrollGridTarget));
         scrollGrid = AnimationUtility.fast(scrollGrid, scrollGridTarget, 12f);
@@ -804,23 +829,9 @@ public class ClickGUI extends Screen {
         }
     }
 
+    /** A thin stroke along a rounded rectangle, as one anti-aliased ring (no joints at the corners). */
     public static void roundedOutline(DrawContext context, float x, float y, float w, float h, float r, Color color, float width) {
-        r = Math.min(r, Math.min(w, h) / 2f);
-        int rgb = color.getRGB();
-        Render2DEngine.drawThickLine(context, x + r, y, x + w - r, y, rgb, width);
-        Render2DEngine.drawThickLine(context, x + w, y + r, x + w, y + h - r, rgb, width);
-        Render2DEngine.drawThickLine(context, x + w - r, y + h, x + r, y + h, rgb, width);
-        Render2DEngine.drawThickLine(context, x, y + h - r, x, y + r, rgb, width);
-        float[][] corners = {{x + w - r, y + r, -90f}, {x + w - r, y + h - r, 0f}, {x + r, y + h - r, 90f}, {x + r, y + r, 180f}};
-        int steps = 8;
-        for (float[] c : corners) {
-            for (int i = 0; i < steps; i++) {
-                double a0 = Math.toRadians(c[2] + 90f * i / steps), a1 = Math.toRadians(c[2] + 90f * (i + 1) / steps);
-                Render2DEngine.drawThickLine(context,
-                        c[0] + (float) Math.cos(a0) * r, c[1] + (float) Math.sin(a0) * r,
-                        c[0] + (float) Math.cos(a1) * r, c[1] + (float) Math.sin(a1) * r, rgb, width);
-            }
-        }
+        Render2DEngine.drawRoundStroke(context, x, y, w, h, r, width, color, color);
     }
 
     /**
@@ -851,21 +862,37 @@ public class ClickGUI extends Screen {
         // soft "cookie" card: generous rounding, a springy lift on hover
         final float R = CARD_R;
         y -= 2f * hv;
-        if (hv > 0.01f)
+        if (hv > 0.01f && matt())
             Render2DEngine.drawRoundedShadow(context, x + 1f, y + 3f, w - 2f, h - 1f, R, 9f, (int) (60 * hv));
+        // enabled: a faint halo in the GUI colour just outside the card
+        if (en > 0.01f)
+            softGlow(context, x, y, w, h, R, acc, 3.5f, (int) ((16 + 22 * hv) * en));
 
         // body: soft film, brighter on hover
         Render2DEngine.drawRound(context, x, y, w, h, R, Render2DEngine.interpolateColorC(card(), cardHover(), hv));
         if (en > 0.01f) {
-            // enabled: no ring round the card - only the GUI colour filling it, strongest at the top-left
+            // enabled: the GUI colour filling the card, strongest at the top-left
             // (corner order: top-right, bottom-right, top-left, bottom-left)
             Render2DEngine.drawGradientRound(context, x, y, w, h, R,
                     Render2DEngine.injectAlpha(acc, (int) (34 * en)), Render2DEngine.injectAlpha(acc, (int) (14 * en)),
                     Render2DEngine.injectAlpha(acc, (int) (80 * en)), Render2DEngine.injectAlpha(acc, (int) (34 * en)));
-        } else {
-            // off: a faint soft rim, a touch brighter on hover
-            roundedOutline(context, x + 0.5f, y + 0.5f, w - 1f, h - 1f, R - 0.5f,
-                    new Color(255, 255, 255, (int) ((matt() ? 22 : 14) + 30 * hv)), 0.8f);
+        }
+
+        // border: one smooth anti-aliased ring, lit from the top-left. The off and on rims cross-fade with the
+        // switch, so toggling a module glows its frame up instead of swapping one outline for another.
+        float ox = x + 0.5f, oy = y + 0.5f, ow = w - 1f, oh = h - 1f, orr = R - 0.5f;
+        float off = 1f - en;
+        if (off > 0.01f) {
+            Color top = new Color(255, 255, 255, (int) (((matt() ? 40 : 30) + 45 * hv) * off));
+            Color bottom = Render2DEngine.injectAlpha(Render2DEngine.interpolateColorC(Color.WHITE, acc, hv),
+                    (int) (((matt() ? 16 : 10) + 50 * hv) * off));
+            Render2DEngine.drawRoundStroke(context, ox, oy, ow, oh, orr, 1f, top, bottom);
+        }
+        if (en > 0.01f) {
+            Color hi = Render2DEngine.interpolateColorC(acc, Color.WHITE, 0.4f);
+            Render2DEngine.drawRoundStroke(context, ox, oy, ow, oh, orr, 1.2f,
+                    Render2DEngine.injectAlpha(hi, (int) ((175 + 60 * hv) * en)),
+                    Render2DEngine.injectAlpha(acc, (int) ((60 + 50 * hv) * en)));
         }
 
         // click ripple: a soft accent circle grows from where you clicked and fades out
@@ -1062,7 +1089,7 @@ public class ClickGUI extends Screen {
         spW = 172f;
         // Text in Minecraft keeps its settings in its own editor: the panel holds one button that opens it
         boolean editor = sm instanceof thunder.hack.features.modules.render.LyricsText || sm instanceof thunder.hack.features.modules.render.ESP
-                || sm instanceof thunder.hack.features.modules.misc.AutoMine;
+                || sm instanceof thunder.hack.features.modules.misc.AutoMine || sm instanceof thunder.hack.features.modules.misc.Emotes;
         List<AbstractElement> els = editor ? List.of() : getElements(sm);
         float contentTotal = editor ? 44f : 0f;
         for (AbstractElement el : els) if (el.isVisible()) contentTotal += elementHeight(el);
@@ -1257,8 +1284,8 @@ public class ClickGUI extends Screen {
     private void renderConfigsPage(DrawContext context, int mouseX, int mouseY, float x, float y, float w, float h) {
         float gap = 8f, pw = (w - gap * 3f) / 2f, ph = h - gap * 2f, py = y + gap;
         float p0 = x + gap, p1 = p0 + pw + gap;
-        glassPanel(context, p0, py, pw, ph, 8f, false);
-        glassPanel(context, p1, py, pw, ph, 8f, false);
+        // bez ramek: dwie kolumny (configi i znajomi) leżą wprost na oknie, rozdzielone cienką linią
+        Render2DEngine.drawRect(context, p1 - gap / 2f - 0.5f, py + 6f, 1f, ph - 12f, new Color(255, 255, 255, 18));
         cfgWin.embed(p0 + 4f, py + 4f, pw - 6f, ph - 8f);
         frWin.embed(p1 + 4f, py + 4f, pw - 6f, ph - 8f);
         cfgWin.render(context, mouseX, mouseY);
@@ -1524,6 +1551,12 @@ public class ClickGUI extends Screen {
                 mc.setScreen(new EspEditorScreen(this, esp));
                 return true;
             }
+            if (settingsModule instanceof thunder.hack.features.modules.misc.Emotes
+                    && Render2DEngine.isHovered(mx, my, editorBtnX, editorBtnY, editorBtnW, editorBtnH)) {
+                thunder.hack.utility.UiSounds.play(thunder.hack.utility.UiSounds.Sound.TAP, 0.5f);
+                mc.setScreen(new EmoteEditorScreen(this));
+                return true;
+            }
             if (settingsModule instanceof thunder.hack.features.modules.misc.AutoMine mine
                     && Render2DEngine.isHovered(mx, my, editorBtnX, editorBtnY, editorBtnW, editorBtnH)) {
                 thunder.hack.utility.UiSounds.play(thunder.hack.utility.UiSounds.Sound.TAP, 0.5f);
@@ -1596,6 +1629,12 @@ public class ClickGUI extends Screen {
             return true;
         }
 
+        if (button == 0 && wpPlus != null && my >= gridTop && my <= gridBottom
+                && Render2DEngine.isHovered(mx, my, wpPlus[0], wpPlus[1], wpPlus[2], wpPlus[3])) {
+            if (mc.player != null && mc.world != null)
+                mc.setScreen(new thunder.hack.features.modules.waypoints.WaypointScreen(ModuleManager.waypoints, this));
+            return true;
+        }
         if (my >= gridTop && my <= gridBottom) {
             for (Card c : cards) {
                 if (!Render2DEngine.isHovered(mx, my, c.x, c.y, c.w, c.h)) continue;

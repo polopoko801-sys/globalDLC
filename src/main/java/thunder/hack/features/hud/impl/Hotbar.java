@@ -60,7 +60,6 @@ public class Hotbar extends HudElement {
 
         // panel: blur + dark glass + a faint top highlight
         Render2DEngine.drawHudGlass(context, px, y, pw, 20, 6f, 0.9f);
-        Render2DEngine.drawGlassRim(context, px, y, pw, 20, 6f, 1f, 0.45f);
         Render2DEngine.drawRound(context, px + 3, y + 0.5f, pw - 6, 1f, 0.5f, new Color(255, 255, 255, 22));
 
         // offhand cell
@@ -68,7 +67,6 @@ public class Hotbar extends HudElement {
             slotCell(context, cx - 109, y + 2, player.getOffHandStack(), false);
         } else if (off) {
             Render2DEngine.drawHudGlass(context, cx - 112.5f, y, 20, 20, 6f, 0.9f);
-            Render2DEngine.drawGlassRim(context, cx - 112.5f, y, 20, 20, 6f, 1f, 0.45f);
             slotCell(context, cx - 110.5f, y + 2, player.getOffHandStack(), false);
         }
 

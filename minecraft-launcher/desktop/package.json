@@ -30,7 +30,8 @@
   },
   "build": {
     "appId": "pl.globaldlc.launcher",
-    "productName": "GlobalDLC Launcher",
+    "productName": "GlobalDLCLauncher",
+    "icon": "build/icon.ico",
     "files": [
       "dist/**",
       "dist-electron/**",

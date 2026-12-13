@@ -35,7 +35,9 @@ public class MixinKeyboard {
     }
 
     private static boolean isClientScreen() {
-        return mc.currentScreen != null && mc.currentScreen.getClass().getName().startsWith("thunder.hack.gui");
+        // koło emotek: trzymany klawisz (B) powtarza się jak pisanie - tam żadnego klikania klawiatury
+        return mc.currentScreen != null && mc.currentScreen.getClass().getName().startsWith("thunder.hack.gui")
+                && !(mc.currentScreen instanceof thunder.hack.gui.clickui.EmoteWheelScreen);
     }
 
     // 1.21.11: onKey(long, int key, int scancode, int action, int modifiers) -> onKey(long, int action, KeyInput input)

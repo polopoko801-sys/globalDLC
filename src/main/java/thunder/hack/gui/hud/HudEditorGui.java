@@ -107,7 +107,6 @@ public class HudEditorGui extends Screen {
         float x = Math.min(menuX, mc.getWindow().getScaledWidth() - menuW - 4f);
         float y = Math.min(menuY, mc.getWindow().getScaledHeight() - h - 4f);
 
-        Render2DEngine.drawBlurredShadow(context, x, y, menuW, h, 10, new Color(0, 0, 0, 130));
         thunder.hack.gui.windows.WindowBase.glassPanel(context, x, y, menuW, h, 5f, mouseX, mouseY);
         FontRenderers.sf_medium.drawString(context, "HUD Elements", x + 8f, y + 5f, TEXT.getRGB());
         Render2DEngine.drawRect(context, x + 6f, y + headerH - 1f, menuW - 12f, 1f, DIVIDER);

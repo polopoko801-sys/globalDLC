@@ -82,6 +82,11 @@ public abstract class MixinLivingEntityRenderer {
             state.bodyYaw = thunder.hack.features.modules.combat.Kilaura.active().silentRenderYaw(tickDelta);
             state.relativeHeadYaw = 0f;
             state.pitch = thunder.hack.features.modules.combat.Kilaura.active().silentRenderPitch(tickDelta);
+        } else if (ModuleManager.komar != null && ModuleManager.komar.showsSilentLook()) {
+            // Komar steering the elytra: the model shows the rotation the server flies with, the camera stays yours
+            state.bodyYaw = ModuleManager.komar.silentRenderYaw(tickDelta);
+            state.relativeHeadYaw = 0f;
+            state.pitch = ModuleManager.komar.silentRenderPitch(tickDelta);
         }
 
         if (!PlayerRotationController.isActive()) return;

@@ -255,6 +255,9 @@ final class BkMarketPage {
     /** Set by render() before each panel's header: that panel's width. */
     private float headerW = 100f;
 
+    /** Płynne podświetlenie przycisku Start/Stop (0..1). */
+    private float startHover;
+
     /** An accent hairline that fades out at both ends, with a faint glow under it. */
     private void glowLine(DrawContext c, float x, float y, float w) {
         float midX = x + w / 2f;
@@ -321,17 +324,25 @@ final class BkMarketPage {
         cy += 1f;
 
         // BK: start / stop of the scanner sits in the market header
-        FontRenderer small = BkFonts.SEMIBOLD.get(6.5f);
-        String state = running ? "STOP" : "START";
-        float bw = small.getStringWidth(state) + 16f, bx = x + w - PAD - bw, by = y + PAD + 1f;
-        boolean bh = hover(bx, by, bw, 13f);
-        Color bc = running ? new Color(240, 80, 80) : accent(1f);
-        Render2DEngine.drawRound(c, bx, by, bw, 13f, 6.5f, new Color(bc.getRed(), bc.getGreen(), bc.getBlue(), bh ? 235 : 200));
-        // highlight: a soft rounded band on the top half, inside the pill (the old square gradient stuck out at the ends)
-        Render2DEngine.drawRoundSmooth(c, bx + 1.2f, by + 0.9f, bw - 2.4f, 5.6f, 2.8f, ink(bh ? 0.2f : 0.14f));
-        if (bh) ClickGUI.roundedOutline(c, bx + 0.3f, by + 0.3f, bw - 0.6f, 12.4f, 6.2f, ink(0.35f), 0.7f);
-        text(c, small, state, bx + 8f, mid(small, by + 13f / 2f), ink(1f));
-        if (sellTab) hit(bx, by, bw, 13f, () -> {
+        // Start / Stop: pigułka równa z wierszem nagłówka, z ikonką (trójkąt / kwadrat) i płynnym hoverem
+        FontRenderer small = BkFonts.SEMIBOLD.get(7f);
+        String state = running ? "Stop" : "Start";
+        float bhH = 15f;
+        float bw = small.getStringWidth(state) + 28f, bx = x + w - PAD - bw, by = y + PAD;
+        boolean bh = hover(bx, by, bw, bhH);
+        startHover += ((bh ? 1f : 0f) - startHover) * 0.25f;
+        Color bc = running ? new Color(232, 72, 72) : accent(1f);
+        Color fill = Render2DEngine.interpolateColorC(bc, bc.brighter(), startHover);
+        Render2DEngine.drawRoundSmooth(c, bx, by, bw, bhH, bhH / 2f, new Color(fill.getRed(), fill.getGreen(), fill.getBlue(), 215 + Math.round(30 * startHover)));
+        ClickGUI.roundedOutline(c, bx + 0.3f, by + 0.3f, bw - 0.6f, bhH - 0.6f, bhH / 2f - 0.3f, ink(0.12f + 0.18f * startHover), 0.7f);
+        float ix = bx + 9f, iy = by + bhH / 2f;
+        if (running) {
+            Render2DEngine.drawRoundSmooth(c, ix - 3f, iy - 3f, 6f, 6f, 1.4f, ink(1f));
+        } else {
+            Render2DEngine.drawPolygonSmooth(c, new float[]{ix - 2.4f, ix - 2.4f, ix + 3.6f}, new float[]{iy - 3.6f, iy + 3.6f, iy}, ink(1f));
+        }
+        text(c, small, state, bx + 17f, mid(small, iy), ink(1f));
+        if (sellTab) hit(bx, by, bw, bhH, () -> {
             // Auto Sell: only lists inventory items that have a sell price - never buys
             if (seller.isSellOnlyActive()) seller.stopSellOnly();
             else {
@@ -342,7 +353,7 @@ final class BkMarketPage {
                 if (mc.currentScreen != null && mc.player != null) mc.setScreen(null);
             }
         });
-        else hit(bx, by, bw, 13f, () -> {
+        else hit(bx, by, bw, bhH, () -> {
             if (module.autoMarketController.isActive()) module.autoMarketController.cancel();
             else {
                 if (!AutoMarketModule.marketOn()) AutoMarketModule.turnOn();

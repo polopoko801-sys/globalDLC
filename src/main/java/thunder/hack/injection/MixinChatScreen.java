@@ -49,9 +49,9 @@ public abstract class MixinChatScreen {
         // The history panel and its bubbles belong to MixinChatHud now, which replaces vanilla's chat render; here
         // only the input field is left, so the two never draw a panel over each other.
 
-        // BK's input field: INPUT_HEIGHT 20 at INPUT_RADIUS 10, on the same HUD glass the bubbles use.
-        Render2DEngine.drawHudGlass(context, 4f, h - 26f, w - 8f, 20f, 10f, 1f);
-        Render2DEngine.drawGlassRim(context, 4f, h - 26f, w - 8f, 20f, 10f, 1f, 0.5f);
+        // (pasek pola usunięty)
+        // Z czatem BK pole rysuje CustomChat. Bez niego zostaje zwykłe pole vanilli: szklany pasek przez cały
+        // ekran przykrywał wpisywany tekst (szkło trafiało na ekran po tekście pola).
     }
 
     @Inject(method = "render", at = @At("TAIL"))

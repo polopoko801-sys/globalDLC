@@ -14,6 +14,8 @@ export type IconName =
   | 'check'
   | 'folder'
   | 'play'
+  | 'stop'
+  | 'chevron'
   | 'heart'
   | 'external'
   | 'search'
@@ -88,6 +90,8 @@ const PATHS: Record<IconName, ReactNode> = {
   check: <path d="M5 12l5 5L20 7" />,
   folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
   play: <path d="M8 5v14l11-7z" fill="currentColor" stroke="none" />,
+  chevron: <path d="M6 9l6 6 6-6" />,
+  stop: <rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none" />,
   heart: <path d="M12 21s-7-4.5-9.5-9A5.5 5.5 0 0 1 12 6a5.5 5.5 0 0 1 9.5 6c-2.5 4.5-9.5 9-9.5 9z" />,
   external: <path d="M14 4h6v6M10 14 20 4M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" />,
   search: (

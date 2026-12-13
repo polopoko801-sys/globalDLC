@@ -7,8 +7,10 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $watch = Join-Path $root 'watch-bot.ps1'
 $task = 'GlobalDLC Bot'
 
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' `
-    -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $watch + '"')
+# conhost --headless: bez okna. Samo -WindowStyle Hidden nie wystarcza na Windows 11, gdzie domyslnym
+# terminalem jest Windows Terminal - wtedy co 5 minut wyskakiwalo puste okno PowerShella.
+$action = New-ScheduledTaskAction -Execute 'conhost.exe' `
+    -Argument ('--headless powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $watch + '"')
 $logon = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $repeat = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
     -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)

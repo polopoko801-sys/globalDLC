@@ -55,7 +55,6 @@ public class Cooldowns extends HudElement {
         // the milky veil that keeps text readable over any world. It used to be a flat near-black rectangle,
         // which is the one thing the HUD's other panels are not.
         Render2DEngine.drawHudGlass(context, left, top, right - left, bottom - top, 6f, 0.9f);
-        Render2DEngine.drawGlassRim(context, left, top, right - left, bottom - top, 6f, 1f, 0.45f);
         Render2DEngine.drawRect(context, x + 3.0f, y + 14.0f, right - 3.0f - (x + 3.0f), 0.5f, new Color(205, 205, 205));
         FontRenderers.sf_bold_mini.drawString(context, "Indicators", x + 33.0f + 0.5f, y + 5.0f + 0.5f, 0xFF3F3F3F);
         FontRenderers.sf_bold_mini.drawString(context, "Indicators", x + 33.0f, y + 5.0f, -1);

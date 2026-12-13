@@ -293,6 +293,14 @@ export async function installVersion(
   loader: Loader,
   report: Report,
 ): Promise<PreparedVersion> {
+  // Już raz zainstalowane i wszystkie pliki są na dysku: bez sieci i bez liczenia sum - od razu do gry.
+  const cacheFile = path.join(versionDir(root, mc), `.prepared-${loader}.json`);
+  const cached = readPrepared(cacheFile);
+  if (cached) {
+    report('Wszystko gotowe', 1);
+    return cached;
+  }
+
   report('Sprawdzam wersję Minecrafta', null);
   const base = await loadBaseVersion(root, mc);
   let version: VersionJson = base;
@@ -343,11 +351,54 @@ export async function installVersion(
     });
   }
 
-  return {
+  const prepared: PreparedVersion = {
     version,
     clientJar,
     classpath: [...plan.classpath, clientJar],
     nativesDir,
     javaMajor: base.javaVersion?.majorVersion ?? 8,
   };
+  const assetIndex = base.assetIndex ? path.join(root, 'assets', 'indexes', `${base.assetIndex.id}.json`) : null;
+  try {
+    fs.writeFileSync(cacheFile, JSON.stringify({ prepared, assetIndex }));
+  } catch {
+    // bez zapisu następny start po prostu sprawdzi wszystko jeszcze raz
+  }
+  return prepared;
+}
+
+/**
+ * Zapamiętana gotowa instalacja, jeśli nadal kompletna: istnieją wszystkie jary z classpath, natywne biblioteki
+ * i zasoby z indeksu (samo istnienie plików - szybkie, bez sum SHA-1). Inaczej null i pełne sprawdzenie.
+ */
+function readPrepared(file: string): PreparedVersion | null {
+  try {
+    if (!fs.existsSync(file)) return null;
+    const { prepared, assetIndex } = JSON.parse(fs.readFileSync(file, 'utf8')) as { prepared: PreparedVersion; assetIndex: string | null };
+    if (!prepared?.classpath?.length || !prepared.classpath.every((f) => fs.existsSync(f))) return null;
+    if (!fs.existsSync(prepared.nativesDir)) return null;
+    if (assetIndex) {
+      if (!fs.existsSync(assetIndex)) return null;
+      const root = path.resolve(assetIndex, '..', '..');
+      const objects = Object.values(
+        (JSON.parse(fs.readFileSync(assetIndex, 'utf8')).objects ?? {}) as Record<string, { hash: string }>,
+      );
+      // jedna lista plików na podkatalog zamiast tysięcy osobnych sprawdzeń
+      const listed = new Map<string, Set<string>>();
+      const has = (hash: string) => {
+        const sub = hash.slice(0, 2);
+        let set = listed.get(sub);
+        if (!set) {
+          const dir = path.join(root, 'objects', sub);
+          set = new Set(fs.existsSync(dir) ? fs.readdirSync(dir) : []);
+          listed.set(sub, set);
+        }
+        return set.has(hash);
+      };
+      if (!objects.every((o) => has(o.hash))) return null;
+    }
+    return prepared;
+  } catch {
+    return null;
+  }
 }

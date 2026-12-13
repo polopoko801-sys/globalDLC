@@ -25,8 +25,9 @@ import thunder.hack.utility.player.InventoryUtility;
 import thunder.hack.utility.player.InteractionUtility;
 
 /**
- * Komar ("mosquito"): Kilaura on an elytra. While you glide it runs the real Kilaura - its targeting, rotations and
- * hits, with all of Kilaura's own settings - and flies the elytra itself:
+ * Komar ("mosquito"): an aura on an elytra. While you glide it runs its OWN aura ({@link KomarAura}: the Kilaura
+ * engine as a separate, hidden instance with Komar's "Aura" settings) - it never turns your Kilaura module on.
+ * If you already have Kilaura or MaceAura on, that one does the hits instead. It flies the elytra itself:
  * <ul>
  *   <li>steers yaw AND pitch at an intercept point (the target's chest moved ahead by its velocity), from the whole
  *   search range - not only once Kilaura has the target in reach. The camera stays free; the server is sent the
@@ -35,7 +36,7 @@ import thunder.hack.utility.player.InteractionUtility;
  *   <li>pulls up when the flight path runs into terrain.</li>
  *   <li>fires rockets (off hand first, else the hotbar) when slow, far away, or climbing to the target.</li>
  * </ul>
- * On landing it turns Kilaura back off, but only if Komar was the one that turned it on. Its target shows in
+ * On landing its aura goes off. Its target shows in
  * Target ESP like Kilaura's. Does nothing on foot.
  */
 public final class Komar extends Module {
@@ -67,11 +68,22 @@ public final class Komar extends Module {
     private final Setting<Float> minSpeed = new Setting<>("MinSpeed", 1.2f, 0.3f, 3f, v -> fireworks.getValue());
     private final Setting<Boolean> climbBoost = new Setting<>("ClimbBoost", true, v -> fireworks.getValue());
 
+    // własna aura Komara (KomarAura) - te ustawienia są kopiowane do niej co tick
+    private final Setting<Float> auraRange = new Setting<>("AuraRange", 3.6f, 3.0f, 7.0f);
+    private final Setting<Kilaura.RotationMode> auraRotation = new Setting<>("AuraRotation", Kilaura.RotationMode.Packet);
+    private final Setting<Float> auraCooldown = new Setting<>("AuraCooldown", 0.9f, 0.1f, 1.0f);
+    private final Setting<Float> auraPreAim = new Setting<>("AuraPreAim", 1.0f, 0.0f, 4.0f);
+    private final Setting<Boolean> auraRayTrace = new Setting<>("AuraRayTrace", true);
+    private final Setting<Boolean> auraWalls = new Setting<>("AuraWalls", false);
+    private final Setting<Boolean> auraMobs = new Setting<>("AuraMobs", false);
+    private final Setting<Boolean> auraShieldBreaker = new Setting<>("AuraShieldBreaker", true);
+
+    /** Komar's own aura engine; not in the module list. */
+    public final KomarAura aura = new KomarAura();
+
     /** Who Komar flies at - read by Target ESP. */
     public static LivingEntity target;
 
-    /** Komar turned Kilaura on itself, so it may turn it off again (one you enabled by hand is left alone). */
-    private boolean startedKilaura;
     private long lastFirework;
 
     /** The rotation the elytra flies with this tick (read by Rotations during travel). */
@@ -91,7 +103,46 @@ public final class Komar extends Module {
         target = null;
         steering = false;
         steerInit = false;
-        stopKilaura();
+        visLive = false;
+        stopAura();
+    }
+
+    // Widok serwera w F5: model gracza pokazuje obrót, z którym Komar leci (ten, który dostał serwer),
+    // a kamera zostaje twoja - tak jak cichy obrót Kilaury.
+    private float visYaw, visPitch, prevVisYaw, prevVisPitch;
+    private boolean visLive;
+
+    @EventHandler
+    public void onPostSync(thunder.hack.events.impl.EventPostSync e) {
+        if (fullNullCheck() || !steering || !gliding()) {
+            visLive = false;
+            return;
+        }
+        var sent = (thunder.hack.injection.accesors.IClientPlayerEntity) mc.player;
+        float y = sent.getLastYaw(), p = sent.getLastPitch();
+        prevVisYaw = visLive ? visYaw : y;
+        prevVisPitch = visLive ? visPitch : p;
+        visYaw = y;
+        visPitch = p;
+        visLive = true;
+    }
+
+    public boolean showsSilentLook() {
+        return isEnabled() && visLive;
+    }
+
+    public float silentRenderYaw(float tickDelta) {
+        return prevVisYaw + MathHelper.wrapDegrees(visYaw - prevVisYaw) * tickDelta;
+    }
+
+    public float silentRenderPitch(float tickDelta) {
+        return prevVisPitch + (visPitch - prevVisPitch) * tickDelta;
+    }
+
+    /** Komar's aura is not in the module list, so its Target HUD is drawn from here. */
+    @Override
+    public void onRender2D(net.minecraft.client.gui.DrawContext context) {
+        if (aura.isEnabled()) aura.onRender2D(context);
     }
 
     @Override
@@ -117,10 +168,10 @@ public final class Komar extends Module {
             target = null;
             steerInit = false;
             orbitDir = 0;
-            stopKilaura();
+            stopAura();
             return;
         }
-        startKilaura();
+        startAura();
 
         target = pickTarget();
         if (target == null) {
@@ -167,6 +218,11 @@ public final class Komar extends Module {
             steerPitch = mc.player.getPitch();
             steerInit = true;
         }
+        // AimModulo360: sterowanie trzymamy zawsze w odległości <180° od obrotu, który zna serwer - inaczej przy
+        // przejściu między naszym obrotem a obrotem Kilaury serwer widział skok o pełne 360°
+        float base = ((thunder.hack.injection.accesors.IClientPlayerEntity) mc.player).getLastYaw();
+        steerYaw = base + MathHelper.wrapDegrees(steerYaw - base);
+
         Vec3d eye = mc.player.getEyePos();
         Vec3d d = aim.subtract(eye);
         float wantYaw = (float) Math.toDegrees(Math.atan2(d.z, d.x)) - 90f;
@@ -194,7 +250,7 @@ public final class Komar extends Module {
 
     /** Kilaura has our target and rotates to it before the move (Packet / Client / Sunrise / ReallyWorld). */
     private boolean kilauraAimsAt(LivingEntity t) {
-        Kilaura k = ModuleManager.kilaura;
+        Kilaura k = Kilaura.active();
         if (k == null || !k.isEnabled() || Kilaura.target != t) return false;
         Kilaura.RotationMode m = k.rotationMode.getValue();
         return m == Kilaura.RotationMode.Packet || m == Kilaura.RotationMode.Client
@@ -217,7 +273,10 @@ public final class Komar extends Module {
     /** Rotations.modifyVelocity asks this during travel: the rotation the elytra flies with, or null. */
     public float[] travelRotation() {
         if (!isEnabled() || !steering || mc.player == null || !gliding()) return null;
-        if (followKilaura) return new float[]{Kilaura.packetYaw, Kilaura.packetPitch};
+        // Simulation: lecimy dokładnie z obrotem, który serwer dostaje w tym ticku. Gdy Kilaura wysyła swój (onSync
+        // wtedy nie wysyła naszego), także w Orbicie leci się z jej obrotem - inaczej klient i Grim liczyły lot elytrą
+        // z dwóch różnych kierunków.
+        if (followKilaura || kilauraAims) return new float[]{Kilaura.packetYaw, Kilaura.packetPitch};
         return new float[]{steerYaw, steerPitch};
     }
 
@@ -239,29 +298,46 @@ public final class Komar extends Module {
     // Kilaura
     // =====================================================================================
 
-    /** Kilaura on, without the toggle notification and sound (it is Komar's doing, not a click). */
-    private void startKilaura() {
-        Kilaura k = ModuleManager.kilaura;
-        if (k == null || k.isEnabled()) return;
-        k.setEnabled(true);
-        if (!fullNullCheck()) k.onEnable();
-        ThunderHack.EVENT_BUS.subscribe(k);
-        Managers.MODULE.sortModules();
-        startedKilaura = true;
+    /** Kilaura or MaceAura turned on by you: that one does the hits, Komar only flies along. */
+    private static boolean userAuraOn() {
+        return (ModuleManager.kilaura != null && ModuleManager.kilaura.isEnabled())
+                || (ModuleManager.maceAura != null && ModuleManager.maceAura.isEnabled());
     }
 
-    private void stopKilaura() {
-        if (!startedKilaura) return;
-        startedKilaura = false;
-        Kilaura k = ModuleManager.kilaura;
-        if (k == null || !k.isEnabled()) return;
+    private void syncAuraSettings() {
+        aura.range.setValue(auraRange.getValue());
+        aura.rotationMode.setValue(auraRotation.getValue());
+        aura.attackCoolDown.setValue(auraCooldown.getValue());
+        aura.preAimRange.setValue(auraPreAim.getValue());
+        aura.rayTrace.setValue(auraRayTrace.getValue());
+        aura.walls.setValue(auraWalls.getValue());
+        aura.mobs.setValue(auraMobs.getValue());
+        aura.invis.setValue(invisibles.getValue());
+        aura.shieldBreaker.setValue(auraShieldBreaker.getValue());
+    }
+
+    /** Own aura on while gliding, without a toggle notification (it is Komar's doing, not a click). */
+    private void startAura() {
+        if (userAuraOn()) {
+            stopAura();
+            return;
+        }
+        syncAuraSettings();
+        if (aura.isEnabled()) return;
+        aura.setEnabled(true);
+        if (!fullNullCheck()) aura.onEnable();
+        ThunderHack.EVENT_BUS.subscribe(aura);
+    }
+
+    /** Own aura off (landing, Komar off, or you turned Kilaura / MaceAura on). */
+    public void stopAura() {
+        if (!aura.isEnabled()) return;
         try {
-            ThunderHack.EVENT_BUS.unsubscribe(k);
+            ThunderHack.EVENT_BUS.unsubscribe(aura);
         } catch (Exception ignored) {
         }
-        k.setEnabled(false);
-        if (!fullNullCheck()) k.onDisable();
-        Managers.MODULE.sortModules();
+        aura.setEnabled(false);
+        if (!fullNullCheck()) aura.onDisable();
     }
 
     // =====================================================================================
@@ -354,8 +430,10 @@ public final class Komar extends Module {
         if (rocketActive()) return;
 
         // the rocket pushes along the rotation the server has: ours while steering, else the camera
-        float yaw = steering ? (followKilaura ? Kilaura.packetYaw : steerYaw) : mc.player.getYaw();
-        float pitch = steering ? (followKilaura ? Kilaura.packetPitch : steerPitch) : mc.player.getPitch();
+        // BadPacketsJ: obrót w pakiecie użycia przedmiotu musi być tym, który serwer ma (ostatnio wysłany)
+        var sent = (thunder.hack.injection.accesors.IClientPlayerEntity) mc.player;
+        float yaw = sent.getLastYaw();
+        float pitch = sent.getLastPitch();
 
         if (mc.player.getOffHandStack().isOf(Items.FIREWORK_ROCKET)) {
             lastFirework = System.currentTimeMillis();

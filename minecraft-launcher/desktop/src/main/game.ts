@@ -70,7 +70,7 @@ export async function profileStatus(profile: Profile): Promise<ProfileStatus> {
 export interface PlayHooks {
   progress: (p: ProgressEvent) => void;
   gameLine: (line: string) => void;
-  started: () => void;
+  started: (child: import('node:child_process').ChildProcess) => void;
   exited: (code: number | null) => void;
 }
 
@@ -95,10 +95,10 @@ export async function playProfile(profile: Profile, hooks: PlayHooks): Promise<v
     const session = s.offlineMode && !getAccount() ? offlineSession() : await getValidSession();
     if (s.offlineMode && !getAccount()) log('WARN', 'Tryb testowy offline — gra bez konta Microsoft');
 
-    prog('Dodaję klienta GlobalDLC', null);
+    prog('Sprawdzam klienta GlobalDLC', null);
     const cheat = installCheatMod(dir, profile);
     if (cheat) {
-      prog('Pobieram Fabric API', null);
+      prog('Sprawdzam Fabric API', null);
       await ensureFabricApi(dir);
     }
     // Klient to mod Fabric — bez loadera gra go nie załaduje.
@@ -116,7 +116,7 @@ export async function playProfile(profile: Profile, hooks: PlayHooks): Promise<v
     log('INFO', `Java ${java.version} (${java.path})`);
 
     prog('Uruchamiam Minecraft', null);
-    launchGame({
+    const child = launchGame({
       javaPath: java.path,
       root: s.gameRoot,
       instanceDir: dir,
@@ -132,7 +132,7 @@ export async function playProfile(profile: Profile, hooks: PlayHooks): Promise<v
         hooks.exited(code);
       },
     });
-    hooks.started();
+    hooks.started(child);
   } catch (e) {
     log('ERROR', `Nie udało się uruchomić gry: ${e instanceof Error ? e.message : String(e)}`);
     throw e;

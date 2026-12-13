@@ -1,9 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, shell, type OpenDialogOptions } from 'electron';
 import path from 'node:path';
-import { loginWithDeviceCode, logout } from './auth';
+import { loginMicrosoft, loginReady, logout } from './auth';
 import { detectJava } from './java';
 import { listMods, addMods, modsFolder, removeMod, setModEnabled } from './mods';
 import { instanceDir, playProfile, profileStatus } from './game';
+import { checkClientUpdate, downloadClientUpdate } from './clientUpdate';
 import { log, logFilePath, onLog, recentLogs } from './logger';
 import { listVersions } from './minecraft';
 import * as store from './store';
@@ -15,6 +16,9 @@ const APP_VERSION = '1.0.0';
 let win: BrowserWindow | null = null;
 let loginAbort: AbortController | null = null;
 const running = new Set<string>();
+/** Procesy uruchomionych gier (po profilu) - do przycisku „Wyłącz grę”. */
+const games = new Map<string, import('node:child_process').ChildProcess>();
+let clientDownloading = false;
 
 function openDialog(options: OpenDialogOptions) {
   return win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options);
@@ -25,7 +29,11 @@ function send(channel: string, payload?: unknown): void {
 }
 
 function appState(): AppState {
+  const ready = loginReady();
+  // bez logowania Microsoft jedyną drogą do gry jest tryb offline - włączamy go sam, zamiast pokazywać błąd
+  if (!ready && !store.getAccount() && !store.getSettings().offlineMode) store.updateSettings({ offlineMode: true });
   return {
+    loginReady: ready,
     version: APP_VERSION,
     settings: store.getSettings(),
     profiles: store.getProfiles(),
@@ -75,7 +83,8 @@ function createWindow(): void {
     frame: false,
     show: false,
     backgroundColor: '#070a16',
-    title: 'Launcher',
+    title: 'GlobalDLCLauncher',
+    icon: path.join(__dirname, '..', '..', 'build', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -152,7 +161,17 @@ function registerIpc(): void {
     loginAbort = new AbortController();
     log('INFO', 'Rozpoczynam logowanie Microsoft');
     try {
-      await loginWithDeviceCode((userCode, uri) => send('auth:code', { userCode, uri }), loginAbort.signal);
+      const w = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? null;
+      await loginMicrosoft(w, (uri) => {
+        send('auth:code', { userCode: '', uri });
+        void shell.openExternal(uri);
+      }, loginAbort.signal);
+      // zalogowany: gra idzie na koncie, nie w trybie offline
+      if (store.getSettings().offlineMode) store.updateSettings({ offlineMode: false });
+      if (w) {
+        if (w.isMinimized()) w.restore();
+        w.focus();
+      }
       return appState();
     } catch (e) {
       log('ERROR', `Logowanie nieudane: ${String(e instanceof Error ? e.message : e)}`);
@@ -178,12 +197,14 @@ function registerIpc(): void {
       await playProfile(profile, {
         progress: (p) => send('progress', p),
         gameLine: (line) => send('log:line', `[gra] ${line}`),
-        started: () => {
+        started: (child) => {
+          games.set(id, child);
           send('game:event', { type: 'started', profileId: id });
           if (store.getSettings().minimizeOnLaunch) win?.minimize();
         },
         exited: (code) => {
           running.delete(id);
+          games.delete(id);
           send('game:event', { type: 'exit', profileId: id, code });
           win?.restore();
         },
@@ -192,6 +213,15 @@ function registerIpc(): void {
       running.delete(id);
       throw e;
     }
+  });
+
+  ipcMain.handle('game:running', () => [...running]);
+  ipcMain.handle('game:stop', (_e, id: string) => {
+    const child = games.get(id);
+    if (!child || child.exitCode !== null) return false;
+    log('INFO', 'Zamykam grę na prośbę gracza');
+    child.kill();
+    return true;
   });
 
   ipcMain.handle('mods:list', (_e, id: string) => listMods(instanceDir(store.getSettings(), profileOf(id))));
@@ -226,6 +256,28 @@ function registerIpc(): void {
   ipcMain.handle('logs:get', () => recentLogs());
   ipcMain.handle('logs:file', () => logFilePath());
   ipcMain.handle('update:check', () => checkUpdate());
+
+  ipcMain.handle('client:check', () => {
+    const s = store.getSettings();
+    const profile = store.getProfiles().find((p) => p.id === s.selectedProfileId);
+    const target = profile?.loader === 'fabric' ? { instanceDir: instanceDir(s, profile), profile } : null;
+    return checkClientUpdate(s.clientUpdateUrl, target);
+  });
+  ipcMain.handle('client:download', async () => {
+    if (clientDownloading) throw new Error('Pobieranie klienta już trwa.');
+    clientDownloading = true;
+    try {
+      const s = store.getSettings();
+      const profile = store.getProfiles().find((p) => p.id === s.selectedProfileId);
+      const target = profile?.loader === 'fabric' ? { instanceDir: instanceDir(s, profile), profile } : null;
+      return await downloadClientUpdate(s.clientUpdateUrl, target, running.size > 0, (f) => send('client:progress', f));
+    } catch (e) {
+      log('ERROR', `Aktualizacja klienta nieudana: ${String(e instanceof Error ? e.message : e)}`);
+      throw e;
+    } finally {
+      clientDownloading = false;
+    }
+  });
 
   ipcMain.handle('win:control', (_e, action: 'minimize' | 'maximize' | 'close') => {
     if (!win) return;

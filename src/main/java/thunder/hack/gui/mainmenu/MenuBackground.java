@@ -386,6 +386,30 @@ public final class MenuBackground {
         return null;
     }
 
+    /** Średni kolor miniatury (liczony przy jej dekodowaniu) - np. żeby przyciski galerii brały barwę tapety. */
+    private static final java.util.Map<String, java.awt.Color> AVERAGE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static @Nullable java.awt.Color averageColor(@Nullable String fileName) {
+        return fileName == null ? null : AVERAGE.get(fileName);
+    }
+
+    /** Średnia z siatki ~32x18 punktów: wystarczy na barwę, a nie liczy każdego piksela miniatury. */
+    private static java.awt.Color average(BufferedImage img) {
+        long r = 0, g = 0, b = 0;
+        int n = 0;
+        int w = img.getWidth(), h = img.getHeight();
+        for (int yi = 0; yi < 18; yi++) {
+            for (int xi = 0; xi < 32; xi++) {
+                int rgb = img.getRGB(Math.min(w - 1, xi * w / 32), Math.min(h - 1, yi * h / 18));
+                r += (rgb >> 16) & 255;
+                g += (rgb >> 8) & 255;
+                b += rgb & 255;
+                n++;
+            }
+        }
+        return new java.awt.Color((int) (r / n), (int) (g / n), (int) (b / n));
+    }
+
     /** The thumbnail, or null while it is not ready. */
     private static @Nullable Uploaded thumb(String fileName) {
         if (fileName == null) return null;
@@ -441,6 +465,7 @@ public final class MenuBackground {
                 if (source == null) return;
 
                 BufferedImage scaled = downscale(source, THUMB_WIDTH);
+                AVERAGE.put(fileName, average(scaled));
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 // NativeImage reads PNG and nothing else, so a jpg has to be re-encoded regardless.
                 javax.imageio.ImageIO.write(scaled, "png", out);

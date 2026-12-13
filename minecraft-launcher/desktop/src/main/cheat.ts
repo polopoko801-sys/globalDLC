@@ -1,5 +1,6 @@
 // Klient GlobalDLC w profilu: jar wrzucany do mods/ przed każdym startem gry.
 
+import AdmZip from 'adm-zip';
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
@@ -47,6 +48,31 @@ function isCheatJar(file: string): boolean {
   return file.startsWith(MOD_PREFIX) && /\.jar$/i.test(file) && !/-sources\.jar$/i.test(file);
 }
 
+/**
+ * Czy jar jest gotowym buildem: gradle przez chwilę zapisuje w build/libs jar jeszcze bez przemapowania nazw
+ * (access widener w przestrzeni „named”) - Fabric wywala się na nim przy starcie. Taki plik (albo świeżo
+ * zmieniony, jeszcze zapisywany) pomijamy. Wynik zapamiętany po rozmiarze i dacie, bo jar ma ~180 MB.
+ */
+const usableCache = new Map<string, boolean>();
+function isUsableJar(file: string, st: fs.Stats): boolean {
+  if (Date.now() - st.mtimeMs < 20_000) return false;
+  const key = `${file}|${st.size}|${st.mtimeMs}`;
+  const known = usableCache.get(key);
+  if (known !== undefined) return known;
+  let ok = false;
+  try {
+    const zip = new AdmZip(file);
+    const aw = zip.getEntries().find((e) => /\.(accesswidener|classtweaker)$/i.test(e.entryName) && !e.entryName.includes('/'));
+    ok = !aw || !/\bnamed\b/.test(aw.getData().toString('utf8').split('\n')[0] ?? '');
+    if (!zip.getEntry('fabric.mod.json')) ok = false;
+  } catch {
+    ok = false;
+  }
+  usableCache.set(key, ok);
+  if (!ok) log('WARN', `Pomijam niegotowy jar klienta (w trakcie budowania albo bez przemapowania): ${file}`);
+  return ok;
+}
+
 export function findCheatJar(): string | null {
   const found: { file: string; mtime: number }[] = [];
   for (const dir of searchDirs()) {
@@ -60,7 +86,8 @@ export function findCheatJar(): string | null {
       if (!isCheatJar(name)) continue;
       const full = path.join(dir, name);
       try {
-        found.push({ file: full, mtime: fs.statSync(full).mtimeMs });
+        const st = fs.statSync(full);
+        if (isUsableJar(full, st)) found.push({ file: full, mtime: st.mtimeMs });
       } catch {
         // pomijam plik, którego nie da się odczytać
       }

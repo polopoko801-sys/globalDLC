@@ -31,6 +31,7 @@ import java.util.Map;
 public class CustomChat extends HudElement {
     public CustomChat() {
         super("CustomChat", 240, 150);
+        setEnabled(true); // czat BK jest domyślnym czatem klienta; zapisany config i tak ma pierwszeństwo
     }
 
     private final Setting<Boolean> animation = new Setting<>("Animation", true);

@@ -18,6 +18,8 @@
     "MixinCosmeticHeldItemFeature",
     "MixinCosmeticInput",
     "MixinCosmeticPlayerRenderer",
+    "MixinEmoteModel",
+    "MixinEmoteRenderState",
     "accesors.ILivingEntityRendererFeatures",
     "MixinBlockCollisionSpliterator",
     "MixinBossBarHud",

@@ -163,7 +163,6 @@ public final class HudCard {
 
         if (blur) {
             Render2DEngine.drawHudGlass(context, left, y, w, h, 4f, 0.9f);
-            Render2DEngine.drawGlassRim(context, left, y, w, h, 4f, 1f, 0.45f);
             // The plate went on top of the glass at its own alpha - ~208 by default - and buried it, so
             // "Blur" looked like it did nothing. Over glass the plate is only a veil.
             plate = Render2DEngine.injectAlpha(plate, Math.min(plate.getAlpha(), 90));

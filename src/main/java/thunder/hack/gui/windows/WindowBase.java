@@ -88,13 +88,12 @@ public class WindowBase {
 
         Color acc = accent();
 
-        // deep, soft shadow lifts the pane off the world, with a faint accent bloom under it
-        Render2DEngine.drawBlurredShadow(context, x, y + 3, width + 10, height, 20, new Color(0, 0, 0, 140));
-        Render2DEngine.drawBlurredShadow(context, x + 6, y + height - 6, width - 2, 8, 14, Render2DEngine.injectAlpha(acc, 36));
+        // bez cienia pod szkłem: przez przezroczysty panel prześwitywał ciemnymi rogami
 
         // the pane itself: blurred + slightly magnified backdrop, translucent veil, top sheen and a rim
         // whose specular hot spot follows the cursor (that is what makes it read as liquid glass)
-        boolean glass = glassPanel(context, x, y, width + 10, height, 9f, mouseX, mouseY);
+        // osadzone w ClickGUI (Configs & Friends): bez własnej szklanej ramki - treść leży wprost na oknie GUI
+        boolean glass = embedded || glassPanel(context, x, y, width + 10, height, 9f, mouseX, mouseY);
 
         // header: no slab - a soft top sheen, the window's icon in an accent chip, the title, and a hairline
         // that fades out at both ends
@@ -115,7 +114,7 @@ public class WindowBase {
         // to match mouseClicked). No chip at rest - a disc behind every x is what made the headers look
         // like a row of little boxes.
         boolean hover1 = Render2DEngine.isHovered(mouseX, mouseY, x + width - 4, y + 3, 10, 10);
-        cross(context, x + width + 1f, y + 8f, 7.5f, hover1);
+        if (!embedded) cross(context, x + width + 1f, y + 8f, 7.5f, hover1);
 
         float ratio = (getHeight() - 35) / maxElementsHeight;
 
@@ -354,7 +353,7 @@ public class WindowBase {
 
     protected void mouseClicked(double mouseX, double mouseY, int button) {
 
-        if (Render2DEngine.isHovered(mouseX, mouseY, x + width - 4, y + 3, 10, 10)) {
+        if (!embedded && Render2DEngine.isHovered(mouseX, mouseY, x + width - 4, y + 3, 10, 10)) {
             setVisible(false);
             return;
         }
@@ -409,8 +408,12 @@ public class WindowBase {
         scrollOffset = MathUtility.clamp(scrollOffset, -maxElementsHeight + (getHeight() - 40), 0);
     }
 
+    /** Okno osadzone w ClickGUI: bez własnej ramki i krzyżyka zamykania. */
+    protected boolean embedded;
+
     /** Lays the window out in the shell's column instead of at its saved position. */
     public void embed(float x, float y, float width, float height) {
+        embedded = true;
         setX(x);
         setY(y);
         setWidth(width);

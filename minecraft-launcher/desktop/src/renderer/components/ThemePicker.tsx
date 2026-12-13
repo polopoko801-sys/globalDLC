@@ -1,11 +1,14 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { ColorPicker } from './ColorPicker';
 import type { Background, Settings } from '../../shared/types';
 
 const BACKGROUNDS: { id: Background; label: string; a: string; b: string }[] = [
-  { id: 'night', label: 'Noc', a: '#0b1430', b: '#2b3f8a' },
-  { id: 'natural', label: 'Natural', a: '#0e3b36', b: '#17405e' },
-  { id: 'sunset', label: 'Zachód', a: '#2b1840', b: '#e0706a' },
-  { id: 'ember', label: 'Żar', a: '#2a1208', b: '#9a3412' },
+  { id: 'nebula', label: 'Kosmos', a: '#0b0519', b: '#7c3aed' },
+  { id: 'galaxy', label: 'Galaktyka', a: '#05060f', b: '#93c5fd' },
+  { id: 'blackhole', label: 'Czarna dziura', a: '#050307', b: '#f97316' },
+  { id: 'orion', label: 'Mgławica', a: '#12061a', b: '#ec4899' },
+  { id: 'blobs', label: 'Plamy', a: '#7c3aed', b: '#f472b6' },
+  { id: 'mesh', label: 'Kolory', a: '#06b6d4', b: '#f59e0b' },
 ];
 
 const ACCENTS: { label: string; a: string; b: string }[] = [
@@ -15,6 +18,33 @@ const ACCENTS: { label: string; a: string; b: string }[] = [
   { label: 'Bursztyn', a: '#fbbf24', b: '#f97316' },
   { label: 'Błękit', a: '#60a5fa', b: '#2563eb' },
 ];
+
+/**
+ * Podświetlenie, które przejeżdża pod klikniętym elementem zamiast przeskakiwać: mierzy zaznaczony przycisk
+ * (data-on) w kontenerze i ustawia się na jego pozycji, a CSS animuje przesunięcie ze sprężystym dociągnięciem.
+ */
+function useSlider(box: RefObject<HTMLDivElement>, deps: unknown[]): CSSProperties {
+  const [style, setStyle] = useState<CSSProperties>({ opacity: 0 });
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    const el = box.current?.querySelector<HTMLElement>('[data-on="true"]');
+    if (!el) {
+      setStyle((st) => ({ ...st, opacity: 0 }));
+      return;
+    }
+    setStyle({
+      opacity: 1,
+      transform: `translate(${el.offsetLeft}px, ${el.offsetTop}px)`,
+      width: el.offsetWidth,
+      height: el.offsetHeight,
+      // pierwsze ustawienie bez animacji, żeby po otwarciu panelu nie wjeżdżało z rogu
+      transition: first.current ? 'none' : undefined,
+    });
+    first.current = false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return style;
+}
 
 interface Props {
   settings: Settings;
@@ -27,6 +57,10 @@ interface Props {
 /** Popover: tło, gotowe akcenty i własne kolory gradientu. Zmiany działają od razu. */
 export function ThemePicker({ settings, onChange, onClose, leaving = false }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  const bgBox = useRef<HTMLDivElement>(null);
+  const swBox = useRef<HTMLDivElement>(null);
+  const bgSlide = useSlider(bgBox, [settings.background]);
+  const swSlide = useSlider(swBox, [settings.accentA, settings.accentB]);
 
   useEffect(() => {
     const down = (e: MouseEvent) => {
@@ -48,10 +82,12 @@ export function ThemePicker({ settings, onChange, onClose, leaving = false }: Pr
   return (
     <div className={`theme-pop card ${leaving ? 'leaving' : ''}`} ref={ref} role="dialog" aria-label="Kolory launchera">
       <h4>Tło</h4>
-      <div className="pop-bg">
+      <div className="pop-bg" ref={bgBox}>
+        <i className="pop-slider" style={bgSlide} aria-hidden="true" />
         {BACKGROUNDS.map((b) => (
           <button
             key={b.id}
+            data-on={settings.background === b.id}
             className={`pop-bg-btn ${settings.background === b.id ? 'on' : ''}`}
             onClick={() => onChange({ background: b.id })}
           >
@@ -62,13 +98,15 @@ export function ThemePicker({ settings, onChange, onClose, leaving = false }: Pr
       </div>
 
       <h4>Kolor akcentu</h4>
-      <div className="pop-swatches">
+      <div className="pop-swatches" ref={swBox}>
+        <i className="swatch-ring" style={swSlide} aria-hidden="true" />
         {ACCENTS.map((c) => {
           const on = settings.accentA === c.a && settings.accentB === c.b;
           return (
             <button
               key={c.label}
               title={c.label}
+              data-on={on}
               className={`swatch ${on ? 'on' : ''}`}
               style={{ background: `linear-gradient(145deg, ${c.a}, ${c.b})` }}
               onClick={() => onChange({ accentA: c.a, accentB: c.b })}
@@ -79,14 +117,8 @@ export function ThemePicker({ settings, onChange, onClose, leaving = false }: Pr
 
       <h4>Własne kolory</h4>
       <div className="pop-custom">
-        <label>
-          Start
-          <input type="color" value={settings.accentA} onChange={(e) => onChange({ accentA: e.target.value })} />
-        </label>
-        <label>
-          Koniec
-          <input type="color" value={settings.accentB} onChange={(e) => onChange({ accentB: e.target.value })} />
-        </label>
+        <ColorPicker label="Start" value={settings.accentA} onChange={(v) => onChange({ accentA: v })} />
+        <ColorPicker label="Koniec" value={settings.accentB} onChange={(v) => onChange({ accentB: v })} />
         <button className="btn ghost small-btn" onClick={() => onChange({ accentA: '#22d3ee', accentB: '#6366f1' })}>
           Domyślne
         </button>
